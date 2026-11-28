@@ -71,9 +71,9 @@ class Subject extends Model
 
         $map = [
             // Decomposed to Precomposed (Yya, Rra, Rhha)
-            "\xe0\xa6\xaf\xe0\xa7\xbc" => "\xe0\xa7\x9f", // য + ় -> য়
-            "\xe0\xa6\xa1\xe0\xa7\xbc" => "\xe0\xa7\x9c", // ড + ় -> ড়
-            "\xe0\xa6\xa2\xe0\xa7\xbc" => "\xe0\xa7\x9d", // ঢ + ় -> ঢ়
+            "\xe0\xa6\xaf\xe0\xa6\xbc" => "\xe0\xa7\x9f", // য + ় -> য়
+            "\xe0\xa6\xa1\xe0\xa6\xbc" => "\xe0\xa7\x9c", // ড + ় -> ড়
+            "\xe0\xa6\xa2\xe0\xa6\xbc" => "\xe0\xa7\x9d", // ঢ + ় -> ঢ়
 
             // Decomposed to Precomposed Vowels (O, Au)
             "\xe0\xa7\x87\xe0\xa6\xbe" => "\xe0\xa7\x8b", // ে + া -> ো
@@ -85,7 +85,7 @@ class Subject extends Model
     // 🚀 Advanced Translation Accessor (Bug Fixed)
     public function getTranslatedNameAttribute()
     {
-        $name = trim($this->subject_name);
+        $name = trim((string) preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', (string) $this->subject_name)));
         if (empty($name)) {
             return $name;
         }
@@ -106,6 +106,9 @@ class Subject extends Model
             'পদার্থ / ইতিহাস' => 'Physics / History',
             'ইসলাম / হিন্দু শিক্ষা' => 'Islam & Hinduism Education',
             'আরবী / ধর্মশিক্ষা' => 'Arabic & Religion',
+            'আরবি / ধর্মশিক্ষা' => 'Arabic & Religion',
+            'আরবী / ধর্ম শিক্ষা' => 'Arabic & Religion',
+            'আরবি / ধর্ম শিক্ষা' => 'Arabic & Religion',
 
             // ২. Full Subject Names
             'বাংলাদেশ ও বিশ্বপরিচয়' => 'Bangladesh & Global Studies',
@@ -121,6 +124,8 @@ class Subject extends Model
             'ইসলাম শিক্ষা' => 'Islamic Studies',
             'শারীরিক শিক্ষা' => 'Physical Education',
             'ধর্মশিক্ষা' => 'Religion',
+            'ধর্ম শিক্ষা' => 'Religious Studies',
+            'ধর্ম ও নৈতিক শিক্ষা' => 'Religious & Moral Studies',
             'জীববিজ্ঞান' => 'Biology',
             'জীব বিজ্ঞান' => 'Biology',
             '১ম পত্র' => '1st Paper',

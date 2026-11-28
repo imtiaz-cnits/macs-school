@@ -484,6 +484,22 @@ class ResultController extends Controller
         $totalGradePoints = 0;
         $hasFailed = false;
 
+        $term1TotalMarks = 0.0;
+        $term2TotalMarks = 0.0;
+        $term3TotalMarks = 0.0;
+
+        $term1GradePoints = 0.0;
+        $term2GradePoints = 0.0;
+        $term3GradePoints = 0.0;
+
+        $term1GradedCount = 0;
+        $term2GradedCount = 0;
+        $term3GradedCount = 0;
+
+        $term1HasFailed = false;
+        $term2HasFailed = false;
+        $term3HasFailed = false;
+
         foreach ($subjects as $subId => $subject) {
             $m1 = $marks1->get($subId);
             $m2 = $marks2->get($subId);
@@ -496,6 +512,8 @@ class ResultController extends Controller
             $t2_total = $m2 ? (float)$m2->total_mark : 0.00;
             $t3_total = $m3 ? (float)$m3->total_mark : 0.00;
 
+            $term1Grade = $this->getGradeAndPoint($t1_total, $fullMark);
+            $term2Grade = $this->getGradeAndPoint($t2_total, $fullMark);
             $term3Grade = $this->getGradeAndPoint($t3_total, $fullMark);
 
             $finalTotal = $t1_total + $t2_total + $t3_total;
@@ -507,20 +525,50 @@ class ResultController extends Controller
                 $hasFailed = true;
             }
 
+            $term1TotalMarks += $t1_total;
+            $term2TotalMarks += $t2_total;
+            $term3TotalMarks += $t3_total;
+
+            if ($m1 !== null) {
+                $term1GradedCount++;
+                $term1GradePoints += $term1Grade['point'];
+                if ($term1Grade['grade'] === 'F') {
+                    $term1HasFailed = true;
+                }
+            }
+            if ($m2 !== null) {
+                $term2GradedCount++;
+                $term2GradePoints += $term2Grade['point'];
+                if ($term2Grade['grade'] === 'F') {
+                    $term2HasFailed = true;
+                }
+            }
+            if ($m3 !== null) {
+                $term3GradedCount++;
+                $term3GradePoints += $term3Grade['point'];
+                if ($term3Grade['grade'] === 'F') {
+                    $term3HasFailed = true;
+                }
+            }
+
             $combinedSubjectResults[] = [
                 'subject_name' => self::formatSubjectName($subject->subject_name),
                 'full_marks'   => (int)$fullMark,
                 'term1' => [
-                    'ct'       => $m1 ? (float)$m1->ct_mark : 0.00,
-                    'mt'       => $m1 ? (float)$m1->mcq_mark : 0.00,
-                    'terminal' => $m1 ? (float)$m1->written_mark : 0.00,
-                    'total'    => $t1_total,
+                    'ct'           => $m1 ? (float)$m1->ct_mark : 0.00,
+                    'mt'           => $m1 ? (float)$m1->mcq_mark : 0.00,
+                    'terminal'     => $m1 ? (float)$m1->written_mark : 0.00,
+                    'total'        => $t1_total,
+                    'letter_grade' => $term1Grade['grade'],
+                    'grade_point'  => $term1Grade['point'],
                 ],
                 'term2' => [
-                    'ct'       => $m2 ? (float)$m2->ct_mark : 0.00,
-                    'mt'       => $m2 ? (float)$m2->mcq_mark : 0.00,
-                    'terminal' => $m2 ? (float)$m2->written_mark : 0.00,
-                    'total'    => $t2_total,
+                    'ct'           => $m2 ? (float)$m2->ct_mark : 0.00,
+                    'mt'           => $m2 ? (float)$m2->mcq_mark : 0.00,
+                    'terminal'     => $m2 ? (float)$m2->written_mark : 0.00,
+                    'total'        => $t2_total,
+                    'letter_grade' => $term2Grade['grade'],
+                    'grade_point'  => $term2Grade['point'],
                 ],
                 'term3' => [
                     'ct'           => $m3 ? (float)$m3->ct_mark : 0.00,
@@ -547,6 +595,19 @@ class ResultController extends Controller
         $cgpa = (!$hasFailed && $subjectCount > 0) ? round($totalGradePoints / $subjectCount, 2) : 0.00;
         $finalGrade = $hasFailed ? 'F' : $this->getFinalGrade($cgpa);
         $remark = $this->getRemark($cgpa, $hasFailed);
+
+        $term1HasMarks = $term1GradedCount > 0;
+        $term2HasMarks = $term2GradedCount > 0;
+        $term3HasMarks = $term3GradedCount > 0;
+
+        $term1Cgpa = ($term1HasMarks && !$term1HasFailed) ? round($term1GradePoints / $term1GradedCount, 2) : 0.00;
+        $term1FinalGrade = $term1HasMarks ? ($term1HasFailed ? 'F' : $this->getFinalGrade($term1Cgpa)) : '-';
+
+        $term2Cgpa = ($term2HasMarks && !$term2HasFailed) ? round($term2GradePoints / $term2GradedCount, 2) : 0.00;
+        $term2FinalGrade = $term2HasMarks ? ($term2HasFailed ? 'F' : $this->getFinalGrade($term2Cgpa)) : '-';
+
+        $term3Cgpa = ($term3HasMarks && !$term3HasFailed) ? round($term3GradePoints / $term3GradedCount, 2) : 0.00;
+        $term3FinalGrade = $term3HasMarks ? ($term3HasFailed ? 'F' : $this->getFinalGrade($term3Cgpa)) : '-';
 
         $examMerits = [];
         $activeTerms = [
@@ -587,6 +648,18 @@ class ResultController extends Controller
             'finalExamName'          => $exam3 ? $exam3->name : 'Annual Exam',
             'combinedSubjectResults' => $combinedSubjectResults,
             'grandTotalMarks'        => $grandTotalMarks,
+            'term1TotalMarks'        => $term1TotalMarks,
+            'term2TotalMarks'        => $term2TotalMarks,
+            'term3TotalMarks'        => $term3TotalMarks,
+            'term1HasMarks'          => $term1HasMarks,
+            'term2HasMarks'          => $term2HasMarks,
+            'term3HasMarks'          => $term3HasMarks,
+            'term1Cgpa'              => $term1Cgpa,
+            'term1FinalGrade'        => $term1FinalGrade,
+            'term2Cgpa'              => $term2Cgpa,
+            'term2FinalGrade'        => $term2FinalGrade,
+            'term3Cgpa'              => $term3Cgpa,
+            'term3FinalGrade'        => $term3FinalGrade,
             'cgpa'                   => $cgpa,
             'finalGrade'             => $finalGrade,
             'remark'                 => $remark,
@@ -1364,9 +1437,9 @@ class ResultController extends Controller
         $trimmed = trim(preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', $name)));
         // Decomposed to precomposed Bengali characters (য + ় -> য়, ড + ় -> ড়, ঢ + ় -> ঢ়)
         $trimmed = strtr($trimmed, [
-            "\xe0\xa6\xaf\xe0\xa7\xbc" => "\xe0\xa7\x9f",
-            "\xe0\xa6\xa1\xe0\xa7\xbc" => "\xe0\xa7\x9c",
-            "\xe0\xa6\xa2\xe0\xa7\xbc" => "\xe0\xa7\x9d",
+            "\xe0\xa6\xaf\xe0\xa6\xbc" => "\xe0\xa7\x9f",
+            "\xe0\xa6\xa1\xe0\xa6\xbc" => "\xe0\xa7\x9c",
+            "\xe0\xa6\xa2\xe0\xa6\xbc" => "\xe0\xa7\x9d",
             "\xe0\xa7\x87\xe0\xa6\xbe" => "\xe0\xa7\x8b",
             "\xe0\xa7\x87\xe0\xa7\x97" => "\xe0\xa7\x8c",
         ]);
@@ -1387,9 +1460,12 @@ class ResultController extends Controller
                 'সাধারণ গণিত' => 'Mathematics',
                 'আরবী / ধর্মশিক্ষা' => 'Arabic / Islamic',
                 'আরবি / ধর্মশিক্ষা' => 'Arabic / Islamic',
+                'আরবী / ধর্ম শিক্ষা' => 'Arabic / Islamic',
+                'আরবি / ধর্ম শিক্ষা' => 'Arabic / Islamic',
                 'আরবী' => 'Arabic',
                 'আরবি' => 'Arabic',
                 'ধর্মশিক্ষা' => 'Religious Studies',
+                'ধর্ম শিক্ষা' => 'Religious Studies',
                 'ধর্ম ও নৈতিক শিক্ষা' => 'Religious Studies',
                 'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic Studies',
                 'ইসলাম শিক্ষা' => 'Islamic Studies',
@@ -1458,9 +1534,12 @@ class ResultController extends Controller
             'সাধারণ গণিত' => 'Mathematics',
             'আরবী / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
             'আরবি / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবী / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবি / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
             'আরবী' => 'Arabic',
             'আরবি' => 'Arabic',
             'ধর্মশিক্ষা' => 'Religious Studies',
+            'ধর্ম শিক্ষা' => 'Religious Studies',
             'ধর্ম ও নৈতিক শিক্ষা' => 'Religious & Moral Studies',
             'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic & Moral Studies',
             'ইসলাম শিক্ষা' => 'Islamic Studies',
