@@ -6,7 +6,7 @@
     <style>
         @page {
             size: a4 landscape;
-            margin: 3mm 4mm 3mm 4mm;
+            margin: 3mm 4mm 9mm 4mm;
         }
 
         /* Embedded TrueType Fonts for Crisp DomPDF Typography */
@@ -67,7 +67,7 @@
             border-collapse: collapse;
         }
 
-        /* Header Layout (Compact & Centered) */
+        /* Header Layout (Clean & Centered) */
         .header-container {
             margin-bottom: 3px;
             width: 100%;
@@ -78,7 +78,7 @@
             padding: 0;
         }
         .school-name {
-            font-size: 17px;
+            font-size: 16px;
             font-weight: 800;
             color: #0F1E2C;
             letter-spacing: -0.3px;
@@ -95,19 +95,19 @@
             display: inline-block;
             background-color: #008ED6;
             color: #ffffff;
-            font-size: 7.8px;
+            font-size: 7.5px;
             font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.8px;
-            padding: 1.5px 12px;
+            letter-spacing: 0.7px;
+            padding: 1.2px 11px;
             border-radius: 12px;
-            margin-top: 2px;
+            margin-top: 1.5px;
         }
         .exam-banner-title {
-            font-size: 8.5px;
+            font-size: 8.2px;
             font-weight: 700;
             color: #008ED6;
-            margin-top: 1.5px;
+            margin-top: 1.2px;
             letter-spacing: 0.2px;
         }
 
@@ -131,7 +131,7 @@
             color: #ffffff;
             font-weight: 700;
             text-align: center;
-            padding: 2.5px 1px;
+            padding: 2.5px 1.5px;
             border: 1px solid #1E293B;
             text-transform: uppercase;
             letter-spacing: 0.1px;
@@ -145,7 +145,7 @@
             font-weight: 800;
             letter-spacing: 0.1px;
             text-align: center;
-            padding: 2px 1px;
+            padding: 2.5px 1.5px;
         }
         .th-student {
             width: 95px;
@@ -155,7 +155,7 @@
             font-weight: 800;
             letter-spacing: 0.2px;
             text-align: left;
-            padding: 2px 2px 2px 4px !important;
+            padding: 2.5px 2px 2.5px 4px !important;
         }
         .th-summary {
             background-color: #009A49;
@@ -165,7 +165,7 @@
             width: 22px;
             min-width: 20px;
             max-width: 24px;
-            padding: 2px 1px;
+            padding: 2.5px 1.5px;
         }
         .th-sub {
             background-color: #0277B5;
@@ -173,7 +173,7 @@
             font-size: 7.2px;
             font-weight: 700;
             text-align: center;
-            padding: 1.5px 0.5px;
+            padding: 1.8px 0.8px;
             border: 1px solid #1E293B;
             text-transform: uppercase;
             width: 18px;
@@ -189,16 +189,16 @@
             max-width: 22px;
         }
 
-        /* Table Body Cells - Crisp 9px Typography & Dynamic Page Fill */
+        /* Table Body Cells - Comfortable, Airy, Readable 9px Row Spacing */
         .tabulation-table td {
             border: 1px solid #1E293B;
-            padding: 1.8px 1px;
+            padding: 2.5px 1.5px;
             text-align: center;
             font-size: 9px;
             font-weight: 600;
             color: #1E293B;
             vertical-align: middle;
-            line-height: 1.15;
+            line-height: 1.25;
         }
         .tabulation-table tr:nth-child(even) td {
             background-color: #F8FAFC;
@@ -210,12 +210,12 @@
             font-weight: 800;
             color: #0F1E2C;
             font-size: 9px;
-            padding: 1.8px 1px !important;
+            padding: 2.5px 1.5px !important;
             width: 20px;
         }
         .td-student {
             text-align: left !important;
-            padding: 1.8px 2px 1.8px 4px !important;
+            padding: 2.5px 3px 2.5px 5px !important;
             font-weight: 700;
             color: #0F1E2C;
             font-size: 9px;
@@ -228,7 +228,7 @@
             font-size: 9px;
             color: #334155;
             font-weight: 600;
-            padding: 1.8px 0.5px !important;
+            padding: 2.5px 1px !important;
             width: 18px;
             min-width: 16px;
         }
@@ -252,7 +252,7 @@
             text-align: center;
             width: 22px;
             min-width: 20px;
-            padding: 1.8px 1px !important;
+            padding: 2.5px 1.5px !important;
         }
         .td-grand-total {
             font-weight: 800;
@@ -266,7 +266,8 @@
             padding: 0.5px 3px;
             border-radius: 3px;
             font-weight: 800;
-            font-size: 9px;
+            font-size: 8.8px;
+            line-height: 1.15;
         }
 
         /* Final Grade Text */
@@ -288,18 +289,49 @@
             background-color: #FEF2F2;
         }
 
-        /* Signatures Section - Anchored to bottom of final page */
-        .signatures-section {
-            position: absolute;
-            bottom: 4mm;
-            left: 5mm;
-            right: 5mm;
-            width: auto;
+        /* Every-Page Reserved Footer Bar (inside 9mm @page bottom margin) */
+        .document-footer {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: -6.5mm;
+            height: 5.5mm;
+            width: 100%;
+            border-top: 1px solid #E2E8F0;
+            padding-top: 1.5px;
+        }
+        .footer-table {
+            width: 100%;
+            margin: 0;
+        }
+        .footer-table td {
+            border: none;
+            font-size: 6.8px;
+            color: #94A3B8;
+            font-weight: 500;
+            padding: 1px 0;
+        }
+
+        /* Guaranteed 20mm Clearance Below Final Row Before Last-Page-Only Signatures */
+        .signature-clearance {
+            height: 20mm;
+            width: 100%;
             page-break-inside: avoid;
+            break-inside: avoid;
+        }
+
+        /* Last-Page-Only Bottom-Pinned Signatures (Rendered after .signature-clearance in final part) */
+        .signatures-section {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 1mm;
+            height: 15mm;
+            width: 100%;
         }
         .signatures-table {
             width: 100%;
-            margin-bottom: 2px;
+            margin: 0;
         }
         .signatures-table td {
             border: none;
@@ -309,32 +341,26 @@
             font-weight: 700;
             color: #334155;
             width: 33.33%;
-            padding: 0;
+            padding: 22px 0 0 0;
         }
         .sig-line {
             display: inline-block;
-            width: 140px;
+            width: 145px;
             border-top: 1.2px dashed #94A3B8;
-            padding-top: 2px;
-        }
-
-        /* Footer Details */
-        .footer-table {
-            width: 100%;
-            border-top: 1px solid #E2E8F0;
-            padding-top: 1.5px;
-            margin-top: 2px;
-        }
-        .footer-table td {
-            border: none;
-            font-size: 6.8px;
-            color: #94A3B8;
-            font-weight: 500;
-            padding: 1px 0;
+            padding-top: 2.5px;
         }
     </style>
 </head>
 <body>
+
+<!-- Every-Page Reserved Footer Bar (inside 9mm @page bottom margin) -->
+<div class="document-footer">
+    <table class="footer-table">
+        <tr>
+            <td style="text-align: left;">Generated on: {{ date('d M Y, h:i A') }}</td>
+        </tr>
+    </table>
+</div>
 
 @php
     $chunks = $subjectChunks ?? collect([$schedules]);
@@ -368,9 +394,9 @@
                     <!-- Left: School Logo -->
                     <td style="width: 12%; text-align: left; vertical-align: middle;">
                         @if(!empty($logoSrc))
-                            <img src="{{ $logoSrc }}" style="width: 44px; height: 44px; object-fit: contain;" alt="MACS Logo" />
+                            <img src="{{ $logoSrc }}" style="width: 40px; height: 40px; object-fit: contain;" alt="MACS Logo" />
                         @else
-                            <div style="width: 44px; height: 44px; border: 1.5px solid #008ED6; border-radius: 6px; text-align: center; line-height: 44px; font-weight: 800; color: #008ED6; font-size: 10px;">MACS</div>
+                            <div style="width: 40px; height: 40px; border: 1.5px solid #008ED6; border-radius: 6px; text-align: center; line-height: 40px; font-weight: 800; color: #008ED6; font-size: 9.5px;">MACS</div>
                         @endif
                     </td>
 
@@ -529,43 +555,38 @@
             </tbody>
         </table>
 
-        <!-- Signatures & Authority Section on Final Part -->
         @if($isLastPart)
-        <div class="signatures-section">
-            <table class="signatures-table">
-                <tr>
-                    <td>
-                        <div class="sig-line">Class Teacher's Signature</div>
-                    </td>
-                    <td>
-                        <div class="sig-line">Exam Controller's Signature</div>
-                    </td>
-                    <td>
-                        <div style="height: 32px;"></div>
-                        <div class="sig-line">Principal's Signature</div>
-                    </td>
-                </tr>
-            </table>
+            <!-- Guaranteed 20mm Clearance Below Final Row (pushes cleanly to a new page if tight) -->
+            <div class="signature-clearance"></div>
 
-            <!-- Subtle Document Footer -->
-            <table class="footer-table">
-                <tr>
-                    <td style="text-align: left;">Generated on: {{ date('d M Y, h:i A') }}</td>
-                </tr>
-            </table>
-        </div>
+            <!-- Last-Page-Only Bottom-Pinned Signatures -->
+            <div class="signatures-section">
+                <table class="signatures-table">
+                    <tr>
+                        <td>
+                            <div class="sig-line">Class Teacher's Signature</div>
+                        </td>
+                        <td>
+                            <div class="sig-line">Exam Controller's Signature</div>
+                        </td>
+                        <td>
+                            <div class="sig-line">Principal's Signature</div>
+                        </td>
+                    </tr>
+                </table>
+            </div>
         @endif
 
     </div>
 @endforeach
 
-    <!-- DomPDF Script for Dynamic Page Numbering on all pages (A4 Landscape) -->
+    <!-- DomPDF Script for Dynamic Page Numbering on all pages (A4 Landscape, inside 9mm reserved bottom margin) -->
     <script type="text/php">
         if (isset($pdf)) {
             $text = "Page " . $PAGE_NUM . " of " . $PAGE_COUNT;
             $font = $fontMetrics->get_font("Helvetica", "normal");
             $size = 7;
-            $pdf->page_text(760, 582, $text, $font, $size, array(0.5, 0.55, 0.6));
+            $pdf->page_text(760, 580, $text, $font, $size, array(0.5, 0.55, 0.6));
         }
     </script>
 
