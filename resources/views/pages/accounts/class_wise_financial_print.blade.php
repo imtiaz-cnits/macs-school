@@ -28,7 +28,7 @@
                 width: 297mm;
                 min-height: 210mm;
                 background: #ffffff;
-                padding: 12mm 15mm;
+                padding: 10mm 10mm;
                 border: 1px solid #e2e8f0;
                 border-radius: 8px;
                 box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
@@ -59,16 +59,18 @@
             }
             @page {
                 size: A4 landscape;
-                margin: 8mm 10mm;
+                margin: 6mm 8mm;
             }
         }
         .report-table th, .report-table td {
-            padding: 5px 7px !important;
-            font-size: 11px;
+            padding: 4px 4px !important;
+            font-size: 9px;
             border: 1px solid #d1d5db;
+            white-space: nowrap;
         }
         .report-table thead th {
             background-color: #f8fafc !important;
+            font-size: 8.5px;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
@@ -114,10 +116,13 @@
                 <h2 class="text-base font-black uppercase text-gray-900 tracking-tight mt-1 leading-tight">
                     Class-wise Financial Report
                 </h2>
-                <div class="flex items-center justify-end gap-3 mt-1 text-[11px] font-semibold text-gray-700">
+                <div class="flex items-center justify-end gap-2.5 mt-1 text-[10.5px] font-semibold text-gray-700">
                     <span>Academic Session: <strong class="font-bold text-gray-900">{{ $session_name }}</strong></span>
                     <span>•</span>
                     <span>Period: <strong class="font-bold text-gray-900">{{ $period_label }}</strong></span>
+                </div>
+                <div class="text-[10px] font-semibold text-gray-700 mt-0.5">
+                    Classes: <strong class="font-bold text-gray-900">{{ $selected_classes_label ?? 'All Classes' }}</strong>
                 </div>
                 <p class="text-[9px] font-medium text-gray-400 mt-0.5">Generated At: {{ $generated_at }}</p>
             </div>
@@ -139,56 +144,58 @@
             </div>
         </div>
 
-        <!-- Exact 13 Columns Financial Report Table -->
+        <!-- Exact 15 Columns Financial Report Table -->
         <div class="w-full flex-1">
             <table class="w-full report-table text-left border-collapse">
                 <thead>
-                    <!-- Header Row 1: High Level Financial Groups -->
+                    <!-- Header Row 1: High Level Financial Groups (1 + 5 + 4 + 5 = 15 Columns) -->
                     <tr>
-                        <th rowspan="2" class="text-left font-black uppercase tracking-wider text-gray-900 align-middle" style="width: 120px;">
+                        <th rowspan="2" class="text-left font-black uppercase tracking-wider text-gray-900 align-middle" style="width: 78px;">
                             Class
                         </th>
-                        <th colspan="4" class="text-center font-black uppercase tracking-widest text-blue-800 bg-blue-50/60 py-1">
+                        <th colspan="5" class="text-center font-black uppercase tracking-widest text-blue-800 bg-blue-50/60 py-1">
                             Due
                         </th>
                         <th colspan="4" class="text-center font-black uppercase tracking-widest text-emerald-800 bg-emerald-50/60 py-1">
                             Collected
                         </th>
-                        <th colspan="4" class="text-center font-black uppercase tracking-widest text-rose-800 bg-rose-50/60 py-1">
+                        <th colspan="5" class="text-center font-black uppercase tracking-widest text-rose-800 bg-rose-50/60 py-1">
                             Outstanding
                         </th>
                     </tr>
 
-                    <!-- Header Row 2: 4 Sub-Columns Per Group -->
-                    <tr class="text-[10px] font-bold text-gray-700">
-                        <!-- Due Sub-columns -->
-                        <th class="text-right whitespace-nowrap bg-blue-50/20">Monthly Fee</th>
-                        <th class="text-right whitespace-nowrap bg-blue-50/20">Exam Fees</th>
-                        <th class="text-right whitespace-nowrap bg-blue-50/20">Other Fees</th>
-                        <th class="text-right whitespace-nowrap bg-blue-100/50 font-black text-blue-900">Total</th>
+                    <!-- Header Row 2: Sub-Columns Per Group -->
+                    <tr class="font-bold text-gray-700">
+                        <!-- Due Sub-columns (5) -->
+                        <th class="text-right bg-blue-50/20">Monthly Fee</th>
+                        <th class="text-right bg-blue-50/20">Exam Fees</th>
+                        <th class="text-right bg-blue-50/20">Other Fees</th>
+                        <th class="text-right bg-amber-50/50 text-amber-800">Prev. Due</th>
+                        <th class="text-right bg-blue-100/50 font-black text-blue-900">Total</th>
 
-                        <!-- Collected Sub-columns -->
-                        <th class="text-right whitespace-nowrap bg-emerald-50/20">Monthly Fee</th>
-                        <th class="text-right whitespace-nowrap bg-emerald-50/20">Exam Fees</th>
-                        <th class="text-right whitespace-nowrap bg-emerald-50/20">Other Fees</th>
-                        <th class="text-right whitespace-nowrap bg-emerald-100/50 font-black text-emerald-900">Total</th>
+                        <!-- Collected Sub-columns (4) -->
+                        <th class="text-right bg-emerald-50/20">Monthly Fee</th>
+                        <th class="text-right bg-emerald-50/20">Exam Fees</th>
+                        <th class="text-right bg-emerald-50/20">Other Fees</th>
+                        <th class="text-right bg-emerald-100/50 font-black text-emerald-900">Total</th>
 
-                        <!-- Outstanding Sub-columns -->
-                        <th class="text-right whitespace-nowrap bg-rose-50/20">Monthly Fee</th>
-                        <th class="text-right whitespace-nowrap bg-rose-50/20">Exam Fees</th>
-                        <th class="text-right whitespace-nowrap bg-rose-50/20">Other Fees</th>
-                        <th class="text-right whitespace-nowrap bg-rose-100/50 font-black text-rose-900">Total</th>
+                        <!-- Outstanding Sub-columns (5) -->
+                        <th class="text-right bg-rose-50/20">Monthly Fee</th>
+                        <th class="text-right bg-rose-50/20">Exam Fees</th>
+                        <th class="text-right bg-rose-50/20">Other Fees</th>
+                        <th class="text-right bg-amber-50/50 text-amber-800">Prev. Due</th>
+                        <th class="text-right bg-rose-100/50 font-black text-rose-900">Total</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($rows as $r)
                     <tr>
                         <!-- Class Name in Academic Order -->
-                        <td class="font-bold text-gray-900 whitespace-nowrap">
+                        <td class="font-bold text-gray-900">
                             {{ $r['class_name'] }}
                         </td>
 
-                        <!-- Due Sub-columns -->
+                        <!-- Due Sub-columns (5) -->
                         <td class="text-right font-mono font-medium text-gray-800">
                             {{ number_format($r['due']['monthly_fee'], 2) }}
                         </td>
@@ -198,11 +205,14 @@
                         <td class="text-right font-mono font-medium text-gray-500">
                             {{ number_format($r['due']['other_fees'], 2) }}
                         </td>
+                        <td class="text-right font-mono font-semibold text-amber-800 bg-amber-50/30">
+                            {{ number_format($r['due']['prev_due'], 2) }}
+                        </td>
                         <td class="text-right font-mono font-bold text-blue-900 bg-blue-50/30">
                             {{ number_format($r['due']['total'], 2) }}
                         </td>
 
-                        <!-- Collected Sub-columns -->
+                        <!-- Collected Sub-columns (4) -->
                         <td class="text-right font-mono font-medium text-gray-800">
                             {{ number_format($r['collected']['monthly_fee'], 2) }}
                         </td>
@@ -216,7 +226,7 @@
                             {{ number_format($r['collected']['total'], 2) }}
                         </td>
 
-                        <!-- Outstanding Sub-columns -->
+                        <!-- Outstanding Sub-columns (5) -->
                         <td class="text-right font-mono font-medium text-gray-800">
                             {{ number_format($r['outstanding']['monthly_fee'], 2) }}
                         </td>
@@ -225,6 +235,9 @@
                         </td>
                         <td class="text-right font-mono font-medium text-gray-500">
                             {{ number_format($r['outstanding']['other_fees'], 2) }}
+                        </td>
+                        <td class="text-right font-mono font-semibold text-amber-800 bg-amber-50/30">
+                            {{ number_format($r['outstanding']['prev_due'], 2) }}
                         </td>
                         <td class="text-right font-mono font-bold text-rose-900 bg-rose-50/30">
                             {{ number_format($r['outstanding']['total'], 2) }}
@@ -239,7 +252,7 @@
                             Grand Total
                         </td>
 
-                        <!-- Due Grand Totals -->
+                        <!-- Due Grand Totals (5) -->
                         <td class="text-right font-mono font-black text-gray-900">
                             {{ number_format($grand_total['due']['monthly_fee'], 2) }}
                         </td>
@@ -249,11 +262,14 @@
                         <td class="text-right font-mono font-black text-gray-600">
                             {{ number_format($grand_total['due']['other_fees'], 2) }}
                         </td>
+                        <td class="text-right font-mono font-black text-amber-900 bg-amber-100/50">
+                            {{ number_format($grand_total['due']['prev_due'], 2) }}
+                        </td>
                         <td class="text-right font-mono font-black text-blue-900 bg-blue-100/60">
                             {{ number_format($grand_total['due']['total'], 2) }}
                         </td>
 
-                        <!-- Collected Grand Totals -->
+                        <!-- Collected Grand Totals (4) -->
                         <td class="text-right font-mono font-black text-gray-900">
                             {{ number_format($grand_total['collected']['monthly_fee'], 2) }}
                         </td>
@@ -267,7 +283,7 @@
                             {{ number_format($grand_total['collected']['total'], 2) }}
                         </td>
 
-                        <!-- Outstanding Grand Totals -->
+                        <!-- Outstanding Grand Totals (5) -->
                         <td class="text-right font-mono font-black text-gray-900">
                             {{ number_format($grand_total['outstanding']['monthly_fee'], 2) }}
                         </td>
@@ -276,6 +292,9 @@
                         </td>
                         <td class="text-right font-mono font-black text-gray-600">
                             {{ number_format($grand_total['outstanding']['other_fees'], 2) }}
+                        </td>
+                        <td class="text-right font-mono font-black text-amber-900 bg-amber-100/50">
+                            {{ number_format($grand_total['outstanding']['prev_due'], 2) }}
                         </td>
                         <td class="text-right font-mono font-black text-rose-900 bg-rose-100/60">
                             {{ number_format($grand_total['outstanding']['total'], 2) }}

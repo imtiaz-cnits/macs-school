@@ -482,6 +482,8 @@ class AutomaticMonthlyLateFineTest extends TestCase
         ]);
         $this->assertEquals('900.00', $janReport['grand_total']['due']['monthly_fee']);
         $this->assertEquals('20.00', $janReport['grand_total']['due']['other_fees']);
+        $this->assertEquals('0.00', $janReport['grand_total']['due']['prev_due']);
+        $this->assertEquals('920.00', $janReport['grand_total']['due']['period_total']);
         $this->assertEquals('920.00', $janReport['grand_total']['due']['total']);
 
         $febReport = $reportService->generateReport([
@@ -490,9 +492,14 @@ class AutomaticMonthlyLateFineTest extends TestCase
             'month'           => 'February',
             'year'            => 2027,
         ]);
+        // Strictly ৳20.00 in Feb other_fees (no fine rollover); Jan unpaid ৳920.00 surfaces strictly in prev_due
         $this->assertEquals('900.00', $febReport['grand_total']['due']['monthly_fee']);
         $this->assertEquals('20.00', $febReport['grand_total']['due']['other_fees']);
-        $this->assertEquals('920.00', $febReport['grand_total']['due']['total']);
+        $this->assertEquals('920.00', $febReport['grand_total']['due']['period_total']);
+        $this->assertEquals('920.00', $febReport['grand_total']['due']['prev_due']);
+        $this->assertEquals('1840.00', $febReport['grand_total']['due']['total']);
+        $this->assertEquals('920.00', $febReport['grand_total']['outstanding']['prev_due']);
+        $this->assertEquals('1840.00', $febReport['grand_total']['outstanding']['total']);
 
         $full2027Report = $reportService->generateReport([
             'session_year_id' => $this->session2027->id,
@@ -500,6 +507,7 @@ class AutomaticMonthlyLateFineTest extends TestCase
         ]);
         $this->assertEquals('1800.00', $full2027Report['grand_total']['due']['monthly_fee']);
         $this->assertEquals('40.00', $full2027Report['grand_total']['due']['other_fees']);
+        $this->assertEquals('0.00', $full2027Report['grand_total']['due']['prev_due']);
         $this->assertEquals('1840.00', $full2027Report['grand_total']['due']['total']);
     }
 

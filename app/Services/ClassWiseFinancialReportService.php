@@ -60,7 +60,7 @@ class ClassWiseFinancialReportService
     /**
      * Generate the complete class-wise financial report data based on requested filters.
      *
-     * @param array $filters ['session_year_id' => int|null, 'period_type' => 'all'|'monthly'|'custom', 'month' => string|null, 'year' => int|string|null, 'start_date' => string|null, 'end_date' => string|null]
+     * @param array $filters ['session_year_id' => int|null, 'period_type' => 'all'|'monthly'|'custom', 'month' => string|null, 'year' => int|string|null, 'start_date' => string|null, 'end_date' => string|null, 'class_ids' => array<int>|null]
      * @return array
      */
     public function generateReport(array $filters = []): array
@@ -121,6 +121,36 @@ class ClassWiseFinancialReportService
 
         $isCustomRange = ($periodType === 'custom' && $startDate && $endDate);
 
+        // 2b. Resolve Academic Classes & Optional Selective Multi-Class Filter (Play..Ten order via Classes global scope)
+        $allClasses = Classes::all();
+        $allClassIdsOrdered = $allClasses->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+        $requestedClassIds = [];
+        if (!empty($filters['class_ids']) && is_array($filters['class_ids'])) {
+            foreach ($filters['class_ids'] as $rawCid) {
+                if (is_numeric($rawCid) && (int) $rawCid > 0) {
+                    $requestedClassIds[(int) $rawCid] = (int) $rawCid;
+                }
+            }
+        }
+
+        $validSelectedClassIds = array_values(array_filter(
+            $allClassIdsOrdered,
+            static fn (int $cid): bool => isset($requestedClassIds[$cid])
+        ));
+
+        $isClassFiltered = !empty($validSelectedClassIds) && count($validSelectedClassIds) < count($allClassIdsOrdered);
+        $selectedClassIds = $isClassFiltered ? $validSelectedClassIds : [];
+        $selectedClassLookup = array_fill_keys($selectedClassIds, true);
+
+        $classes = $isClassFiltered
+            ? $allClasses->filter(static fn ($cls): bool => isset($selectedClassLookup[(int) $cls->id]))->values()
+            : $allClasses;
+
+        $selectedClassesLabel = $isClassFiltered
+            ? $classes->pluck('class_name')->implode(', ')
+            : 'All Classes';
+
         // 3. Build Query for Legacy Fee Invoices (Strictly Excluding Cancelled Invoices & Admission Invoices)
         // Historical Class Rule: Group by fee_setups.class_id (with students.class_id fallback) so year-end
         // student promotion never shifts historical session billing into the promoted class.
@@ -134,6 +164,10 @@ class ClassWiseFinancialReportService
 
         if ($sessionId) {
             $query->where('fee_setups.session_year_id', $sessionId);
+        }
+
+        if ($isClassFiltered) {
+            $query->whereIn(DB::raw('COALESCE(fee_setups.class_id, students.class_id)'), $selectedClassIds);
         }
 
         if ($startDate && $endDate) {
@@ -185,9 +219,7 @@ class ClassWiseFinancialReportService
             ->groupBy('classes.id', 'classes.class_name', 'fee_categories.name')
             ->get();
 
-        // 4. Initialize All Classes in Academic Order (Classes global scope: Play..Ten)
-        $classes = Classes::all();
-
+        // 4. Initialize Selected Classes in Academic Order (Classes global scope: Play..Ten)
         $rows = [];
         foreach ($classes as $cls) {
             $rows[(int) $cls->id] = $this->makeEmptyClassRow((int) $cls->id, (string) $cls->class_name);
@@ -196,6 +228,9 @@ class ClassWiseFinancialReportService
         // 5. Populate Aggregated Legacy Amounts per Class and Category Group (Pure BCMath)
         foreach ($aggregatedRows as $r) {
             $clsId = (int) $r->class_id;
+            if ($isClassFiltered && !isset($selectedClassLookup[$clsId])) {
+                continue;
+            }
             if (!isset($rows[$clsId])) {
                 $rows[$clsId] = $this->makeEmptyClassRow($clsId, (string) $r->class_name);
             }
@@ -249,6 +284,10 @@ class ClassWiseFinancialReportService
                 $admQuery->where('fee_invoices.session_year_id', $sessionId);
             }
 
+            if ($isClassFiltered) {
+                $admQuery->whereHas('admissionFeeStructure', fn ($sq) => $sq->whereIn('class_id', $selectedClassIds));
+            }
+
             if ($startDate && $endDate) {
                 if ($periodType === 'monthly' && isset($year) && isset($monthNum)) {
                     $legacyPrefix = sprintf('INV-%04d%02d-', $year, (int) $monthNum);
@@ -276,7 +315,7 @@ class ClassWiseFinancialReportService
 
                 // Historical Class Rule: Always use admission_fee_structures.class_id, NEVER promoted students.class_id.
                 $structureClassId = (int) ($admInvoice->admissionFeeStructure?->class_id ?? 0);
-                if ($structureClassId <= 0) {
+                if ($structureClassId <= 0 || ($isClassFiltered && !isset($selectedClassLookup[$structureClassId]))) {
                     continue;
                 }
 
@@ -324,6 +363,10 @@ class ClassWiseFinancialReportService
                 $legacyPayQuery->where('fee_setups.session_year_id', $sessionId);
             }
 
+            if ($isClassFiltered) {
+                $legacyPayQuery->whereIn(DB::raw('COALESCE(fee_setups.class_id, students.class_id)'), $selectedClassIds);
+            }
+
             $hasPaymentFineCol = Schema::hasColumn('fee_payments', 'fine_amount');
 
             $legacyPaySelect = [
@@ -344,6 +387,9 @@ class ClassWiseFinancialReportService
 
             foreach ($legacyCollectedRows as $r) {
                 $clsId = (int) $r->class_id;
+                if ($isClassFiltered && !isset($selectedClassLookup[$clsId])) {
+                    continue;
+                }
                 if (!isset($rows[$clsId])) {
                     $rows[$clsId] = $this->makeEmptyClassRow($clsId, (string) $r->class_name);
                 }
@@ -380,12 +426,16 @@ class ClassWiseFinancialReportService
                     ])
                     ->where('fee_payments.status', 'Active')
                     ->whereBetween('fee_payments.payment_date', [$startDate, $endDate])
-                    ->whereHas('invoice', function ($iq) use ($sessionId): void {
+                    ->whereHas('invoice', function ($iq) use ($sessionId, $isClassFiltered, $selectedClassIds): void {
                         $iq->whereNotNull('fee_invoices.admission_fee_structure_id')
                            ->where('fee_invoices.status', '!=', 'Cancelled');
 
                         if ($sessionId) {
                             $iq->where('fee_invoices.session_year_id', $sessionId);
+                        }
+
+                        if ($isClassFiltered) {
+                            $iq->whereHas('admissionFeeStructure', fn ($sq) => $sq->whereIn('class_id', $selectedClassIds));
                         }
                     });
 
@@ -396,7 +446,7 @@ class ClassWiseFinancialReportService
 
                     $admInvoice = $admPayment->invoice;
                     $structureClassId = (int) ($admInvoice?->admissionFeeStructure?->class_id ?? 0);
-                    if ($structureClassId <= 0) {
+                    if ($structureClassId <= 0 || ($isClassFiltered && !isset($selectedClassLookup[$structureClassId]))) {
                         continue;
                     }
 
@@ -423,32 +473,127 @@ class ClassWiseFinancialReportService
             }
         }
 
-        // 6. Calculate Grand Totals across All Classes (Pure BCMath)
+        // 5d. Prior-Month Unpaid Balance (Prev. Due — Definition A):
+        // Strictly in Monthly mode for Feb..Dec: sum current remaining unpaid due_amount across same-session
+        // non-cancelled invoices (Legacy & Admission, including unpaid fine) from months 1 .. (monthIndex - 1).
+        if ($periodType === 'monthly' && isset($year) && isset($monthNum) && (int) $monthNum > 1) {
+            $monthIndex = (int) $monthNum;
+            $priorStartDate = sprintf('%04d-01-01', $year);
+            $priorEndDate = date('Y-m-d', strtotime($startDate . ' -1 day'));
+
+            $prevLegacyQuery = DB::table('fee_invoices')
+                ->join('students', 'fee_invoices.student_id', '=', 'students.id')
+                ->join('fee_setups', 'fee_invoices.fee_setup_id', '=', 'fee_setups.id')
+                ->join('classes', DB::raw('COALESCE(fee_setups.class_id, students.class_id)'), '=', 'classes.id')
+                ->whereNull('fee_invoices.admission_fee_structure_id')
+                ->where('fee_invoices.status', '!=', 'Cancelled')
+                ->where('fee_invoices.due_amount', '>', 0);
+
+            if ($sessionId) {
+                $prevLegacyQuery->where('fee_setups.session_year_id', $sessionId);
+            }
+
+            if ($isClassFiltered) {
+                $prevLegacyQuery->whereIn(DB::raw('COALESCE(fee_setups.class_id, students.class_id)'), $selectedClassIds);
+            }
+
+            $this->applyPriorMonthsLegacyInvoiceFilter($prevLegacyQuery, $year, $monthIndex, $priorStartDate, $priorEndDate);
+
+            $prevLegacyRows = $prevLegacyQuery
+                ->select([
+                    'classes.id as class_id',
+                    'classes.class_name',
+                    DB::raw('SUM(fee_invoices.due_amount) as prev_due'),
+                ])
+                ->groupBy('classes.id', 'classes.class_name')
+                ->get();
+
+            foreach ($prevLegacyRows as $r) {
+                $clsId = (int) $r->class_id;
+                if ($isClassFiltered && !isset($selectedClassLookup[$clsId])) {
+                    continue;
+                }
+                if (!isset($rows[$clsId])) {
+                    $rows[$clsId] = $this->makeEmptyClassRow($clsId, (string) $r->class_name);
+                }
+
+                $this->accumulatePrevDue($rows[$clsId], $this->receiptService->toDecimal($r->prev_due));
+            }
+
+            if ($this->receiptService->admissionTablesAvailable()) {
+                $prevAdmQuery = FeeInvoice::query()
+                    ->with([
+                        'admissionFeeStructure.schoolClass',
+                        'admissionHeadAllocations.category',
+                        'payments' => fn ($pq) => $pq->where('status', 'Active')->with('admissionHeadAllocations'),
+                    ])
+                    ->whereNotNull('fee_invoices.admission_fee_structure_id')
+                    ->where('fee_invoices.status', '!=', 'Cancelled')
+                    ->where('fee_invoices.due_amount', '>', 0);
+
+                if ($sessionId) {
+                    $prevAdmQuery->where('fee_invoices.session_year_id', $sessionId);
+                }
+
+                if ($isClassFiltered) {
+                    $prevAdmQuery->whereHas('admissionFeeStructure', fn ($sq) => $sq->whereIn('class_id', $selectedClassIds));
+                }
+
+                foreach ($prevAdmQuery->get() as $admInvoice) {
+                    if (!$this->matchesPriorMonthsAdmissionInvoice($admInvoice, $year, $monthIndex, $priorStartDate, $priorEndDate)) {
+                        continue;
+                    }
+
+                    $structureClassId = (int) ($admInvoice->admissionFeeStructure?->class_id ?? 0);
+                    if ($structureClassId <= 0 || ($isClassFiltered && !isset($selectedClassLookup[$structureClassId]))) {
+                        continue;
+                    }
+
+                    if (!isset($rows[$structureClassId])) {
+                        $clsName = (string) ($admInvoice->admissionFeeStructure?->schoolClass?->class_name ?? 'N/A');
+                        $rows[$structureClassId] = $this->makeEmptyClassRow($structureClassId, $clsName);
+                    }
+
+                    $headSummary = $this->admissionReportService->summarizeAdmissionInvoiceActiveHeads($admInvoice);
+                    foreach ($headSummary['heads'] as $headRow) {
+                        $this->accumulatePrevDue($rows[$structureClassId], $headRow['due']);
+                    }
+                }
+            }
+        }
+
+        // 6. Calculate Grand Totals across Included Classes (Pure BCMath)
         $grandTotal = $this->makeZeroMetricsMatrix();
 
         foreach ($rows as $classRow) {
-            foreach (['due', 'collected', 'outstanding'] as $group) {
-                foreach (['monthly_fee', 'exam_fees', 'other_fees', 'total'] as $sub) {
+            foreach ($grandTotal as $group => $subs) {
+                foreach (array_keys($subs) as $sub) {
                     $grandTotal[$group][$sub] = bcadd($grandTotal[$group][$sub], $classRow[$group][$sub], 2);
                 }
             }
         }
 
         return [
-            'rows'              => array_values($rows),
-            'grand_total'       => $grandTotal,
-            'session_id'        => $sessionId,
-            'session_name'      => $sessionName,
-            'period_type'       => $periodType,
-            'period_label'      => $periodLabel,
-            'start_date'        => $startDate,
-            'end_date'          => $endDate,
-            'month'             => $filters['month'] ?? ($periodType === 'monthly' && isset($monthNum) ? $monthNames[$monthNum] : ''),
-            'year'              => $filters['year'] ?? ($periodType === 'monthly' && isset($year) ? $year : date('Y')),
-            'total_due'         => $grandTotal['due']['total'],
-            'total_collected'   => $grandTotal['collected']['total'],
-            'total_outstanding' => $grandTotal['outstanding']['total'],
-            'generated_at'      => now()->format('d M Y, h:i A'),
+            'rows'                     => array_values($rows),
+            'grand_total'              => $grandTotal,
+            'session_id'               => $sessionId,
+            'session_name'             => $sessionName,
+            'period_type'              => $periodType,
+            'period_label'             => $periodLabel,
+            'start_date'               => $startDate,
+            'end_date'                 => $endDate,
+            'month'                    => $filters['month'] ?? ($periodType === 'monthly' && isset($monthNum) ? $monthNames[$monthNum] : ''),
+            'year'                     => $filters['year'] ?? ($periodType === 'monthly' && isset($year) ? $year : date('Y')),
+            'selected_class_ids'       => $selectedClassIds,
+            'selected_classes_label'   => $selectedClassesLabel,
+            'is_class_filtered'        => $isClassFiltered,
+            'total_due'                => $grandTotal['due']['total'],
+            'total_period_due'         => $grandTotal['due']['period_total'],
+            'total_prev_due'           => $grandTotal['due']['prev_due'],
+            'total_collected'          => $grandTotal['collected']['total'],
+            'total_outstanding'        => $grandTotal['outstanding']['total'],
+            'total_period_outstanding' => $grandTotal['outstanding']['period_total'],
+            'generated_at'             => now()->format('d M Y, h:i A'),
         ];
     }
 
@@ -475,20 +620,58 @@ class ClassWiseFinancialReportService
               ->orWhere(function ($fallback) use ($startDate, $endDate): void {
                   $fallback->where(function ($nonDated): void {
                       $nonDated->whereNull('fee_invoices.invoice_no')
-                          ->orWhereRaw(
-                              "NOT (" .
-                              "fee_invoices.invoice_no LIKE 'INV-______-%' " .
-                              "AND SUBSTR(fee_invoices.invoice_no, 5, 1) IN ('1','2') " .
-                              "AND SUBSTR(fee_invoices.invoice_no, 6, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
-                              "AND SUBSTR(fee_invoices.invoice_no, 7, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
-                              "AND SUBSTR(fee_invoices.invoice_no, 8, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
-                              "AND SUBSTR(fee_invoices.invoice_no, 9, 2) IN ('01','02','03','04','05','06','07','08','09','10','11','12')" .
-                              ")"
-                          );
+                          ->orWhereRaw($this->nonCanonicalDatedInvoiceRawPredicate());
                   })
                   ->whereBetween('fee_invoices.due_date', [$startDate, $endDate]);
               });
         });
+    }
+
+    /**
+     * Apply prior-months (Jan .. monthIndex - 1) filter for legacy fee invoices using the
+     * exact same canonical `INV-YYYYMM-` prefix + non-dated `due_date` fallback rule.
+     */
+    private function applyPriorMonthsLegacyInvoiceFilter(
+        $query,
+        int $year,
+        int $monthIndex,
+        string $priorStartDate,
+        string $priorEndDate
+    ): void {
+        $priorPrefixes = [];
+        for ($m = 1; $m < $monthIndex; $m++) {
+            $priorPrefixes[] = sprintf('INV-%04d%02d-', $year, $m);
+        }
+
+        $query->where(function ($q) use ($priorPrefixes, $priorStartDate, $priorEndDate): void {
+            $q->where(function ($dated) use ($priorPrefixes): void {
+                foreach ($priorPrefixes as $idx => $prefix) {
+                    if ($idx === 0) {
+                        $dated->where('fee_invoices.invoice_no', 'like', $prefix . '%');
+                    } else {
+                        $dated->orWhere('fee_invoices.invoice_no', 'like', $prefix . '%');
+                    }
+                }
+            })->orWhere(function ($fallback) use ($priorStartDate, $priorEndDate): void {
+                $fallback->where(function ($nonDated): void {
+                    $nonDated->whereNull('fee_invoices.invoice_no')
+                        ->orWhereRaw($this->nonCanonicalDatedInvoiceRawPredicate());
+                })
+                ->whereBetween('fee_invoices.due_date', [$priorStartDate, $priorEndDate]);
+            });
+        });
+    }
+
+    private function nonCanonicalDatedInvoiceRawPredicate(): string
+    {
+        return "NOT (" .
+            "fee_invoices.invoice_no LIKE 'INV-______-%' " .
+            "AND SUBSTR(fee_invoices.invoice_no, 5, 1) IN ('1','2') " .
+            "AND SUBSTR(fee_invoices.invoice_no, 6, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
+            "AND SUBSTR(fee_invoices.invoice_no, 7, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
+            "AND SUBSTR(fee_invoices.invoice_no, 8, 1) IN ('0','1','2','3','4','5','6','7','8','9') " .
+            "AND SUBSTR(fee_invoices.invoice_no, 9, 2) IN ('01','02','03','04','05','06','07','08','09','10','11','12')" .
+            ")";
     }
 
     /**
@@ -518,19 +701,57 @@ class ClassWiseFinancialReportService
         return $effectiveDate !== null && $effectiveDate >= $startDate && $effectiveDate <= $endDate;
     }
 
+    /**
+     * Enforce strict prior-months (Jan .. monthIndex - 1) matching for Admission invoices.
+     */
+    private function matchesPriorMonthsAdmissionInvoice(
+        FeeInvoice $admInvoice,
+        int $year,
+        int $monthIndex,
+        string $priorStartDate,
+        string $priorEndDate
+    ): bool {
+        $extracted = FeeInvoice::extractYearMonthFromInvoiceNo($admInvoice->invoice_no);
+        if ($extracted !== null) {
+            $m = (int) $extracted['month'];
+
+            return $extracted['year'] === sprintf('%04d', $year)
+                && $m >= 1
+                && $m < $monthIndex;
+        }
+
+        $effectiveDate = !empty($admInvoice->due_date)
+            ? substr((string) $admInvoice->due_date, 0, 10)
+            : ($admInvoice->created_at ? $admInvoice->created_at->format('Y-m-d') : null);
+
+        return $effectiveDate !== null && $effectiveDate >= $priorStartDate && $effectiveDate <= $priorEndDate;
+    }
+
     private function makeZeroMetricsMatrix(): array
     {
-        $zeroGroup = [
-            'monthly_fee' => '0.00',
-            'exam_fees'   => '0.00',
-            'other_fees'  => '0.00',
-            'total'       => '0.00',
-        ];
-
         return [
-            'due'         => $zeroGroup,
-            'collected'   => $zeroGroup,
-            'outstanding' => $zeroGroup,
+            'due' => [
+                'monthly_fee'  => '0.00',
+                'exam_fees'    => '0.00',
+                'other_fees'   => '0.00',
+                'prev_due'     => '0.00',
+                'period_total' => '0.00',
+                'total'        => '0.00',
+            ],
+            'collected' => [
+                'monthly_fee' => '0.00',
+                'exam_fees'   => '0.00',
+                'other_fees'  => '0.00',
+                'total'       => '0.00',
+            ],
+            'outstanding' => [
+                'monthly_fee'  => '0.00',
+                'exam_fees'    => '0.00',
+                'other_fees'   => '0.00',
+                'prev_due'     => '0.00',
+                'period_total' => '0.00',
+                'total'        => '0.00',
+            ],
         ];
     }
 
@@ -550,10 +771,24 @@ class ClassWiseFinancialReportService
         string $outstandingAmount
     ): void {
         $row['due'][$bucket]             = bcadd($row['due'][$bucket], $dueAmount, 2);
+        $row['due']['period_total']      = bcadd($row['due']['period_total'], $dueAmount, 2);
         $row['due']['total']             = bcadd($row['due']['total'], $dueAmount, 2);
         $row['collected'][$bucket]       = bcadd($row['collected'][$bucket], $collectedAmount, 2);
         $row['collected']['total']       = bcadd($row['collected']['total'], $collectedAmount, 2);
         $row['outstanding'][$bucket]     = bcadd($row['outstanding'][$bucket], $outstandingAmount, 2);
+        $row['outstanding']['period_total'] = bcadd($row['outstanding']['period_total'], $outstandingAmount, 2);
         $row['outstanding']['total']     = bcadd($row['outstanding']['total'], $outstandingAmount, 2);
+    }
+
+    private function accumulatePrevDue(array &$row, string $prevDueAmount): void
+    {
+        if (bccomp($prevDueAmount, '0.00', 2) <= 0) {
+            return;
+        }
+
+        $row['due']['prev_due']         = bcadd($row['due']['prev_due'], $prevDueAmount, 2);
+        $row['due']['total']            = bcadd($row['due']['total'], $prevDueAmount, 2);
+        $row['outstanding']['prev_due'] = bcadd($row['outstanding']['prev_due'], $prevDueAmount, 2);
+        $row['outstanding']['total']    = bcadd($row['outstanding']['total'], $prevDueAmount, 2);
     }
 }

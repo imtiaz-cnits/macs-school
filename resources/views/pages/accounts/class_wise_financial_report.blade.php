@@ -62,7 +62,7 @@
                 Tk {{ number_format($total_due, 2) }}
             </div>
             <p class="text-[11px] font-medium text-gray-400 dark:text-gray-500 mt-1">
-                Total payable dues across all classes
+                {{ !empty($is_class_filtered) ? 'Total payable dues for selected classes' : 'Total payable dues across all classes' }}
             </p>
         </div>
 
@@ -94,7 +94,7 @@
                 Tk {{ number_format($total_outstanding, 2) }}
             </div>
             <p class="text-[11px] font-medium text-gray-400 dark:text-gray-500 mt-1">
-                Unpaid balance (Due - Collected)
+                Unpaid balance (Due including Prev. Due - Collected)
             </p>
         </div>
     </div>
@@ -102,10 +102,10 @@
     <!-- Filters Card (Section 7) -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 shadow-sm mb-8 no-print">
         <form action="{{ route('accounts.reports.class_wise') }}" method="GET" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-start">
 
                 <!-- 1. Academic Session: Rule 7 Custom Select -->
-                <div>
+                <div class="lg:col-span-2">
                     <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Academic Session</label>
                     <div x-data="{
                         open: false,
@@ -135,7 +135,7 @@
                 </div>
 
                 <!-- 2. Reporting Period Mode: Rule 7 Custom Select -->
-                <div>
+                <div class="lg:col-span-2">
                     <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Reporting Period</label>
                     <div x-data="{
                         open: false,
@@ -174,7 +174,7 @@
 
                 <!-- 3. Dynamic Period Inputs: Monthly Mode (Rule 7 Custom Select) -->
                 <template x-if="periodType === 'monthly'">
-                    <div class="sm:col-span-2 grid grid-cols-2 gap-3">
+                    <div class="sm:col-span-2 lg:col-span-4 grid grid-cols-2 gap-3">
                         <div>
                             <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Month</label>
                             <div x-data="{
@@ -209,7 +209,7 @@
 
                 <!-- 4. Dynamic Period Inputs: Custom Date Range Mode (Rule 10 Alpine DatePicker) -->
                 <template x-if="periodType === 'custom'">
-                    <div class="sm:col-span-2 grid grid-cols-2 gap-3">
+                    <div class="sm:col-span-2 lg:col-span-4 grid grid-cols-2 gap-3">
                         <!-- Start Date -->
                         <div x-data="datePicker('{{ $start_date ?: date('Y-m-01') }}')" @click.away="show = false; mOpen = false" class="relative">
                             <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Start Date</label>
@@ -298,17 +298,167 @@
                     </div>
                 </template>
 
-                <!-- Full Session Placeholder in 3rd/4th columns when All Periods selected -->
+                <!-- Full Session Placeholder when All Periods selected -->
                 <template x-if="periodType === 'all'">
-                    <div class="sm:col-span-2 flex items-center gap-2">
+                    <div class="sm:col-span-2 lg:col-span-4">
+                        <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Scope</label>
                         <div class="w-full h-11 px-4 bg-gray-50/40 dark:bg-themeDark/60 border-2 border-dashed border-gray-200 dark:border-gray-800 rounded-xl flex items-center text-xs font-semibold text-gray-500 dark:text-gray-400">
-                            Analyzing all transactions for Academic Session {{ $session_name }}
+                            All transactions for Session {{ $session_name }}
                         </div>
                     </div>
                 </template>
 
+                <!-- 5. Selective Multi-Class Filter (Rule 7 Searchable Multi-Select Alpine Dropdown) -->
+                @php
+                    $classesPayload = ($classes ?? collect())->map(fn ($c) => [
+                        'id'   => (string) $c->id,
+                        'name' => (string) $c->class_name,
+                    ])->values()->all();
+                    $initialSelectedClassIds = array_map('strval', $selected_class_ids ?? []);
+                @endphp
+                <div class="sm:col-span-2 lg:col-span-4"
+                     x-data="{
+                         open: false,
+                         search: '',
+                         classesList: @js($classesPayload),
+                         selectedIds: @js($initialSelectedClassIds),
+                         isSelected(id) {
+                             return this.selectedIds.includes(String(id));
+                         },
+                         isAllMode() {
+                             return this.selectedIds.length === 0 || (this.classesList.length > 0 && this.selectedIds.length === this.classesList.length);
+                         },
+                         filteredList() {
+                             if (!this.search || !this.search.trim()) return this.classesList;
+                             const q = this.search.trim().toLowerCase();
+                             return this.classesList.filter(c => c.name.toLowerCase().includes(q));
+                         },
+                         toggle(id) {
+                             const sId = String(id);
+                             const idx = this.selectedIds.indexOf(sId);
+                             if (idx > -1) {
+                                 this.selectedIds.splice(idx, 1);
+                             } else {
+                                 this.selectedIds.push(sId);
+                             }
+                             // Keep selectedIds sorted in academic order
+                             const orderMap = new Map(this.classesList.map((c, i) => [String(c.id), i]));
+                             this.selectedIds.sort((a, b) => (orderMap.get(a) ?? 999) - (orderMap.get(b) ?? 999));
+                         },
+                         remove(id) {
+                             const sId = String(id);
+                             this.selectedIds = this.selectedIds.filter(x => x !== sId);
+                         },
+                         selectAll() {
+                             this.selectedIds = this.classesList.map(c => String(c.id));
+                         },
+                         clearAll() {
+                             this.selectedIds = [];
+                         },
+                         getName(id) {
+                             const c = this.classesList.find(x => String(x.id) === String(id));
+                             return c ? c.name : ('Class #' + id);
+                         },
+                         getLabel() {
+                             if (this.isAllMode()) return 'All Classes';
+                             if (this.selectedIds.length <= 3) {
+                                 return this.selectedIds.map(cid => this.getName(cid)).join(', ');
+                             }
+                             return this.selectedIds.length + ' classes selected';
+                         }
+                     }"
+                     @click.away="open = false"
+                     @keydown.escape.window="open = false">
+                    <div class="flex items-center justify-between mb-1.5 ml-1">
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase block">Classes</label>
+                        <template x-if="!isAllMode()">
+                            <span class="text-[10px] font-bold text-themeBlue dark:text-blue-400" x-text="selectedIds.length + ' selected'"></span>
+                        </template>
+                    </div>
+
+                    <!-- Hidden inputs emitted strictly when a proper subset is chosen -->
+                    <template x-if="!isAllMode()">
+                        <div>
+                            <template x-for="cid in selectedIds" :key="'hid-' + cid">
+                                <input type="hidden" name="class_ids[]" :value="cid">
+                            </template>
+                        </div>
+                    </template>
+
+                    <div class="relative">
+                        <button type="button" @click="open = !open" class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                            <span class="truncate font-bold" x-text="getLabel()"></span>
+                            <svg class="w-4 h-4 text-gray-400 flex-shrink-0 ml-2 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
+
+                        <!-- Dropdown Card -->
+                        <div x-show="open" x-cloak x-transition class="absolute right-0 z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl overflow-hidden flex flex-col">
+                            <!-- Search & Quick Actions -->
+                            <div class="p-2.5 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/50 dark:bg-themeDark/40">
+                                <div class="relative">
+                                    <input type="text" x-model="search" placeholder="Search classes..." class="w-full h-8 pl-8 pr-7 text-xs bg-white dark:bg-themeNavy border border-gray-200 dark:border-gray-800 rounded-lg text-gray-800 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-1 focus:ring-themeBlue/20">
+                                    <svg class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                    <button type="button" x-show="search" @click="search = ''" class="absolute right-2 top-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </div>
+                                <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-gray-100 dark:border-white/[0.06] text-[10px] font-bold">
+                                    <button type="button" @click="selectAll()" class="text-themeBlue hover:underline">Select all</button>
+                                    <button type="button" @click="clearAll()" class="text-gray-400 hover:text-red-500">Clear all</button>
+                                </div>
+                            </div>
+
+                            <!-- Class Checkboxes (Academic Order Play -> Ten) -->
+                            <div class="overflow-y-auto max-h-56 py-1">
+                                <button type="button" @click="clearAll()" :class="isAllMode() ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                    <div class="flex items-center gap-2.5">
+                                        <span class="w-4 h-4 rounded border flex items-center justify-center transition-colors" :class="isAllMode() ? 'bg-themeBlue border-themeBlue text-white' : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-themeDark'">
+                                            <template x-if="isAllMode()">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                            </template>
+                                        </span>
+                                        <span>All Classes</span>
+                                    </div>
+                                </button>
+
+                                <template x-for="cls in filteredList()" :key="cls.id">
+                                    <button type="button" @click="toggle(cls.id)" :class="isSelected(cls.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                        <div class="flex items-center gap-2.5">
+                                            <span class="w-4 h-4 rounded border flex items-center justify-center transition-colors" :class="isSelected(cls.id) ? 'bg-themeBlue border-themeBlue text-white' : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-themeDark'">
+                                                <template x-if="isSelected(cls.id)">
+                                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                </template>
+                                            </span>
+                                            <span x-text="cls.name"></span>
+                                        </div>
+                                    </button>
+                                </template>
+
+                                <template x-if="filteredList().length === 0">
+                                    <div class="px-4 py-3 text-center text-xs text-gray-400">No classes found</div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Removable Selected Class Chips -->
+                    <template x-if="!isAllMode()">
+                        <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                            <template x-for="cid in selectedIds" :key="'chip-' + cid">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-themeBlue/10 dark:bg-themeBlue/20 text-themeBlue dark:text-blue-400 border border-themeBlue/20 text-[11px] font-bold">
+                                    <span x-text="getName(cid)"></span>
+                                    <button type="button" @click.stop="remove(cid)" class="hover:text-red-500 focus:outline-none transition-colors" title="Remove class">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </span>
+                            </template>
+                            <button type="button" @click="clearAll()" class="text-[10px] font-bold text-gray-400 hover:text-red-500 transition-colors ml-1">Clear all</button>
+                        </div>
+                    </template>
+                </div>
+
                 <!-- Filter Actions -->
-                <div class="sm:col-span-2 lg:col-span-4 flex items-center justify-end gap-3 pt-2">
+                <div class="sm:col-span-2 lg:col-span-12 flex items-center justify-end gap-3 pt-2 border-t border-gray-100 dark:border-white/[0.06]">
                     <a href="{{ route('accounts.reports.class_wise') }}" class="h-11 px-5 border-2 border-gray-150 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-wider flex items-center justify-center transition-all active:scale-95">
                         Reset Filters
                     </a>
@@ -321,7 +471,7 @@
         </form>
     </div>
 
-    <!-- Main Report Table Card: Compact 13 Columns (AGENTS.md Rule 9, Zero Desktop Scrollbar) -->
+    <!-- Main Report Table Card: Compact 15 Columns (AGENTS.md Rule 9) -->
     <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
         <!-- Integrated Scope & Metadata Header Bar -->
         <div class="px-5 py-3.5 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 no-print">
@@ -334,6 +484,10 @@
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                     Period: {{ $period_label }}
                 </span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl {{ !empty($is_class_filtered) ? 'bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-400/25 text-indigo-700 dark:text-indigo-300' : 'bg-gray-50 dark:bg-white/[0.05] border border-gray-200/80 dark:border-white/[0.08] text-gray-600 dark:text-gray-300' }} text-xs font-black">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    Classes: {{ $selected_classes_label ?? 'All Classes' }}
+                </span>
             </div>
             <div class="text-[11px] font-semibold text-gray-400 dark:text-gray-500 whitespace-nowrap">
                 Generated: {{ $generated_at }}
@@ -342,42 +496,44 @@
 
         <div class="px-4 pb-3 pt-1">
             <div class="table-container bg-transparent !border-none !shadow-none !mt-1 !mb-0 !rounded-none overflow-x-auto">
-                <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2 [&>thead>tr>th]:!px-1.5 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-1 [&>thead>tr>th]:!leading-tight [&>thead>tr>th.grp-due]:!text-themeBlue [&>thead>tr>th.grp-coll]:!text-themeGreen [&>thead>tr>th.grp-out]:!text-rose-500 [&>thead>tr>th.sub-h]:!text-[9px] [&>thead>tr>th.sub-h]:!tracking-[0.04em] [&>thead>tr>th.sub-h]:!text-gray-400 dark:[&>thead>tr>th.sub-h]:!text-gray-500 [&>thead>tr>th.sub-due]:!text-themeBlue [&>thead>tr>th.sub-coll]:!text-themeGreen [&>thead>tr>th.sub-out]:!text-rose-500 [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-2 [&>tbody>tr>td]:!px-1.5 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-1 [&>tbody>tr>td]:!text-[11.5px] [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/70 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35 [&>tbody>tr>td.cell-zero]:!text-gray-300 dark:[&>tbody>tr>td.cell-zero]:!text-gray-600 [&>tbody>tr>td.cell-due]:!text-themeBlue [&>tbody>tr>td.cell-due]:!bg-sky-50/35 dark:[&>tbody>tr>td.cell-due]:!bg-themeBlue/10 [&>tbody>tr>td.cell-coll]:!text-themeGreen [&>tbody>tr>td.cell-coll]:!bg-emerald-50/35 dark:[&>tbody>tr>td.cell-coll]:!bg-themeGreen/10 [&>tbody>tr>td.cell-out]:!text-rose-600 dark:[&>tbody>tr>td.cell-out]:!text-rose-400 [&>tbody>tr>td.cell-out]:!bg-rose-50/35 dark:[&>tbody>tr>td.cell-out]:!bg-rose-950/20 [&>tfoot>tr>td]:!py-2.5 [&>tfoot>tr>td]:!px-1.5 [&>tfoot>tr>td:first-child]:!pl-1 [&>tfoot>tr>td:last-child]:!pr-1 [&>tfoot>tr>td]:!text-[11.5px] [&>tfoot>tr>td]:!bg-gray-50/80 dark:[&>tfoot>tr>td]:!bg-themeDark/70 [&>tfoot>tr>td]:!border-t-2 [&>tfoot>tr>td]:!border-b-0 [&>tfoot>tr>td]:!border-gray-200 dark:[&>tfoot>tr>td]:!border-white/[0.12] [&>tfoot>tr>td.cell-due]:!text-themeBlue [&>tfoot>tr>td.cell-due]:!bg-sky-50/70 dark:[&>tfoot>tr>td.cell-due]:!bg-themeBlue/15 [&>tfoot>tr>td.cell-coll]:!text-themeGreen [&>tfoot>tr>td.cell-coll]:!bg-emerald-50/70 dark:[&>tfoot>tr>td.cell-coll]:!bg-themeGreen/15 [&>tfoot>tr>td.cell-out]:!text-rose-600 dark:[&>tfoot>tr>td.cell-out]:!text-rose-400 [&>tfoot>tr>td.cell-out]:!bg-rose-50/70 dark:[&>tfoot>tr>td.cell-out]:!bg-rose-950/30">
+                <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2 [&>thead>tr>th]:!px-1 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-1 [&>thead>tr>th]:!leading-tight [&>thead>tr>th.grp-due]:!text-themeBlue [&>thead>tr>th.grp-coll]:!text-themeGreen [&>thead>tr>th.grp-out]:!text-rose-500 [&>thead>tr>th.sub-h]:!text-[8.5px] [&>thead>tr>th.sub-h]:!tracking-[0.03em] [&>thead>tr>th.sub-h]:!text-gray-400 dark:[&>thead>tr>th.sub-h]:!text-gray-500 [&>thead>tr>th.sub-due]:!text-themeBlue [&>thead>tr>th.sub-coll]:!text-themeGreen [&>thead>tr>th.sub-out]:!text-rose-500 [&>thead>tr>th.sub-prev]:!text-amber-600 dark:[&>thead>tr>th.sub-prev]:!text-amber-400 [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-2 [&>tbody>tr>td]:!px-1 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-1 [&>tbody>tr>td]:!text-[10.5px] [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/70 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35 [&>tbody>tr>td.cell-zero]:!text-gray-300 dark:[&>tbody>tr>td.cell-zero]:!text-gray-600 [&>tbody>tr>td.cell-prev]:!text-amber-700 dark:[&>tbody>tr>td.cell-prev]:!text-amber-300 [&>tbody>tr>td.cell-prev]:!bg-amber-50/40 dark:[&>tbody>tr>td.cell-prev]:!bg-amber-950/20 [&>tbody>tr>td.cell-due]:!text-themeBlue [&>tbody>tr>td.cell-due]:!bg-sky-50/35 dark:[&>tbody>tr>td.cell-due]:!bg-themeBlue/10 [&>tbody>tr>td.cell-coll]:!text-themeGreen [&>tbody>tr>td.cell-coll]:!bg-emerald-50/35 dark:[&>tbody>tr>td.cell-coll]:!bg-themeGreen/10 [&>tbody>tr>td.cell-out]:!text-rose-600 dark:[&>tbody>tr>td.cell-out]:!text-rose-400 [&>tbody>tr>td.cell-out]:!bg-rose-50/35 dark:[&>tbody>tr>td.cell-out]:!bg-rose-950/20 [&>tfoot>tr>td]:!py-2.5 [&>tfoot>tr>td]:!px-1 [&>tfoot>tr>td:first-child]:!pl-1 [&>tfoot>tr>td:last-child]:!pr-1 [&>tfoot>tr>td]:!text-[10.5px] [&>tfoot>tr>td]:!bg-gray-50/80 dark:[&>tfoot>tr>td]:!bg-themeDark/70 [&>tfoot>tr>td]:!border-t-2 [&>tfoot>tr>td]:!border-b-0 [&>tfoot>tr>td]:!border-gray-200 dark:[&>tfoot>tr>td]:!border-white/[0.12] [&>tfoot>tr>td.cell-prev]:!text-amber-700 dark:[&>tfoot>tr>td.cell-prev]:!text-amber-300 [&>tfoot>tr>td.cell-prev]:!bg-amber-50/70 dark:[&>tfoot>tr>td.cell-prev]:!bg-amber-950/30 [&>tfoot>tr>td.cell-due]:!text-themeBlue [&>tfoot>tr>td.cell-due]:!bg-sky-50/70 dark:[&>tfoot>tr>td.cell-due]:!bg-themeBlue/15 [&>tfoot>tr>td.cell-coll]:!text-themeGreen [&>tfoot>tr>td.cell-coll]:!bg-emerald-50/70 dark:[&>tfoot>tr>td.cell-coll]:!bg-themeGreen/15 [&>tfoot>tr>td.cell-out]:!text-rose-600 dark:[&>tfoot>tr>td.cell-out]:!text-rose-400 [&>tfoot>tr>td.cell-out]:!bg-rose-50/70 dark:[&>tfoot>tr>td.cell-out]:!bg-rose-950/30">
                     <thead>
-                        <!-- Header Row 1: High Level Financial Groups -->
+                        <!-- Header Row 1: High Level Financial Groups (1 + 5 + 4 + 5 = 15 Columns) -->
                         <tr class="!bg-transparent">
-                            <th rowspan="2" class="!bg-transparent border-b border-r border-gray-200 dark:border-white/[0.08] text-left !text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase !tracking-[0.14em] whitespace-nowrap">
+                            <th rowspan="2" class="!bg-transparent border-b border-r border-gray-200 dark:border-white/[0.08] text-left !text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase !tracking-[0.12em] whitespace-nowrap">
                                 Class
                             </th>
-                            <th colspan="4" class="grp-due !bg-transparent text-center border-b border-r border-gray-200 dark:border-white/[0.08] !text-[10px] font-black uppercase !tracking-[0.16em]">
+                            <th colspan="5" class="grp-due !bg-transparent text-center border-b border-r border-gray-200 dark:border-white/[0.08] !text-[10px] font-black uppercase !tracking-[0.16em]">
                                 Due
                             </th>
                             <th colspan="4" class="grp-coll !bg-transparent text-center border-b border-r border-gray-200 dark:border-white/[0.08] !text-[10px] font-black uppercase !tracking-[0.16em]">
                                 Collected
                             </th>
-                            <th colspan="4" class="grp-out !bg-transparent text-center border-b border-gray-200 dark:border-white/[0.08] !text-[10px] font-black uppercase !tracking-[0.16em]">
+                            <th colspan="5" class="grp-out !bg-transparent text-center border-b border-gray-200 dark:border-white/[0.08] !text-[10px] font-black uppercase !tracking-[0.16em]">
                                 Outstanding
                             </th>
                         </tr>
 
-                        <!-- Header Row 2: Four Sub-columns per Group -->
+                        <!-- Header Row 2: Sub-columns per Group -->
                         <tr class="!bg-transparent">
-                            <!-- Under Due -->
+                            <!-- Under Due (5) -->
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Monthly Fee</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Exam Fees</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Other Fees</th>
+                            <th class="sub-h sub-prev !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Prev. Due</th>
                             <th class="sub-h sub-due !bg-transparent border-b border-r border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Total</th>
 
-                            <!-- Under Collected -->
+                            <!-- Under Collected (4) -->
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Monthly Fee</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Exam Fees</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Other Fees</th>
                             <th class="sub-h sub-coll !bg-transparent border-b border-r border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Total</th>
 
-                            <!-- Under Outstanding -->
+                            <!-- Under Outstanding (5) -->
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Monthly Fee</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Exam Fees</th>
                             <th class="sub-h !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Other Fees</th>
+                            <th class="sub-h sub-prev !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Prev. Due</th>
                             <th class="sub-h sub-out !bg-transparent border-b border-gray-200 dark:border-white/[0.08] text-right whitespace-nowrap">Total</th>
                         </tr>
                     </thead>
@@ -389,7 +545,7 @@
                                 {{ $r['class_name'] }}
                             </td>
 
-                            <!-- Due Sub-columns -->
+                            <!-- Due Sub-columns (5) -->
                             <td class="text-right font-mono font-semibold whitespace-nowrap {{ (float) $r['due']['monthly_fee'] == 0 ? 'cell-zero' : 'text-gray-700 dark:text-gray-300' }}">
                                 {{ number_format($r['due']['monthly_fee'], 2) }}
                             </td>
@@ -399,11 +555,14 @@
                             <td class="text-right font-mono font-semibold whitespace-nowrap {{ (float) $r['due']['other_fees'] == 0 ? 'cell-zero' : 'text-gray-600 dark:text-gray-400' }}">
                                 {{ number_format($r['due']['other_fees'], 2) }}
                             </td>
+                            <td class="text-right font-mono font-bold whitespace-nowrap {{ (float) $r['due']['prev_due'] == 0 ? 'cell-zero' : 'cell-prev' }}">
+                                {{ number_format($r['due']['prev_due'], 2) }}
+                            </td>
                             <td class="cell-due text-right font-mono font-black border-r border-gray-100 dark:border-white/[0.06] whitespace-nowrap">
                                 {{ number_format($r['due']['total'], 2) }}
                             </td>
 
-                            <!-- Collected Sub-columns -->
+                            <!-- Collected Sub-columns (4) -->
                             <td class="text-right font-mono font-semibold whitespace-nowrap {{ (float) $r['collected']['monthly_fee'] == 0 ? 'cell-zero' : 'text-gray-700 dark:text-gray-300' }}">
                                 {{ number_format($r['collected']['monthly_fee'], 2) }}
                             </td>
@@ -417,7 +576,7 @@
                                 {{ number_format($r['collected']['total'], 2) }}
                             </td>
 
-                            <!-- Outstanding Sub-columns -->
+                            <!-- Outstanding Sub-columns (5) -->
                             <td class="text-right font-mono font-semibold whitespace-nowrap {{ (float) $r['outstanding']['monthly_fee'] == 0 ? 'cell-zero' : 'text-gray-700 dark:text-gray-300' }}">
                                 {{ number_format($r['outstanding']['monthly_fee'], 2) }}
                             </td>
@@ -427,13 +586,16 @@
                             <td class="text-right font-mono font-semibold whitespace-nowrap {{ (float) $r['outstanding']['other_fees'] == 0 ? 'cell-zero' : 'text-gray-600 dark:text-gray-400' }}">
                                 {{ number_format($r['outstanding']['other_fees'], 2) }}
                             </td>
+                            <td class="text-right font-mono font-bold whitespace-nowrap {{ (float) $r['outstanding']['prev_due'] == 0 ? 'cell-zero' : 'cell-prev' }}">
+                                {{ number_format($r['outstanding']['prev_due'], 2) }}
+                            </td>
                             <td class="cell-out text-right font-mono font-black whitespace-nowrap">
                                 {{ number_format($r['outstanding']['total'], 2) }}
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="13" class="text-center py-8 text-gray-400 text-xs font-semibold">
+                            <td colspan="15" class="text-center py-8 text-gray-400 text-xs font-semibold">
                                 No class-wise financial records found for the selected filters.
                             </td>
                         </tr>
@@ -446,7 +608,7 @@
                                 Grand Total
                             </td>
 
-                            <!-- Grand Total Due -->
+                            <!-- Grand Total Due (5) -->
                             <td class="text-right font-mono font-black text-gray-900 dark:text-white whitespace-nowrap">
                                 {{ number_format($grand_total['due']['monthly_fee'], 2) }}
                             </td>
@@ -456,11 +618,14 @@
                             <td class="text-right font-mono font-black text-gray-600 dark:text-gray-400 whitespace-nowrap">
                                 {{ number_format($grand_total['due']['other_fees'], 2) }}
                             </td>
+                            <td class="cell-prev text-right font-mono font-black whitespace-nowrap">
+                                {{ number_format($grand_total['due']['prev_due'], 2) }}
+                            </td>
                             <td class="cell-due text-right font-mono font-black border-r border-gray-200 dark:border-white/[0.08] whitespace-nowrap">
                                 {{ number_format($grand_total['due']['total'], 2) }}
                             </td>
 
-                            <!-- Grand Total Collected -->
+                            <!-- Grand Total Collected (4) -->
                             <td class="text-right font-mono font-black text-gray-900 dark:text-white whitespace-nowrap">
                                 {{ number_format($grand_total['collected']['monthly_fee'], 2) }}
                             </td>
@@ -474,7 +639,7 @@
                                 {{ number_format($grand_total['collected']['total'], 2) }}
                             </td>
 
-                            <!-- Grand Total Outstanding -->
+                            <!-- Grand Total Outstanding (5) -->
                             <td class="text-right font-mono font-black text-gray-900 dark:text-white whitespace-nowrap">
                                 {{ number_format($grand_total['outstanding']['monthly_fee'], 2) }}
                             </td>
@@ -483,6 +648,9 @@
                             </td>
                             <td class="text-right font-mono font-black text-gray-600 dark:text-gray-400 whitespace-nowrap">
                                 {{ number_format($grand_total['outstanding']['other_fees'], 2) }}
+                            </td>
+                            <td class="cell-prev text-right font-mono font-black whitespace-nowrap">
+                                {{ number_format($grand_total['outstanding']['prev_due'], 2) }}
                             </td>
                             <td class="cell-out text-right font-mono font-black whitespace-nowrap">
                                 {{ number_format($grand_total['outstanding']['total'], 2) }}

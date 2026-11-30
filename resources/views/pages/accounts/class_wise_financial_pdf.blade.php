@@ -6,7 +6,7 @@
     <style>
         @page {
             size: a4 landscape;
-            margin: 6mm 8mm;
+            margin: 6mm 7mm;
         }
         * {
             box-sizing: border-box;
@@ -16,7 +16,7 @@
             padding: 0;
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
             color: #111827;
-            font-size: 8.5px;
+            font-size: 8px;
             line-height: 1.2;
             background: #ffffff;
         }
@@ -24,8 +24,8 @@
             width: 100%;
             border-collapse: collapse;
             border-bottom: 2px solid #111827;
-            padding-bottom: 6px;
-            margin-bottom: 8px;
+            padding-bottom: 5px;
+            margin-bottom: 7px;
         }
         .header-table td {
             vertical-align: middle;
@@ -33,7 +33,7 @@
             padding: 0;
         }
         .school-name {
-            font-size: 15px;
+            font-size: 14.5px;
             font-weight: bold;
             text-transform: uppercase;
             color: #111827;
@@ -41,13 +41,13 @@
             line-height: 1.1;
         }
         .school-info {
-            font-size: 8px;
+            font-size: 7.8px;
             color: #4b5563;
             margin: 2px 0 0 0;
         }
         .report-title-badge {
             display: inline-block;
-            font-size: 7.5px;
+            font-size: 7.2px;
             font-weight: bold;
             text-transform: uppercase;
             background: #f3f4f6;
@@ -56,14 +56,14 @@
             border-radius: 2px;
         }
         .report-title {
-            font-size: 12px;
+            font-size: 11.5px;
             font-weight: bold;
             text-transform: uppercase;
             margin: 2px 0 0 0;
             color: #111827;
         }
         .report-meta {
-            font-size: 8px;
+            font-size: 7.8px;
             font-weight: bold;
             color: #374151;
             margin-top: 2px;
@@ -73,7 +73,7 @@
         .summary-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 8px;
+            margin-bottom: 7px;
         }
         .summary-table td {
             border: 1px solid #d1d5db;
@@ -82,33 +82,34 @@
             border-radius: 4px;
         }
         .summary-label {
-            font-size: 7.5px;
+            font-size: 7.2px;
             font-weight: bold;
             text-transform: uppercase;
             letter-spacing: 0.5px;
         }
         .summary-val {
-            font-size: 11px;
+            font-size: 10.5px;
             font-weight: bold;
             margin-top: 2px;
             font-family: 'Courier New', Courier, monospace;
         }
 
-        /* Main Data Table */
+        /* Main Data Table (15 Columns — Single-Page Landscape A4 Fit) */
         .data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 4px;
+            margin-top: 3px;
         }
         .data-table th, .data-table td {
             border: 0.75px solid #9ca3af;
-            padding: 3px 4px;
-            font-size: 8px;
+            padding: 3px 2.5px;
+            font-size: 7.5px;
+            white-space: nowrap;
         }
         .data-table thead th {
             text-transform: uppercase;
             font-weight: bold;
-            font-size: 7.5px;
+            font-size: 7px;
         }
         .bg-head-due {
             background-color: #eff6ff;
@@ -121,6 +122,15 @@
         .bg-head-outstanding {
             background-color: #fff1f2;
             color: #9f1239;
+        }
+        .bg-head-prev {
+            background-color: #fffbeb;
+            color: #92400e;
+        }
+        .bg-prev-col {
+            background-color: #fffbeb;
+            color: #92400e;
+            font-weight: bold;
         }
         .bg-total-col {
             background-color: #f9fafb;
@@ -149,7 +159,7 @@
         .signatures-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 24px;
+            margin-top: 20px;
         }
         .signatures-table td {
             width: 25%;
@@ -165,7 +175,7 @@
             padding-top: 3px;
         }
         .footer-note {
-            margin-top: 10px;
+            margin-top: 8px;
             border-top: 0.5px solid #d1d5db;
             padding-top: 3px;
             font-size: 7px;
@@ -187,21 +197,24 @@
         <tr>
             <td style="width: 8%; text-align: left;">
                 @if($logoSrc)
-                    <img src="{{ $logoSrc }}" style="height: 48px; width: auto;" alt="Logo">
+                    <img src="{{ $logoSrc }}" style="height: 44px; width: auto;" alt="Logo">
                 @endif
             </td>
-            <td style="width: 52%; text-align: left; padding-left: 6px;">
+            <td style="width: 48%; text-align: left; padding-left: 6px;">
                 <div class="school-name">MACS School & College</div>
                 <div class="school-info">Jalalpur, Pabna Sadar, Pabna | Phone: 01896-220299, 01896-220300</div>
                 <div class="school-info">Email: contact@macsschool.edu.bd</div>
             </td>
-            <td style="width: 40%; text-align: right;">
+            <td style="width: 44%; text-align: right;">
                 <div class="report-title-badge">Accounts & Finance Division</div>
                 <div class="report-title">Class-wise Financial Report</div>
                 <div class="report-meta">
                     Session: {{ $session_name }} &bull; Period: {{ $period_label }}
                 </div>
-                <div class="school-info" style="font-size: 7px; color: #6b7280;">
+                <div class="report-meta" style="font-size: 7.4px; color: #4b5563;">
+                    Classes: {{ $selected_classes_label ?? 'All Classes' }}
+                </div>
+                <div class="school-info" style="font-size: 6.8px; color: #6b7280;">
                     Generated: {{ $generated_at }}
                 </div>
             </td>
@@ -226,34 +239,36 @@
         </tr>
     </table>
 
-    <!-- Main Data Table: Exact 13 Columns -->
+    <!-- Main Data Table: Exact 15 Columns (1 + 5 + 4 + 5) -->
     <table class="data-table">
         <thead>
             <!-- Grouped Header Row 1 -->
             <tr>
-                <th rowspan="2" class="text-left" style="width: 95px; vertical-align: middle; background-color: #f3f4f6;">Class</th>
-                <th colspan="4" class="text-center bg-head-due">Due</th>
+                <th rowspan="2" class="text-left" style="width: 68px; vertical-align: middle; background-color: #f3f4f6;">Class</th>
+                <th colspan="5" class="text-center bg-head-due">Due</th>
                 <th colspan="4" class="text-center bg-head-collected">Collected</th>
-                <th colspan="4" class="text-center bg-head-outstanding">Outstanding</th>
+                <th colspan="5" class="text-center bg-head-outstanding">Outstanding</th>
             </tr>
             <!-- Sub-column Header Row 2 -->
             <tr>
-                <!-- Due -->
+                <!-- Due (5) -->
                 <th class="text-right bg-head-due">Monthly Fee</th>
                 <th class="text-right bg-head-due">Exam Fees</th>
                 <th class="text-right bg-head-due">Other Fees</th>
+                <th class="text-right bg-head-prev">Prev. Due</th>
                 <th class="text-right bg-head-due" style="font-weight: 900;">Total</th>
 
-                <!-- Collected -->
+                <!-- Collected (4) -->
                 <th class="text-right bg-head-collected">Monthly Fee</th>
                 <th class="text-right bg-head-collected">Exam Fees</th>
                 <th class="text-right bg-head-collected">Other Fees</th>
                 <th class="text-right bg-head-collected" style="font-weight: 900;">Total</th>
 
-                <!-- Outstanding -->
+                <!-- Outstanding (5) -->
                 <th class="text-right bg-head-outstanding">Monthly Fee</th>
                 <th class="text-right bg-head-outstanding">Exam Fees</th>
                 <th class="text-right bg-head-outstanding">Other Fees</th>
+                <th class="text-right bg-head-prev">Prev. Due</th>
                 <th class="text-right bg-head-outstanding" style="font-weight: 900;">Total</th>
             </tr>
         </thead>
@@ -263,22 +278,24 @@
                 <!-- Class in Academic Order -->
                 <td class="text-left" style="font-weight: bold;">{{ $r['class_name'] }}</td>
 
-                <!-- Due -->
+                <!-- Due (5) -->
                 <td class="text-right font-mono">{{ number_format($r['due']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($r['due']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #6b7280;">{{ number_format($r['due']['other_fees'], 2) }}</td>
+                <td class="text-right font-mono bg-prev-col">{{ number_format($r['due']['prev_due'], 2) }}</td>
                 <td class="text-right font-mono bg-total-col" style="color: #1e40af;">{{ number_format($r['due']['total'], 2) }}</td>
 
-                <!-- Collected -->
+                <!-- Collected (4) -->
                 <td class="text-right font-mono">{{ number_format($r['collected']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($r['collected']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #6b7280;">{{ number_format($r['collected']['other_fees'], 2) }}</td>
                 <td class="text-right font-mono bg-total-col" style="color: #065f46;">{{ number_format($r['collected']['total'], 2) }}</td>
 
-                <!-- Outstanding -->
+                <!-- Outstanding (5) -->
                 <td class="text-right font-mono">{{ number_format($r['outstanding']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($r['outstanding']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #6b7280;">{{ number_format($r['outstanding']['other_fees'], 2) }}</td>
+                <td class="text-right font-mono bg-prev-col">{{ number_format($r['outstanding']['prev_due'], 2) }}</td>
                 <td class="text-right font-mono bg-total-col" style="color: #9f1239;">{{ number_format($r['outstanding']['total'], 2) }}</td>
             </tr>
             @endforeach
@@ -288,22 +305,24 @@
             <tr class="grand-total-row">
                 <td class="text-left" style="font-weight: 900; text-transform: uppercase;">Grand Total</td>
 
-                <!-- Due Grand Total -->
+                <!-- Due Grand Total (5) -->
                 <td class="text-right font-mono">{{ number_format($grand_total['due']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['due']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['due']['other_fees'], 2) }}</td>
+                <td class="text-right font-mono" style="color: #92400e; background-color: #fef3c7; font-weight: 900;">{{ number_format($grand_total['due']['prev_due'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #1e3a8a; font-weight: 900;">{{ number_format($grand_total['due']['total'], 2) }}</td>
 
-                <!-- Collected Grand Total -->
+                <!-- Collected Grand Total (4) -->
                 <td class="text-right font-mono">{{ number_format($grand_total['collected']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['collected']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['collected']['other_fees'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #064e3b; font-weight: 900;">{{ number_format($grand_total['collected']['total'], 2) }}</td>
 
-                <!-- Outstanding Grand Total -->
+                <!-- Outstanding Grand Total (5) -->
                 <td class="text-right font-mono">{{ number_format($grand_total['outstanding']['monthly_fee'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['outstanding']['exam_fees'], 2) }}</td>
                 <td class="text-right font-mono">{{ number_format($grand_total['outstanding']['other_fees'], 2) }}</td>
+                <td class="text-right font-mono" style="color: #92400e; background-color: #fef3c7; font-weight: 900;">{{ number_format($grand_total['outstanding']['prev_due'], 2) }}</td>
                 <td class="text-right font-mono" style="color: #881337; font-weight: 900;">{{ number_format($grand_total['outstanding']['total'], 2) }}</td>
             </tr>
         </tfoot>

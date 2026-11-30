@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Classes;
 use App\Models\SessionYear;
 use App\Services\ClassWiseFinancialReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -36,12 +37,10 @@ class ClassWiseFinancialReportController extends Controller
     }
 
     /**
-     * Display the Class-wise Financial Report interactive dashboard view.
+     * Validate and normalize shared report filters across Web, Print, Excel, and PDF endpoints.
      */
-    public function index(Request $request)
+    protected function validateAndExtractFilters(Request $request): array
     {
-        $this->authorizeAccess();
-
         $request->validate([
             'session_year_id' => 'nullable|exists:session_years,id',
             'period_type'     => 'nullable|in:all,monthly,custom',
@@ -49,22 +48,43 @@ class ClassWiseFinancialReportController extends Controller
             'year'            => 'nullable|numeric|min:2000|max:2100',
             'start_date'      => 'nullable|date',
             'end_date'        => 'nullable|date|after_or_equal:start_date',
+            'class_ids'       => 'nullable|array',
+            'class_ids.*'     => 'integer|exists:classes,id',
         ]);
 
-        $filters = [
+        $classIds = collect($request->input('class_ids', []))
+            ->filter(static fn ($id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        return [
             'session_year_id' => $request->session_year_id,
             'period_type'     => $request->period_type ?? 'all',
             'month'           => $request->month,
             'year'            => $request->year,
             'start_date'      => $request->start_date,
             'end_date'        => $request->end_date,
+            'class_ids'       => $classIds,
         ];
+    }
 
+    /**
+     * Display the Class-wise Financial Report interactive dashboard view.
+     */
+    public function index(Request $request)
+    {
+        $this->authorizeAccess();
+
+        $filters = $this->validateAndExtractFilters($request);
         $reportData = $this->reportService->generateReport($filters);
         $sessions = SessionYear::latest()->get();
+        $classes = Classes::all();
 
         return view('pages.accounts.class_wise_financial_report', array_merge($reportData, [
             'sessions' => $sessions,
+            'classes'  => $classes,
         ]));
     }
 
@@ -75,15 +95,7 @@ class ClassWiseFinancialReportController extends Controller
     {
         $this->authorizeAccess();
 
-        $filters = [
-            'session_year_id' => $request->session_year_id,
-            'period_type'     => $request->period_type ?? 'all',
-            'month'           => $request->month,
-            'year'            => $request->year,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
-        ];
-
+        $filters = $this->validateAndExtractFilters($request);
         $reportData = $this->reportService->generateReport($filters);
 
         return view('pages.accounts.class_wise_financial_print', $reportData);
@@ -96,41 +108,33 @@ class ClassWiseFinancialReportController extends Controller
     {
         $this->authorizeAccess();
 
-        $filters = [
-            'session_year_id' => $request->session_year_id,
-            'period_type'     => $request->period_type ?? 'all',
-            'month'           => $request->month,
-            'year'            => $request->year,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
-        ];
-
+        $filters = $this->validateAndExtractFilters($request);
         $reportData = $this->reportService->generateReport($filters);
 
-        // Build Excel Table Rows
+        // Build 15-column Excel Table Rows
         $rows = [];
 
         // Meta headers
         $rows[] = ['MACS SCHOOL & COLLEGE'];
         $rows[] = ['Class-wise Financial Report'];
         $rows[] = ['Academic Session:', $reportData['session_name'], 'Reporting Period:', $reportData['period_label']];
-        $rows[] = ['Generated At:', $reportData['generated_at']];
+        $rows[] = ['Classes:', $reportData['selected_classes_label'], 'Generated At:', $reportData['generated_at']];
         $rows[] = []; // Blank spacer row
 
-        // Grouped Column Header Row 1
+        // Grouped Column Header Row 1 (1 + 5 + 4 + 5 = 15 columns)
         $rows[] = [
             'Class',
-            'Due', '', '', '',
+            'Due', '', '', '', '',
             'Collected', '', '', '',
-            'Outstanding', '', '', ''
+            'Outstanding', '', '', '', ''
         ];
 
-        // Column Sub-Header Row 2
+        // Column Sub-Header Row 2 (15 columns)
         $rows[] = [
             'Class',
+            'Monthly Fee', 'Exam Fees', 'Other Fees', 'Prev. Due', 'Total',
             'Monthly Fee', 'Exam Fees', 'Other Fees', 'Total',
-            'Monthly Fee', 'Exam Fees', 'Other Fees', 'Total',
-            'Monthly Fee', 'Exam Fees', 'Other Fees', 'Total'
+            'Monthly Fee', 'Exam Fees', 'Other Fees', 'Prev. Due', 'Total'
         ];
 
         // Class Rows
@@ -140,6 +144,7 @@ class ClassWiseFinancialReportController extends Controller
                 (float) $r['due']['monthly_fee'],
                 (float) $r['due']['exam_fees'],
                 (float) $r['due']['other_fees'],
+                (float) $r['due']['prev_due'],
                 (float) $r['due']['total'],
                 (float) $r['collected']['monthly_fee'],
                 (float) $r['collected']['exam_fees'],
@@ -148,6 +153,7 @@ class ClassWiseFinancialReportController extends Controller
                 (float) $r['outstanding']['monthly_fee'],
                 (float) $r['outstanding']['exam_fees'],
                 (float) $r['outstanding']['other_fees'],
+                (float) $r['outstanding']['prev_due'],
                 (float) $r['outstanding']['total']
             ];
         }
@@ -159,6 +165,7 @@ class ClassWiseFinancialReportController extends Controller
             (float) $gt['due']['monthly_fee'],
             (float) $gt['due']['exam_fees'],
             (float) $gt['due']['other_fees'],
+            (float) $gt['due']['prev_due'],
             (float) $gt['due']['total'],
             (float) $gt['collected']['monthly_fee'],
             (float) $gt['collected']['exam_fees'],
@@ -167,6 +174,7 @@ class ClassWiseFinancialReportController extends Controller
             (float) $gt['outstanding']['monthly_fee'],
             (float) $gt['outstanding']['exam_fees'],
             (float) $gt['outstanding']['other_fees'],
+            (float) $gt['outstanding']['prev_due'],
             (float) $gt['outstanding']['total']
         ];
 
@@ -189,15 +197,7 @@ class ClassWiseFinancialReportController extends Controller
     {
         $this->authorizeAccess();
 
-        $filters = [
-            'session_year_id' => $request->session_year_id,
-            'period_type'     => $request->period_type ?? 'all',
-            'month'           => $request->month,
-            'year'            => $request->year,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
-        ];
-
+        $filters = $this->validateAndExtractFilters($request);
         $reportData = $this->reportService->generateReport($filters);
 
         $pdf = Pdf::loadView('pages.accounts.class_wise_financial_pdf', $reportData)

@@ -794,25 +794,33 @@ class ClassWiseFinancialReportTest extends TestCase
             'period_type'     => 'all',
         ]);
 
-        // March contains both INV-202603-* invoices
+        // March contains both INV-202603-* invoices (0.00 prev_due)
+        $this->assertEquals('1650.00', $march['grand_total']['due']['period_total']);
+        $this->assertEquals('0.00', $march['grand_total']['due']['prev_due']);
         $this->assertEquals('1650.00', $march['total_due']);
         $this->assertEquals('1350.00', $march['total_collected']);
         $this->assertEquals('300.00', $march['total_outstanding']);
 
-        // August contains ONLY INV-202608-0001 (ZERO double-counting from March due_date drift)
-        $this->assertEquals('1200.00', $august['total_due']);
+        // August current-month contains ONLY INV-202608-0001 (ZERO double-counting from March due_date drift),
+        // while March's genuine 300.00 remaining unpaid balance surfaces strictly in prev_due
+        $this->assertEquals('1200.00', $august['grand_total']['due']['period_total']);
+        $this->assertEquals('300.00', $august['grand_total']['due']['prev_due']);
+        $this->assertEquals('1500.00', $august['total_due']);
         $this->assertEquals('1200.00', $august['total_collected']);
-        $this->assertEquals('0.00', $august['total_outstanding']);
+        $this->assertEquals('0.00', $august['grand_total']['outstanding']['period_total']);
+        $this->assertEquals('300.00', $august['grand_total']['outstanding']['prev_due']);
+        $this->assertEquals('300.00', $august['total_outstanding']);
 
         $oneAugust = collect($august['rows'])->firstWhere('class_id', $this->clsOne->id);
         $this->assertEquals('0.00', $oneAugust['due']['monthly_fee']);
+        $this->assertEquals('0.00', $oneAugust['due']['prev_due']);
         $this->assertEquals('0.00', $oneAugust['collected']['monthly_fee']);
         $this->assertEquals('0.00', $oneAugust['outstanding']['monthly_fee']);
 
-        // Sum of March + August equals Full Session with 0.00 variance across Due, Collected, Outstanding
-        $this->assertEquals($fullSession['total_due'], bcadd($march['total_due'], $august['total_due'], 2));
+        // Sum of March + August period_total equals Full Session with 0.00 variance across Due, Collected, Outstanding
+        $this->assertEquals($fullSession['total_due'], bcadd($march['grand_total']['due']['period_total'], $august['grand_total']['due']['period_total'], 2));
         $this->assertEquals($fullSession['total_collected'], bcadd($march['total_collected'], $august['total_collected'], 2));
-        $this->assertEquals($fullSession['total_outstanding'], bcadd($march['total_outstanding'], $august['total_outstanding'], 2));
+        $this->assertEquals($fullSession['total_outstanding'], bcadd($march['grand_total']['outstanding']['period_total'], $august['grand_total']['outstanding']['period_total'], 2));
     }
 
     /**
@@ -930,16 +938,21 @@ class ClassWiseFinancialReportTest extends TestCase
         $this->assertEquals('900.00', $march['total_collected']);
         $this->assertEquals('600.00', $march['total_outstanding']);
 
-        // August must NOT double-count it even though due_date is 2026-08-10
+        // August current-month must NOT double-count it even though due_date is 2026-08-10;
+        // March's genuine remaining unpaid Admission balance (600.00) surfaces strictly in prev_due
         $playAugust = collect($august['rows'])->firstWhere('class_id', $this->clsPlay->id);
-        $this->assertEquals('0.00', $playAugust['due']['total']);
+        $this->assertEquals('0.00', $playAugust['due']['period_total']);
+        $this->assertEquals('600.00', $playAugust['due']['prev_due']);
+        $this->assertEquals('600.00', $playAugust['due']['total']);
         $this->assertEquals('0.00', $playAugust['collected']['total']);
-        $this->assertEquals('0.00', $playAugust['outstanding']['total']);
+        $this->assertEquals('0.00', $playAugust['outstanding']['period_total']);
+        $this->assertEquals('600.00', $playAugust['outstanding']['prev_due']);
+        $this->assertEquals('600.00', $playAugust['outstanding']['total']);
 
-        // March + August equals Full Session
-        $this->assertEquals($fullSession['total_due'], bcadd($march['total_due'], $august['total_due'], 2));
+        // March + August period_total equals Full Session (0.00 variance)
+        $this->assertEquals($fullSession['total_due'], bcadd($march['grand_total']['due']['period_total'], $august['grand_total']['due']['period_total'], 2));
         $this->assertEquals($fullSession['total_collected'], bcadd($march['total_collected'], $august['total_collected'], 2));
-        $this->assertEquals($fullSession['total_outstanding'], bcadd($march['total_outstanding'], $august['total_outstanding'], 2));
+        $this->assertEquals($fullSession['total_outstanding'], bcadd($march['grand_total']['outstanding']['period_total'], $august['grand_total']['outstanding']['period_total'], 2));
     }
 
     /**
@@ -1008,5 +1021,348 @@ class ClassWiseFinancialReportTest extends TestCase
             $this->assertEquals('0.00', $oneRow['collected']['total'], "One COLLECTED leaked in {$modeName}");
             $this->assertEquals('0.00', $oneRow['outstanding']['total'], "One OUTSTANDING leaked in {$modeName}");
         }
+    }
+
+    /**
+     * Test 18: Monthly Prev. Due (Definition A) rolls forward unpaid prior-month Legacy & Admission dues,
+     * excludes paid prior months, cancelled invoices, and future months, and balances all 15-col equations.
+     */
+    public function test_monthly_prev_due_rolls_forward_unpaid_legacy_and_admission_and_balances_equations(): void
+    {
+        // 1. Jan Play Monthly (Paid 1000 -> 0.00 unpaid, MUST NOT enter April Prev. Due)
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1000.0, 1000.0, 'Paid', '2026-01-10', 'INV-202601-1001');
+
+        // 2. Feb Play Monthly (Partial: 1000 due, 600 paid -> 400.00 unpaid -> enters April Prev. Due)
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1000.0, 600.0, 'Partial', '2026-02-10', 'INV-202602-1001');
+
+        // 3. Mar Play Exam Fee (Unpaid 500 -> enters April Prev. Due)
+        $this->createInvoice($this->stuPlay, $this->catExamFee, $this->session2026, 500.0, 0.0, 'Unpaid', '2026-03-10', 'INV-202603-1002');
+
+        // 4. Mar Play Cancelled invoice (9999 unpaid -> STRICTLY EXCLUDED!)
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 9999.0, 0.0, 'Cancelled', '2026-03-10', 'INV-202603-9999');
+
+        // 5. Feb Class One Admission Invoice (1500 net, 1000 paid -> 500.00 unpaid -> enters April Prev. Due for One)
+        $structureService = app(\App\Services\AdmissionFeeStructureService::class);
+        $invoiceService = app(\App\Services\AdmissionInvoiceService::class);
+        $collectionService = app(\App\Services\AdmissionCollectionService::class);
+
+        $structureService->createStructure([
+            'branch_id'                => $this->branch->id,
+            'class_id'                 => $this->clsOne->id,
+            'session_year_id'          => $this->session2026->id,
+            'structure_name'           => 'One Admission Pack',
+            'status'                   => 'Active',
+            'includes_monthly_tuition' => true,
+            'tuition_month_number'     => 2,
+            'items'                    => [
+                ['fee_category_id' => $this->catMonthlyFee->id, 'head_name' => 'Feb Tuition', 'amount' => '500.00', 'is_discountable' => false, 'is_tuition_head' => true, 'sort_order' => 10],
+                ['fee_category_id' => $this->catAdmissionFee->id, 'head_name' => 'Admission Fee', 'amount' => '1000.00', 'is_discountable' => true, 'is_tuition_head' => false, 'sort_order' => 20],
+            ],
+        ], $this->adminUser->id);
+
+        $admInv = $invoiceService->generateForStudent($this->stuOne, ['due_date' => '2026-02-10'], $this->adminUser->id)['invoice'];
+        \Illuminate\Support\Facades\DB::table('fee_invoices')
+            ->where('id', $admInv->id)
+            ->update([
+                'invoice_no' => sprintf('INV-ADM-S%d-202602-%d', $this->session2026->id, $this->stuOne->id),
+                'due_date'   => '2026-02-10',
+            ]);
+        $admHeads = $admInv->admissionHeadAllocations()->orderBy('sort_order')->get();
+        $collectionService->collectSinglePayment($admInv->id, [
+            'pay_amount'       => '1000.00',
+            'payment_method'   => 'Cash',
+            'payment_date'     => '2026-02-12',
+            'head_allocations' => [
+                $admHeads[0]->id => '500.00',
+                $admHeads[1]->id => '500.00',
+            ],
+        ], $this->adminUser->id);
+
+        // 6. Current Month (April 2026): Play 1200 due / 800 paid (400 out); One 800 due / 800 paid (0 out)
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1200.0, 800.0, 'Partial', '2026-04-10', 'INV-202604-1001');
+        $this->createInvoice($this->stuOne, $this->catMonthlyFee, $this->session2026, 800.0, 800.0, 'Paid', '2026-04-10', 'INV-202604-1002');
+
+        // 7. Future Month (May 2026): Unpaid 1200 -> MUST NOT leak into April Prev. Due!
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1200.0, 0.0, 'Unpaid', '2026-05-10', 'INV-202605-1001');
+
+        $service = new ClassWiseFinancialReportService();
+        $april = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'monthly',
+            'month'           => 'April',
+            'year'            => 2026,
+        ]);
+
+        $byClass = collect($april['rows'])->keyBy('class_id');
+
+        // Play: period_due 1200 + prev_due 900 (400 Feb + 500 Mar) = 2100; collected 800; out 400 + 900 = 1300
+        $play = $byClass[$this->clsPlay->id];
+        $this->assertEquals('1200.00', $play['due']['period_total']);
+        $this->assertEquals('900.00', $play['due']['prev_due']);
+        $this->assertEquals('2100.00', $play['due']['total']);
+        $this->assertEquals('800.00', $play['collected']['total']);
+        $this->assertEquals('400.00', $play['outstanding']['period_total']);
+        $this->assertEquals('900.00', $play['outstanding']['prev_due']);
+        $this->assertEquals('1300.00', $play['outstanding']['total']);
+
+        // One: period_due 800 + prev_due 500 (Feb Admission) = 1300; collected 800; out 0 + 500 = 500
+        $one = $byClass[$this->clsOne->id];
+        $this->assertEquals('800.00', $one['due']['period_total']);
+        $this->assertEquals('500.00', $one['due']['prev_due']);
+        $this->assertEquals('1300.00', $one['due']['total']);
+        $this->assertEquals('800.00', $one['collected']['total']);
+        $this->assertEquals('0.00', $one['outstanding']['period_total']);
+        $this->assertEquals('500.00', $one['outstanding']['prev_due']);
+        $this->assertEquals('500.00', $one['outstanding']['total']);
+
+        // Grand Total Horizontal & Vertical Invariants (0.00 variance)
+        $gt = $april['grand_total'];
+        $this->assertEquals('2000.00', $gt['due']['period_total']);
+        $this->assertEquals('1400.00', $gt['due']['prev_due']);
+        $this->assertEquals('3400.00', $gt['due']['total']);
+        $this->assertEquals('1600.00', $gt['collected']['total']);
+        $this->assertEquals('400.00', $gt['outstanding']['period_total']);
+        $this->assertEquals('1400.00', $gt['outstanding']['prev_due']);
+        $this->assertEquals('1800.00', $gt['outstanding']['total']);
+
+        $dueHorizontal = bcadd(bcadd(bcadd($gt['due']['monthly_fee'], $gt['due']['exam_fees'], 2), $gt['due']['other_fees'], 2), $gt['due']['prev_due'], 2);
+        $outHorizontal = bcadd(bcadd(bcadd($gt['outstanding']['monthly_fee'], $gt['outstanding']['exam_fees'], 2), $gt['outstanding']['other_fees'], 2), $gt['outstanding']['prev_due'], 2);
+        $this->assertSame($gt['due']['total'], $dueHorizontal);
+        $this->assertSame($gt['outstanding']['total'], $outHorizontal);
+        $this->assertSame($gt['outstanding']['total'], bcsub($gt['due']['total'], $gt['collected']['total'], 2));
+    }
+
+    /**
+     * Test 19: Prev. Due is strictly 0.00 in January, Full Session, and Custom Date Range modes.
+     */
+    public function test_prev_due_is_strictly_zero_in_january_full_session_and_custom_range(): void
+    {
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1000.0, 200.0, 'Partial', '2026-01-10', 'INV-202601-2001');
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1000.0, 0.0, 'Unpaid', '2026-02-10', 'INV-202602-2001');
+
+        $service = new ClassWiseFinancialReportService();
+
+        $jan = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'monthly',
+            'month'           => 'January',
+            'year'            => 2026,
+        ]);
+        $this->assertSame('0.00', $jan['grand_total']['due']['prev_due']);
+        $this->assertSame('0.00', $jan['grand_total']['outstanding']['prev_due']);
+        $this->assertSame('1000.00', $jan['total_due']);
+
+        $full = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'all',
+        ]);
+        $this->assertSame('0.00', $full['grand_total']['due']['prev_due']);
+        $this->assertSame('0.00', $full['grand_total']['outstanding']['prev_due']);
+        $this->assertSame('2000.00', $full['total_due']);
+
+        $custom = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'custom',
+            'start_date'      => '2026-02-01',
+            'end_date'        => '2026-02-28',
+        ]);
+        $this->assertSame('0.00', $custom['grand_total']['due']['prev_due']);
+        $this->assertSame('0.00', $custom['grand_total']['outstanding']['prev_due']);
+        $this->assertSame('1000.00', $custom['total_due']);
+    }
+
+    /**
+     * Test 20: Selective Multi-Class Filter (`class_ids[]`) scopes rows, grand totals, KPIs, and headers
+     * across Web, Print, PDF, and Excel endpoints.
+     */
+    public function test_selective_class_filter_works_across_web_print_pdf_and_excel_endpoints(): void
+    {
+        // Prior month unpaid dues (March 2026): Play 250, One 999 (excluded), Ten 400
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 250.0, 0.0, 'Unpaid', '2026-03-10', 'INV-202603-3001');
+        $this->createInvoice($this->stuOne, $this->catMonthlyFee, $this->session2026, 999.0, 0.0, 'Unpaid', '2026-03-10', 'INV-202603-3002');
+        $this->createInvoice($this->stuTen, $this->catMonthlyFee, $this->session2026, 400.0, 0.0, 'Unpaid', '2026-03-10', 'INV-202603-3003');
+
+        // Current month (April 2026): Play 1000/700, One 2000/1500 (excluded), Ten 3000/2000
+        $this->createInvoice($this->stuPlay, $this->catMonthlyFee, $this->session2026, 1000.0, 700.0, 'Partial', '2026-04-10', 'INV-202604-3001');
+        $this->createInvoice($this->stuOne, $this->catMonthlyFee, $this->session2026, 2000.0, 1500.0, 'Partial', '2026-04-10', 'INV-202604-3002');
+        $this->createInvoice($this->stuTen, $this->catMonthlyFee, $this->session2026, 3000.0, 2000.0, 'Partial', '2026-04-10', 'INV-202604-3003');
+
+        $service = new ClassWiseFinancialReportService();
+
+        // Filter strictly Play + Ten (passing reversed order to confirm Play -> Ten academic ordering)
+        $subset = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'monthly',
+            'month'           => 'April',
+            'year'            => 2026,
+            'class_ids'       => [$this->clsTen->id, $this->clsPlay->id],
+        ]);
+
+        $this->assertTrue($subset['is_class_filtered']);
+        $this->assertSame('Play, Ten', $subset['selected_classes_label']);
+        $this->assertSame([$this->clsPlay->id, $this->clsTen->id], $subset['selected_class_ids']);
+        $this->assertCount(2, $subset['rows']);
+        $this->assertSame(['Play', 'Ten'], array_column($subset['rows'], 'class_name'));
+
+        // Play (1000 + 250 = 1250) + Ten (3000 + 400 = 3400) = 4650 Due; Collected = 2700; Outstanding = 1950
+        $this->assertSame('4000.00', $subset['grand_total']['due']['period_total']);
+        $this->assertSame('650.00', $subset['grand_total']['due']['prev_due']);
+        $this->assertSame('4650.00', $subset['total_due']);
+        $this->assertSame('2700.00', $subset['total_collected']);
+        $this->assertSame('1950.00', $subset['total_outstanding']);
+
+        // Selecting ALL classes normalizes cleanly to "All Classes"
+        $allSelected = $service->generateReport([
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'monthly',
+            'month'           => 'April',
+            'year'            => 2026,
+            'class_ids'       => [$this->clsPlay->id, $this->clsOne->id, $this->clsTen->id],
+        ]);
+        $this->assertFalse($allSelected['is_class_filtered']);
+        $this->assertSame('All Classes', $allSelected['selected_classes_label']);
+        $this->assertCount(3, $allSelected['rows']);
+
+        $queryParams = [
+            'session_year_id' => $this->session2026->id,
+            'period_type'     => 'monthly',
+            'month'           => 'April',
+            'year'            => 2026,
+            'class_ids'       => [$this->clsPlay->id, $this->clsTen->id],
+        ];
+
+        // 1. Web view
+        $webRes = $this->actingAs($this->adminUser)->get(route('accounts.reports.class_wise', $queryParams));
+        $webRes->assertOk()
+            ->assertSee('Prev. Due')
+            ->assertSee('Classes: Play, Ten')
+            ->assertSee('4,650.00')
+            ->assertSee('2,700.00')
+            ->assertSee('1,950.00');
+        $this->assertSame('4650.00', $webRes->viewData('total_due'));
+        $this->assertCount(2, $webRes->viewData('rows'));
+
+        // 2. Browser Print view
+        $printRes = $this->actingAs($this->adminUser)->get(route('accounts.reports.class_wise_print', $queryParams));
+        $printRes->assertOk()
+            ->assertSee('Prev. Due')
+            ->assertSee('Play, Ten')
+            ->assertSee('4,650.00');
+
+        // 3. DomPDF Export
+        $pdfRes = $this->actingAs($this->adminUser)->get(route('accounts.reports.class_wise_pdf', $queryParams));
+        $pdfRes->assertOk();
+        $pdfRes->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdfRes->getContent());
+
+        // 4. Excel Export (verify genuine XLSX + Prev. Due & selected class label in shared strings)
+        $excelRes = $this->actingAs($this->adminUser)->get(route('accounts.reports.class_wise_excel', $queryParams));
+        $excelRes->assertOk();
+        $excelRes->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $xlsxBinary = $excelRes->getContent();
+        $this->assertStringStartsWith("PK\x03\x04", $xlsxBinary);
+
+        // Pure PHP ZIP reader (ext-zip independent) to inspect xl/sharedStrings.xml generated by SimpleXLSXGen
+        $pos = 0;
+        $binLen = strlen($xlsxBinary);
+        $sharedStrings = '';
+        while ($pos + 30 <= $binLen && substr($xlsxBinary, $pos, 4) === "PK\x03\x04") {
+            $hdr = unpack('vver/vflag/vmethod/vmtime/vmdate/Vcrc/VcompSize/VuncompSize/vnameLen/vextraLen', substr($xlsxBinary, $pos + 4, 26));
+            $entryName = substr($xlsxBinary, $pos + 30, $hdr['nameLen']);
+            $dataStart = $pos + 30 + $hdr['nameLen'] + $hdr['extraLen'];
+            $rawData = substr($xlsxBinary, $dataStart, $hdr['compSize']);
+            if ($entryName === 'xl/sharedStrings.xml') {
+                $sharedStrings = ($hdr['method'] === 8) ? (string) gzinflate($rawData) : $rawData;
+                break;
+            }
+            $pos = $dataStart + $hdr['compSize'];
+        }
+
+        $this->assertStringContainsString('Prev. Due', $sharedStrings);
+        $this->assertStringContainsString('Play, Ten', $sharedStrings);
+
+        // 5. Invalid class_ids triggers validation error
+        $this->actingAs($this->adminUser)
+            ->get(route('accounts.reports.class_wise', ['class_ids' => [999999]]))
+            ->assertSessionHasErrors('class_ids.0');
+    }
+
+    /**
+     * Test 21: 15-column DomPDF export fits strictly on 1 Landscape A4 page with all 12 classes and 7-digit totals.
+     */
+    public function test_dompdf_15_column_report_fits_single_landscape_a4_page_with_all_12_classes_and_seven_digit_totals(): void
+    {
+        $all12Names = ['Play', 'Nursery', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+        $rows = [];
+        foreach ($all12Names as $idx => $name) {
+            $rows[] = [
+                'class_id'   => $idx + 1,
+                'class_name' => $name,
+                'due'        => [
+                    'monthly_fee'  => '337013.33',
+                    'exam_fees'    => '67114.17',
+                    'other_fees'   => '12500.00',
+                    'prev_due'     => '12000.00',
+                    'period_total' => '416627.50',
+                    'total'        => '428627.50',
+                ],
+                'collected' => [
+                    'monthly_fee' => '321623.33',
+                    'exam_fees'   => '63171.67',
+                    'other_fees'  => '10000.00',
+                    'total'       => '394795.00',
+                ],
+                'outstanding' => [
+                    'monthly_fee'  => '15390.00',
+                    'exam_fees'    => '3942.50',
+                    'other_fees'   => '2500.00',
+                    'prev_due'     => '12000.00',
+                    'period_total' => '21832.50',
+                    'total'        => '33832.50',
+                ],
+            ];
+        }
+
+        $viewData = [
+            'rows'                   => $rows,
+            'grand_total'            => [
+                'due' => [
+                    'monthly_fee'  => '4044160.00',
+                    'exam_fees'    => '805370.00',
+                    'other_fees'   => '150000.00',
+                    'prev_due'     => '144000.00',
+                    'period_total' => '4999530.00',
+                    'total'        => '5143530.00',
+                ],
+                'collected' => [
+                    'monthly_fee' => '3859480.00',
+                    'exam_fees'   => '758060.00',
+                    'other_fees'  => '120000.00',
+                    'total'       => '4737540.00',
+                ],
+                'outstanding' => [
+                    'monthly_fee'  => '184680.00',
+                    'exam_fees'    => '47310.00',
+                    'other_fees'   => '30000.00',
+                    'prev_due'     => '144000.00',
+                    'period_total' => '261990.00',
+                    'total'        => '405990.00',
+                ],
+            ],
+            'session_name'           => '2026',
+            'period_label'           => 'October 2026',
+            'selected_classes_label' => 'All Classes',
+            'total_due'              => '5143530.00',
+            'total_collected'        => '4737540.00',
+            'total_outstanding'      => '405990.00',
+            'generated_at'           => '01 Dec 2026, 01:00 AM',
+        ];
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pages.accounts.class_wise_financial_pdf', $viewData)
+            ->setPaper('a4', 'landscape');
+        $dompdf = $pdf->getDomPDF();
+        $dompdf->render();
+
+        $this->assertSame(1, $dompdf->getCanvas()->get_page_count(), '15-column Class-wise PDF must fit on 1 single Landscape A4 page.');
     }
 }
