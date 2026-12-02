@@ -105,6 +105,7 @@ Route::middleware(['auth', 'roles:editor, admin, super-admin'])->group(function 
         return view('pages.sessions.index');
     })->name('sessions.index');
 
+    Route::post('ajax/sessions/{id}/copy-fees', [SessionYearController::class, 'copyFees'])->name('sessions.copy_fees');
     Route::post('ajax/sessions/{id}/generate-annual-fees', [SessionYearController::class, 'generateAnnualFees']);
     Route::resource('ajax/sessions', SessionYearController::class);
     
@@ -424,6 +425,10 @@ Route::middleware(['auth', 'tyro-dashboard.admin'])->group(function () {
         // Fee Setups
         Route::get('/setup', [FeeSetupController::class, 'setupIndex'])->name('setup.index');
         Route::post('/setup', [FeeSetupController::class, 'setupStore'])->name('setup.store');
+        Route::get('/setup/copy-preview', [FeeSetupController::class, 'setupCopyPreview'])->name('setup.copy_preview');
+        Route::post('/setup/copy-from-session', [FeeSetupController::class, 'setupCopyFromSession'])->name('setup.copy_from_session');
+        Route::get('/setup/matrix-data', [FeeSetupController::class, 'setupMatrixData'])->name('setup.matrix_data');
+        Route::post('/setup/bulk-matrix', [FeeSetupController::class, 'setupBulkMatrix'])->name('setup.bulk_matrix');
         Route::put('/setup/{id}', [FeeSetupController::class, 'setupUpdate'])->name('setup.update');
         Route::delete('/setup/{id}', [FeeSetupController::class, 'setupDestroy'])->name('setup.destroy');
 

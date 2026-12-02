@@ -12,9 +12,13 @@ use App\Models\Branch;
 use App\Models\Classes;
 use App\Models\SessionYear;
 use App\Models\StudentCustomFee;
+use App\Services\FeeSetupCarryForwardService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class FeeSetupController extends Controller
 {
@@ -79,20 +83,268 @@ class FeeSetupController extends Controller
     // Fee Setup Methods
     // ==========================================
     
-    public function setupIndex()
+    public function setupIndex(Request $request)
     {
-        // ড্রপডাউনের জন্য ডাটা পাঠানো হচ্ছে
         $branches = Branch::get();
         $classes = Classes::get();
         $sessions = SessionYear::latest()->get();
-        
-        // FeeCategory টেবিলে status কলাম আছে, তাই এটি থাকবে
-        $categories = FeeCategory::where('status', 'Active')->get(); 
-        
-        // N+1 Query Issue এড়াতে branch এবং sessionYear যুক্ত করা হলো
-        $setups = FeeSetup::with(['category', 'schoolClass', 'user', 'branch', 'sessionYear'])->latest()->get();
+        $categories = FeeCategory::where('status', 'Active')->get();
 
-        return view('pages.fees.setup_index', compact('branches', 'classes', 'sessions', 'categories', 'setups'));
+        // Count active setups per session for the Session Filter tabs/badges
+        $sessionSetupCounts = FeeSetup::select('session_year_id', DB::raw('COUNT(*) as cnt'))
+            ->groupBy('session_year_id')
+            ->pluck('cnt', 'session_year_id')
+            ->map(static fn ($c): int => (int) $c)
+            ->all();
+
+        $totalAllSetupsCount = array_sum($sessionSetupCounts);
+
+        // Session filter (?session_year_id=all or numeric session ID; defaults cleanly to 'all')
+        $rawSessionFilter = $request->query('session_year_id');
+        $selectedSessionId = 'all';
+        $selectedSessionName = 'All Sessions';
+
+        if ($rawSessionFilter !== null && $rawSessionFilter !== '' && $rawSessionFilter !== 'all' && is_numeric($rawSessionFilter)) {
+            $matchedSession = $sessions->firstWhere('id', (int) $rawSessionFilter);
+            if ($matchedSession) {
+                $selectedSessionId = (int) $matchedSession->id;
+                $selectedSessionName = (string) $matchedSession->session_name;
+            }
+        }
+
+        $setupsQuery = FeeSetup::with(['category', 'schoolClass', 'user', 'branch', 'sessionYear']);
+        if ($selectedSessionId !== 'all') {
+            $setupsQuery->where('session_year_id', $selectedSessionId);
+        }
+        $setups = $setupsQuery->latest()->get();
+
+        // Count generated invoices per setup so UI can clearly indicate locked/invoiced rows
+        $invoiceCountsBySetup = [];
+        if ($setups->isNotEmpty()) {
+            $invoiceCountsBySetup = FeeInvoice::whereIn('fee_setup_id', $setups->pluck('id')->all())
+                ->select('fee_setup_id', DB::raw('COUNT(*) as cnt'))
+                ->groupBy('fee_setup_id')
+                ->pluck('cnt', 'fee_setup_id')
+                ->map(static fn ($c): int => (int) $c)
+                ->all();
+        }
+
+        $cloneableSources = app(FeeSetupCarryForwardService::class)->getCloneableSourceSessions();
+
+        return view('pages.fees.setup_index', compact(
+            'branches',
+            'classes',
+            'sessions',
+            'categories',
+            'setups',
+            'sessionSetupCounts',
+            'totalAllSetupsCount',
+            'selectedSessionId',
+            'selectedSessionName',
+            'invoiceCountsBySetup',
+            'cloneableSources'
+        ));
+    }
+
+    /**
+     * Read-only preview of cloning fee setups from a source session to a target session.
+     */
+    public function setupCopyPreview(Request $request, FeeSetupCarryForwardService $carryForwardService): JsonResponse
+    {
+        $validated = $request->validate([
+            'source_session_id'     => 'required|integer|exists:session_years,id',
+            'target_session_id'     => 'required|integer|exists:session_years,id',
+            'branch_id'             => 'nullable|integer|exists:branches,id',
+            'category_ids'          => 'nullable|array',
+            'category_ids.*'        => 'integer|exists:fee_categories,id',
+            'adjustment_type'       => 'nullable|in:none,flat,percent',
+            'adjustment_value'      => 'nullable|numeric',
+            'include_admission_fee' => 'nullable|boolean',
+        ]);
+
+        try {
+            $preview = $carryForwardService->previewClone(
+                (int) $validated['source_session_id'],
+                (int) $validated['target_session_id'],
+                [
+                    'branch_id'             => $validated['branch_id'] ?? null,
+                    'category_ids'          => $validated['category_ids'] ?? [],
+                    'adjustment_type'       => $validated['adjustment_type'] ?? 'none',
+                    'adjustment_value'      => $validated['adjustment_value'] ?? '0.00',
+                    'include_admission_fee' => (bool) ($validated['include_admission_fee'] ?? false),
+                ]
+            );
+
+            return response()->json([
+                'success' => true,
+                'preview' => $preview,
+            ], 200);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => collect($e->errors())->flatten()->first() ?? $e->getMessage(),
+                'errors'  => $e->errors(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Execute atomic, idempotent carry-forward clone from source session to target session.
+     * Supports optional `preview=1` mode for read-only preview. Review-first: never auto-generates invoices.
+     */
+    public function setupCopyFromSession(Request $request, FeeSetupCarryForwardService $carryForwardService)
+    {
+        $validated = $request->validate([
+            'source_session_id'     => 'required|integer|exists:session_years,id',
+            'target_session_id'     => 'required|integer|exists:session_years,id',
+            'branch_id'             => 'nullable|integer|exists:branches,id',
+            'category_ids'          => 'nullable|array',
+            'category_ids.*'        => 'integer|exists:fee_categories,id',
+            'adjustment_type'       => 'nullable|in:none,flat,percent',
+            'adjustment_value'      => 'nullable|numeric',
+            'include_admission_fee' => 'nullable|boolean',
+            'preview'               => 'nullable|boolean',
+        ]);
+
+        $options = [
+            'branch_id'             => $validated['branch_id'] ?? null,
+            'category_ids'          => $validated['category_ids'] ?? [],
+            'adjustment_type'       => $validated['adjustment_type'] ?? 'none',
+            'adjustment_value'      => $validated['adjustment_value'] ?? '0.00',
+            'include_admission_fee' => (bool) ($validated['include_admission_fee'] ?? false),
+        ];
+
+        try {
+            if (!empty($validated['preview'])) {
+                $preview = $carryForwardService->previewClone(
+                    (int) $validated['source_session_id'],
+                    (int) $validated['target_session_id'],
+                    $options
+                );
+
+                return response()->json(['success' => true, 'preview' => $preview], 200);
+            }
+
+            $summary = $carryForwardService->cloneSessionSetups(
+                (int) $validated['source_session_id'],
+                (int) $validated['target_session_id'],
+                $options,
+                (int) Auth::id()
+            );
+
+            $msg = "Copied {$summary['created_count']} fee setup(s) from {$summary['source_session_name']} to {$summary['target_session_name']}" .
+                ($summary['skipped_count'] > 0 ? " ({$summary['skipped_count']} existing slot(s) skipped)." : '.');
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $msg,
+                    'summary' => $summary,
+                ], 200);
+            }
+
+            return redirect()
+                ->route('fees.setup.index', ['session_year_id' => $summary['target_session_id']])
+                ->with('success', $msg);
+        } catch (ValidationException $e) {
+            $firstErr = collect($e->errors())->flatten()->first() ?? $e->getMessage();
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $firstErr,
+                    'errors'  => $e->errors(),
+                ], 422);
+            }
+
+            return back()->withErrors($e->errors())->with('error', $firstErr);
+        }
+    }
+
+    /**
+     * Load the 12-class (Play -> Ten) matrix data for Bulk Class x Fee Quick-Edit.
+     */
+    public function setupMatrixData(Request $request, FeeSetupCarryForwardService $carryForwardService): JsonResponse
+    {
+        $validated = $request->validate([
+            'branch_id'       => 'required|integer|exists:branches,id',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'fee_category_id' => 'required|integer|exists:fee_categories,id',
+            'fee_month'       => 'nullable|string|max:50',
+        ]);
+
+        $matrix = $carryForwardService->getMatrixData(
+            (int) $validated['branch_id'],
+            (int) $validated['session_year_id'],
+            (int) $validated['fee_category_id'],
+            $validated['fee_month'] ?? null
+        );
+
+        return response()->json([
+            'success' => true,
+            'matrix'  => $matrix,
+        ], 200);
+    }
+
+    /**
+     * Atomically save Bulk Class x Fee Matrix amounts across Play -> Ten while protecting invoiced setups.
+     */
+    public function setupBulkMatrix(Request $request, FeeSetupCarryForwardService $carryForwardService)
+    {
+        $validated = $request->validate([
+            'branch_id'       => 'required|integer|exists:branches,id',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'fee_category_id' => 'required|integer|exists:fee_categories,id',
+            'fee_month'       => 'nullable|string|max:50',
+            'amounts'         => 'required|array',
+        ]);
+
+        try {
+            $result = $carryForwardService->bulkUpsertMatrix(
+                (int) $validated['branch_id'],
+                (int) $validated['session_year_id'],
+                (int) $validated['fee_category_id'],
+                $validated['fee_month'] ?? null,
+                $validated['amounts'],
+                (int) Auth::id()
+            );
+
+            $parts = [];
+            if ($result['created_count'] > 0) {
+                $parts[] = "Created {$result['created_count']}";
+            }
+            if ($result['updated_count'] > 0) {
+                $parts[] = "Updated {$result['updated_count']}";
+            }
+            if ($result['locked_count'] > 0) {
+                $parts[] = "Protected {$result['locked_count']} invoiced class(es)";
+            }
+            $summaryText = !empty($parts)
+                ? 'Bulk Matrix Saved: ' . implode(', ', $parts) . '.'
+                : 'No fee changes were applied.';
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $summaryText,
+                    'result'  => $result,
+                ], 200);
+            }
+
+            return redirect()
+                ->route('fees.setup.index', ['session_year_id' => $result['session_year_id']])
+                ->with('success', $summaryText);
+        } catch (ValidationException $e) {
+            $firstErr = collect($e->errors())->flatten()->first() ?? $e->getMessage();
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $firstErr,
+                    'errors'  => $e->errors(),
+                ], 422);
+            }
+
+            return back()->withErrors($e->errors())->with('error', $firstErr);
+        }
     }
 
     public function setupStore(Request $request)

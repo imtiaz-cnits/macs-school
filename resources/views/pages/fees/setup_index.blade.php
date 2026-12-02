@@ -39,15 +39,36 @@
 <div class="w-full min-h-screen">
     
     <!-- Header Section -->
-    <div class="mb-8 flex flex-col md:flex-row justify-between items-center gap-4 no-print">
-        <div class="w-full">
+    <div class="mb-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 no-print">
+        <div>
             <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
                 <svg class="w-8 h-8 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 Class-wise Fee Setup
             </h1>
-            <p class="text-sm font-medium text-gray-555 dark:text-gray-400 mt-1">Assign fee amounts to specific classes and sessions</p>
+            <p class="text-sm font-medium text-gray-555 dark:text-gray-400 mt-1">Assign, clone, and bulk-configure class fee amounts across academic sessions</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+            <button type="button"
+                    onclick="window.dispatchEvent(new CustomEvent('open-copy-session-modal', { detail: {} }))"
+                    @if($cloneableSources->isEmpty()) disabled title="No source session has active fee setups to copy yet" @endif
+                    class="h-11 px-5 bg-white dark:bg-themeNavy border-2 border-themeBlue/30 dark:border-themeBlue/40 hover:border-themeBlue text-themeBlue font-black rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest inline-flex items-center gap-2 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Copy from Session
+            </button>
+
+            <button type="button"
+                    onclick="window.dispatchEvent(new CustomEvent('open-bulk-matrix-modal', { detail: {} }))"
+                    class="h-11 px-5 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest inline-flex items-center gap-2 active:scale-95">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                </svg>
+                Bulk Class Matrix
+            </button>
         </div>
     </div>
 
@@ -117,11 +138,11 @@
                     <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Session <span class="text-red-500 ml-0.5">*</span></label>
                     <div x-data="{ 
                         open: false, 
-                        value: '', 
-                        label: 'Select Session',
+                        value: '{{ $selectedSessionId !== 'all' ? $selectedSessionId : '' }}', 
+                        label: '{{ $selectedSessionId !== 'all' ? addslashes($selectedSessionName) : 'Select Session' }}',
                         items: [
                             @foreach($sessions as $s)
-                                { value: '{{ $s->id }}', label: '{{ $s->session_name }}' },
+                                { value: '{{ $s->id }}', label: '{{ addslashes($s->session_name) }}' },
                             @endforeach
                         ],
                         select(val, txt) {
@@ -138,7 +159,7 @@
                             <span class="truncate" x-text="label"></span>
                             <svg class="w-4 h-4 text-gray-450 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
                         </button>
-                        <input type="hidden" name="session_year_id" x-ref="hiddenInput" value="" required>
+                        <input type="hidden" name="session_year_id" x-ref="hiddenInput" value="{{ $selectedSessionId !== 'all' ? $selectedSessionId : '' }}" required>
                         <div x-show="open" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
                             <template x-for="item in items" :key="item.value">
                                 <button type="button" @click="select(item.value, item.label)" class="w-full flex items-center justify-between px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="value == item.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
@@ -283,8 +304,70 @@
         
         <div class="print-header hidden">
             School Fee Setup Details
-            <p style="font-size: 12px; font-weight: normal; margin-top: 5px;">Printed on: {{ date('d M Y') }}</p>
+            <p style="font-size: 12px; font-weight: normal; margin-top: 5px;">Session: {{ $selectedSessionName }} &nbsp;|&nbsp; Printed on: {{ date('d M Y') }}</p>
         </div>
+
+        <!-- Session Filter Pill Bar -->
+        <div class="px-6 pt-5 pb-4 border-b border-gray-100 dark:border-white/[0.05] bg-white dark:bg-themeNavy flex flex-wrap items-center justify-between gap-3 no-print">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[10px] font-black tracking-widest text-gray-400 dark:text-gray-500 uppercase mr-1">Session Filter:</span>
+
+                <a href="{{ route('fees.setup.index', ['session_year_id' => 'all']) }}"
+                   class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black tracking-wider transition-all {{ $selectedSessionId === 'all' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'bg-gray-100/80 dark:bg-themeDark/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-themeDark' }}">
+                    <span>All Sessions</span>
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-mono {{ $selectedSessionId === 'all' ? 'bg-white/20 text-white' : 'bg-white dark:bg-themeNavy text-gray-600 dark:text-gray-300' }}">{{ $totalAllSetupsCount }}</span>
+                </a>
+
+                @foreach($sessions as $sessionTab)
+                    @php
+                        $tabCount = $sessionSetupCounts[$sessionTab->id] ?? 0;
+                        $isTabActive = ($selectedSessionId !== 'all' && (int) $selectedSessionId === (int) $sessionTab->id);
+                    @endphp
+                    <a href="{{ route('fees.setup.index', ['session_year_id' => $sessionTab->id]) }}"
+                       class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black tracking-wider transition-all {{ $isTabActive ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'bg-gray-100/80 dark:bg-themeDark/60 text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-themeDark' }}">
+                        <span>{{ $sessionTab->session_name }}</span>
+                        <span class="px-1.5 py-0.5 rounded-md text-[10px] font-mono {{ $isTabActive ? 'bg-white/20 text-white' : ($tabCount === 0 ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-white dark:bg-themeNavy text-gray-600 dark:text-gray-300') }}">{{ $tabCount }}</span>
+                    </a>
+                @endforeach
+            </div>
+
+            @if($selectedSessionId !== 'all')
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                    Showing <span class="font-black text-themeBlue">{{ $setups->count() }}</span> setup(s) for Session <span class="font-black text-gray-800 dark:text-white">{{ $selectedSessionName }}</span>
+                </div>
+            @endif
+        </div>
+
+        @if($selectedSessionId !== 'all' && $setups->isEmpty())
+            <div class="mx-6 mt-5 p-4 rounded-2xl border border-themeBlue/25 bg-blue-50/60 dark:bg-themeBlue/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 no-print">
+                <div class="flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-themeBlue/15 text-themeBlue flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <p class="text-sm font-black text-gray-900 dark:text-white">Session {{ $selectedSessionName }} has no fee setups configured yet</p>
+                        <p class="text-xs font-medium text-gray-600 dark:text-gray-300 mt-0.5">Carry forward active fee rules from a previous session in one click or configure all 12 classes together using the Bulk Class Matrix. Admission Fee Structures are already global.</p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 flex-shrink-0">
+                    @if($cloneableSources->isNotEmpty())
+                        <button type="button"
+                                onclick="window.dispatchEvent(new CustomEvent('open-copy-session-modal', { detail: { target_session_id: '{{ $selectedSessionId }}' } }))"
+                                class="h-10 px-4 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl text-[11px] uppercase tracking-widest shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all inline-flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                            Copy from {{ $cloneableSources->first()['session_name'] }} ({{ $cloneableSources->first()['active_setups_count'] }})
+                        </button>
+                    @endif
+                    <button type="button"
+                            onclick="window.dispatchEvent(new CustomEvent('open-bulk-matrix-modal', { detail: { session_year_id: '{{ $selectedSessionId }}' } }))"
+                            class="h-10 px-4 bg-white dark:bg-themeNavy border-2 border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-200 hover:border-themeBlue hover:text-themeBlue font-black rounded-xl text-[11px] uppercase tracking-widest transition-all">
+                        Open Bulk Matrix
+                    </button>
+                </div>
+            </div>
+        @endif
 
         <div class="p-6 border-b border-gray-100 dark:border-white/[0.05] flex flex-col md:flex-row justify-between items-center gap-4 bg-gray-50/30 dark:bg-themeDark/30">
             <h3 class="text-sm font-black text-gray-800 dark:text-white uppercase tracking-wider">Current Fee Assignments</h3>
@@ -363,11 +446,22 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700" id="feeSetupTableBody">
                     @forelse($setups as $setup)
+                    @php $setupInvoiceCount = $invoiceCountsBySetup[$setup->id] ?? 0; @endphp
                     <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors border-b border-gray-100 dark:border-white/[0.04]" data-category-id="{{ $setup->fee_category_id }}">
                         <td class="py-4 px-4 font-bold text-gray-600 dark:text-gray-450 text-sm">{{ $setup->branch->branch_name ?? 'N/A' }}</td>
                         <td class="py-4 px-4 font-bold text-gray-600 dark:text-gray-450 text-sm">{{ $setup->sessionYear->session_name ?? 'N/A' }}</td>
                         <td class="py-4 px-4 font-bold text-gray-900 dark:text-gray-100 text-sm">{{ $setup->schoolClass->class_name ?? 'N/A' }}</td>
-                        <td class="py-4 px-4 font-bold text-gray-900 dark:text-gray-100 text-sm">{{ $setup->category->name }}</td>
+                        <td class="py-4 px-4 font-bold text-gray-900 dark:text-gray-100 text-sm">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span>{{ $setup->category->name }}</span>
+                                @if($setupInvoiceCount > 0)
+                                    <span class="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/25" title="Protected in Bulk Matrix because {{ $setupInvoiceCount }} invoice(s) already reference this setup">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                        Invoiced ({{ $setupInvoiceCount }})
+                                    </span>
+                                @endif
+                            </div>
+                        </td>
                         <td class="py-4 px-4">
                             @if($setup->fee_month)
                                 <span class="bg-blue-50 dark:bg-blue-950/20 text-themeBlue dark:text-blue-400 text-[10px] font-black uppercase tracking-wider rounded-lg inline-block px-3 py-1">{{ strtoupper($setup->fee_month) }}</span>
@@ -558,6 +652,440 @@
             </form>
         </div>
     </div>
+
+    <!-- Copy from Session Modal -->
+    <div x-data="copyFromSessionModal()" @open-copy-session-modal.window="openModal($event.detail || {})" @keydown.escape.window="if (isOpen) closeModal()" x-show="isOpen" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 no-print" x-cloak>
+        <div class="fixed inset-0 bg-themeDark/40 backdrop-blur-md transition-opacity" @click="closeModal()"></div>
+
+        <div class="relative bg-white dark:bg-themeNavy border border-gray-200/80 dark:border-white/[0.08] rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden transform transition-all"
+             x-show="isOpen"
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+             x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
+             x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
+
+            <!-- Sticky Modal Header -->
+            <div class="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/60 dark:bg-themeDark/30">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-themeBlue/10 text-themeBlue flex items-center justify-center flex-shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-black text-gray-900 dark:text-white tracking-tight truncate">Copy Fee Setups from Session</h3>
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">Carry forward active class fee structures atomically without duplicating existing slots</p>
+                    </div>
+                </div>
+                <button type="button" @click="closeModal()" class="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.06] transition-colors flex-shrink-0 ml-3">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Scrollable Modal Body -->
+            <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+                <!-- Source, Target & Branch Selectors (Compact 3-Col Row) -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <!-- Source Session -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Source Session <span class="text-red-500">*</span></label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'source') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('source')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="sourceSessionLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'source'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="src in cloneableSources" :key="src.id">
+                                    <button type="button" @click="selectSource(String(src.id))" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="sourceSessionId == String(src.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="src.label"></span>
+                                        <svg x-show="sourceSessionId == String(src.id)" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Target Session -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Target Session <span class="text-red-500">*</span></label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'target') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('target')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="targetSessionLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'target'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="sess in sessions" :key="sess.value">
+                                    <button type="button" @click="selectTarget(sess.value)" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="targetSessionId == sess.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="sess.label + ' (' + sess.count + ' existing)'"></span>
+                                        <svg x-show="targetSessionId == sess.value" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Branch Scope -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Branch Scope</label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'branch') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('branch')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="branchLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'branch'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <button type="button" @click="selectBranch('')" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="branchId === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                    <span>All Branches</span>
+                                    <svg x-show="branchId === ''" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </button>
+                                <template x-for="br in branches" :key="br.value">
+                                    <button type="button" @click="selectBranch(br.value)" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="branchId == br.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="br.label"></span>
+                                        <svg x-show="branchId == br.value" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Categories Selection -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase">Scheduled Fee Categories</label>
+                        <button type="button" @click="toggleAllScheduled()" class="text-[11px] font-bold text-themeBlue hover:underline" x-text="selectedCategoryIds.length === scheduledCategories.length ? 'Unselect All' : 'Select All'"></button>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <template x-for="cat in scheduledCategories" :key="cat.id">
+                            <label class="flex items-center gap-2 px-3 py-2 rounded-xl border-2 cursor-pointer transition-all text-xs font-bold select-none"
+                                   :class="selectedCategoryIds.includes(cat.id) ? 'border-themeBlue/40 bg-blue-50/60 dark:bg-themeBlue/10 text-gray-900 dark:text-white' : 'border-gray-200/80 dark:border-gray-800 bg-gray-50/40 dark:bg-themeDark/40 text-gray-500 dark:text-gray-400'">
+                                <input type="checkbox" :value="cat.id" :checked="selectedCategoryIds.includes(cat.id)" @change="toggleCategory(cat.id)" class="sr-only">
+                                <span class="w-4 h-4 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all"
+                                      :class="selectedCategoryIds.includes(cat.id) ? 'bg-themeBlue border-themeBlue text-white' : 'bg-white dark:bg-themeDark border-gray-300 dark:border-gray-600 text-transparent'">
+                                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </span>
+                                <span class="truncate" x-text="cat.name"></span>
+                            </label>
+                        </template>
+                    </div>
+
+                    <!-- Optional Legacy Admission Fee Toggle -->
+                    <div x-show="admissionCategory !== null" class="mt-2.5 p-3 rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/60 dark:bg-amber-500/5">
+                        <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input type="checkbox" x-model="includeAdmissionFee" @change="schedulePreview()" class="sr-only">
+                            <span class="w-4 h-4 mt-0.5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all"
+                                  :class="includeAdmissionFee ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white dark:bg-themeDark border-amber-400/80 dark:border-amber-500/50 text-transparent'">
+                                <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            </span>
+                            <div>
+                                <span class="text-xs font-black text-gray-800 dark:text-gray-100 block">Include Legacy Admission Fee Setup (Optional)</span>
+                                <span class="text-[11px] font-medium text-gray-500 dark:text-gray-400">Excluded by default because Admission Fee Structures are already global across all sessions.</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Amount Adjustment -->
+                <div>
+                    <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Optional Fee Adjustment</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" @click="setAdjustmentType('none')" class="h-9 rounded-xl text-[11px] font-black uppercase tracking-wider border-2 transition-all" :class="adjustmentType === 'none' ? 'border-themeBlue bg-blue-50/70 dark:bg-themeBlue/15 text-themeBlue' : 'border-gray-200/80 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-500 dark:text-gray-400'">
+                            Exact Copy
+                        </button>
+                        <button type="button" @click="setAdjustmentType('flat')" class="h-9 rounded-xl text-[11px] font-black uppercase tracking-wider border-2 transition-all" :class="adjustmentType === 'flat' ? 'border-themeBlue bg-blue-50/70 dark:bg-themeBlue/15 text-themeBlue' : 'border-gray-200/80 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-500 dark:text-gray-400'">
+                            Fixed (±৳)
+                        </button>
+                        <button type="button" @click="setAdjustmentType('percent')" class="h-9 rounded-xl text-[11px] font-black uppercase tracking-wider border-2 transition-all" :class="adjustmentType === 'percent' ? 'border-themeBlue bg-blue-50/70 dark:bg-themeBlue/15 text-themeBlue' : 'border-gray-200/80 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-500 dark:text-gray-400'">
+                            Percent (±%)
+                        </button>
+                    </div>
+
+                    <div x-show="adjustmentType !== 'none'" x-cloak class="mt-2.5 flex items-center gap-3">
+                        <input type="number" step="0.01" x-model="adjustmentValue" @input="schedulePreview()"
+                               :placeholder="adjustmentType === 'flat' ? 'e.g. 50 or -20 (BDT)' : 'e.g. 10 or -5 (%)'"
+                               class="w-full h-10 px-3 border-2 border-gray-200/80 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-mono font-bold text-gray-900 dark:text-white">
+                        <span class="text-xs font-black text-gray-500 dark:text-gray-400 uppercase flex-shrink-0" x-text="adjustmentType === 'flat' ? 'BDT' : '%'"></span>
+                    </div>
+                </div>
+
+                <!-- Live Preview Card -->
+                <div class="p-3.5 rounded-2xl border border-gray-200/80 dark:border-white/[0.08] bg-gray-50/80 dark:bg-themeDark/60">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase">Live Copy Preview</span>
+                        <span x-show="previewLoading" class="text-[11px] font-bold text-themeBlue">Calculating...</span>
+                    </div>
+
+                    <template x-if="previewLoading">
+                        <div class="animate-pulse space-y-2 py-1">
+                            <div class="h-4 w-3/4 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
+                            <div class="h-4 w-1/2 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
+                        </div>
+                    </template>
+
+                    <template x-if="!previewLoading && previewError">
+                        <div class="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-700 dark:text-red-300" x-text="previewError"></div>
+                    </template>
+
+                    <template x-if="!previewLoading && !previewError && preview">
+                        <div>
+                            <div class="grid grid-cols-3 gap-2 mb-2.5">
+                                <div class="p-2 rounded-xl bg-white dark:bg-themeNavy border border-gray-200/70 dark:border-white/[0.06] text-center">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-400">Will Create</div>
+                                    <div class="text-base font-black font-mono text-themeGreen" x-text="preview.will_create"></div>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white dark:bg-themeNavy border border-gray-200/70 dark:border-white/[0.06] text-center">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-400">Will Skip</div>
+                                    <div class="text-base font-black font-mono text-gray-600 dark:text-gray-300" x-text="preview.will_skip_existing"></div>
+                                </div>
+                                <div class="p-2 rounded-xl bg-white dark:bg-themeNavy border border-gray-200/70 dark:border-white/[0.06] text-center">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-400">Excluded Adm.</div>
+                                    <div class="text-base font-black font-mono text-amber-600 dark:text-amber-400" x-text="preview.excluded_admission"></div>
+                                </div>
+                            </div>
+
+                            <div x-show="preview.by_category && preview.by_category.length > 0" class="flex flex-wrap gap-1.5">
+                                <template x-for="item in preview.by_category" :key="item.fee_category_id">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-themeNavy border border-gray-200/80 dark:border-white/[0.08] text-gray-700 dark:text-gray-200">
+                                        <span x-text="item.category_name + ':'"></span>
+                                        <span class="font-mono text-themeBlue font-black" x-text="'+' + item.will_create"></span>
+                                        <span x-show="item.will_skip > 0" class="font-mono text-gray-400" x-text="'(' + item.will_skip + ' skip)'"></span>
+                                    </span>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <p class="mt-2.5 pt-2 border-t border-gray-200/80 dark:border-white/[0.06] text-[11px] font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-themeGreen flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        <span>Review-First Safety: Only fee setup rules are copied. No student invoices will be generated automatically.</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Sticky Modal Footer -->
+            <div class="flex-shrink-0 flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/70 dark:bg-themeDark/40">
+                <button type="button" @click="closeModal()" class="h-10 px-5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 text-xs font-black rounded-xl uppercase tracking-widest transition-all">
+                    Cancel
+                </button>
+                <button type="button"
+                        @click="executeClone()"
+                        :disabled="submitting || previewLoading || !!previewError || !preview || preview.will_create === 0"
+                        class="h-10 px-6 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0">
+                    <span x-show="!submitting" x-text="preview && preview.will_create > 0 ? ('Copy ' + preview.will_create + ' Fee Setup(s)') : 'Nothing New to Copy'"></span>
+                    <span x-show="submitting">Copying...</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk Class Matrix Modal -->
+    <div x-data="bulkClassMatrixModal()" @open-bulk-matrix-modal.window="openModal($event.detail || {})" @keydown.escape.window="if (isOpen) closeModal()" x-show="isOpen" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 no-print" x-cloak>
+        <div class="fixed inset-0 bg-themeDark/40 backdrop-blur-md transition-opacity" @click="closeModal()"></div>
+
+        <div class="relative bg-white dark:bg-themeNavy border border-gray-200/80 dark:border-white/[0.08] rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden transform transition-all"
+             x-show="isOpen"
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+             x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
+             x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
+
+            <!-- Sticky Modal Header -->
+            <div class="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/60 dark:bg-themeDark/30">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-themeBlue/10 text-themeBlue flex items-center justify-center flex-shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-black text-gray-900 dark:text-white tracking-tight truncate">Bulk Class &times; Fee Matrix Editor</h3>
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">Configure Play through Ten in a single grid. Classes with generated invoices are automatically lock-protected.</p>
+                    </div>
+                </div>
+                <button type="button" @click="closeModal()" class="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.06] transition-colors flex-shrink-0 ml-3">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Scrollable Modal Body -->
+            <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+                <!-- Scope Selectors (4 Rule-7 Dropdowns) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <!-- Branch -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Branch</label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'branch') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('branch')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="branchLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'branch'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="br in branches" :key="br.value">
+                                    <button type="button" @click="selectBranch(br.value)" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="branchId == br.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="br.label"></span>
+                                        <svg x-show="branchId == br.value" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Session -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Session</label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'session') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('session')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="sessionLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'session'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="sess in sessions" :key="sess.value">
+                                    <button type="button" @click="selectSession(sess.value)" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="sessionYearId == sess.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="sess.label"></span>
+                                        <svg x-show="sessionYearId == sess.value" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Fee Category -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Fee Category</label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'category') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('category')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="categoryLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'category'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="cat in categories" :key="cat.id">
+                                    <button type="button" @click="selectCategory(String(cat.id))" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="feeCategoryId == String(cat.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="cat.name"></span>
+                                        <svg x-show="feeCategoryId == String(cat.id)" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Fee Month -->
+                    <div>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Fee Month</label>
+                        <div class="relative w-full" @click.away="if (activeDropdown === 'month') activeDropdown = null">
+                            <button type="button" @click.stop="toggleDropdown('month')" class="w-full h-10 px-3 bg-gray-50/70 dark:bg-themeDark border-2 border-gray-200/80 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="monthLabel"></span>
+                                <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                            <div x-show="activeDropdown === 'month'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto" x-transition>
+                                <template x-for="m in months" :key="m.value">
+                                    <button type="button" @click="selectMonth(m.value)" class="w-full flex items-center justify-between px-3.5 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="feeMonth === m.value ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                        <span class="truncate" x-text="m.label"></span>
+                                        <svg x-show="feeMonth === m.value" class="w-3.5 h-3.5 text-themeBlue flex-shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Fill Helper Bar -->
+                <div class="p-3 rounded-2xl bg-gray-50/80 dark:bg-themeDark/50 border border-gray-200/70 dark:border-white/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 text-xs font-bold text-gray-600 dark:text-gray-300">
+                        <span>Configured: <span class="font-mono font-black text-themeBlue" x-text="configuredCount + ' / ' + rows.length"></span></span>
+                        <template x-if="lockedCount > 0">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black uppercase bg-amber-100/80 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                <span x-text="lockedCount + ' Locked'"></span>
+                            </span>
+                        </template>
+                    </div>
+
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <input type="number" step="0.01" min="0" x-model="quickFillAmount" placeholder="Uniform ৳" class="w-full sm:w-32 h-9 px-3 border-2 border-gray-200/80 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue text-xs font-mono font-bold text-gray-900 dark:text-white">
+                        <button type="button" @click="applyUniformAmount()" class="h-9 px-3.5 bg-white dark:bg-themeNavy border-2 border-themeBlue/30 hover:border-themeBlue text-themeBlue text-[10px] font-black uppercase tracking-widest rounded-xl transition-all flex-shrink-0">
+                            Apply to Unlocked
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Matrix Error Banner -->
+                <div x-show="matrixError" x-cloak class="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-700 dark:text-red-300" x-text="matrixError"></div>
+
+                <!-- Class Grid Table (Play -> Ten) -->
+                <div class="rounded-2xl border border-gray-200/80 dark:border-white/[0.06] overflow-hidden">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-gray-50 dark:bg-themeDark">
+                            <tr>
+                                <th class="border-b border-gray-200 dark:border-white/[0.08] py-2.5 px-4 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] w-14 text-center">SL</th>
+                                <th class="border-b border-gray-200 dark:border-white/[0.08] py-2.5 px-4 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Class</th>
+                                <th class="border-b border-gray-200 dark:border-white/[0.08] py-2.5 px-4 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Status</th>
+                                <th class="border-b border-gray-200 dark:border-white/[0.08] py-2.5 px-4 text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] text-right w-44">Amount (৳)</th>
+                            </tr>
+                        </thead>
+                        <tbody x-show="loading" class="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                            <template x-for="n in 6" :key="n">
+                                <tr class="animate-pulse">
+                                    <td class="py-3 px-4"><div class="h-4 w-6 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                                    <td class="py-3 px-4"><div class="h-4 w-24 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                                    <td class="py-3 px-4"><div class="h-4 w-28 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                                    <td class="py-3 px-4"><div class="h-9 w-32 ml-auto bg-gray-200 dark:bg-gray-700/60 rounded-xl"></div></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                        <tbody x-show="!loading" class="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                            <template x-for="(row, idx) in rows" :key="row.class_id">
+                                <tr class="hover:bg-gray-50/60 dark:hover:bg-themeDark/30 transition-colors">
+                                    <td class="py-2 px-4 text-center font-mono font-black text-xs text-gray-400" x-text="idx + 1"></td>
+                                    <td class="py-2 px-4 text-sm font-bold text-gray-900 dark:text-gray-100" x-text="row.class_name"></td>
+                                    <td class="py-2 px-4">
+                                        <span x-show="row.is_locked" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/25">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                            <span x-text="'Locked (' + row.invoices_count + ' inv)'"></span>
+                                        </span>
+                                        <span x-show="!row.is_locked && row.setup_id" class="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-green-50 dark:bg-green-500/15 text-themeGreen dark:text-green-400">
+                                            Configured
+                                        </span>
+                                        <span x-show="!row.is_locked && !row.setup_id" class="inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-gray-100 dark:bg-white/[0.06] text-gray-500 dark:text-gray-400">
+                                            Not Set
+                                        </span>
+                                    </td>
+                                    <td class="py-2 px-4 text-right">
+                                        <input type="number" step="0.01" min="0"
+                                               x-model="row.amount"
+                                               :disabled="row.is_locked"
+                                               :title="row.is_locked ? 'Protected because ' + row.invoices_count + ' invoice(s) already exist for this setup' : 'Enter fee amount for ' + row.class_name"
+                                               placeholder="Leave blank to skip"
+                                               class="w-36 h-9 px-3 text-right border-2 rounded-xl font-mono text-xs font-bold transition-all focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue"
+                                               :class="row.is_locked ? 'bg-gray-100 dark:bg-themeDark/70 border-gray-200 dark:border-gray-800 text-gray-400 cursor-not-allowed' : 'bg-white dark:bg-themeDark border-gray-200/80 dark:border-gray-800 text-red-500 dark:text-red-400'">
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sticky Modal Footer -->
+            <div class="flex-shrink-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/70 dark:bg-themeDark/40">
+                <span class="text-[11px] font-semibold text-gray-500 dark:text-gray-400">Blank rows are skipped. Only fee setup rules are saved (no automatic invoice generation).</span>
+                <div class="flex items-center gap-3 self-end sm:self-auto flex-shrink-0">
+                    <button type="button" @click="closeModal()" class="h-10 px-5 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 text-xs font-black rounded-xl uppercase tracking-widest transition-all">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            @click="saveMatrix()"
+                            :disabled="submitting || loading || rows.length === 0"
+                            class="h-10 px-6 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span x-show="!submitting">Save Class Matrix</span>
+                        <span x-show="submitting">Saving...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 @endsection
 
@@ -729,6 +1257,525 @@
                     this[mapping[field]] = text;
                 }
                 this.activeDropdown = null;
+            }
+        };
+    }
+
+    function copyFromSessionModal() {
+        const cloneableSourcesData = @js($cloneableSources->values()->all());
+        const sessionsData = @js($sessions->map(fn($s) => [
+            'value' => (string) $s->id,
+            'label' => (string) $s->session_name,
+            'count' => (int) ($sessionSetupCounts[$s->id] ?? 0),
+        ])->values()->all());
+        const branchesData = @js($branches->map(fn($b) => [
+            'value' => (string) $b->id,
+            'label' => (string) $b->branch_name,
+        ])->values()->all());
+        const categoriesData = @js($categories->map(fn($c) => [
+            'id' => (int) $c->id,
+            'name' => (string) $c->name,
+            'lower' => strtolower(trim((string) $c->name)),
+        ])->values()->all());
+        const selectedPageSessionId = @js($selectedSessionId === 'all' ? '' : (string) $selectedSessionId);
+
+        const scheduledCats = categoriesData.filter(c => c.lower !== 'fine' && c.lower !== 'admission fee');
+        const admissionCat = categoriesData.find(c => c.lower === 'admission fee') || null;
+
+        return {
+            isOpen: false,
+            activeDropdown: null,
+            cloneableSources: cloneableSourcesData,
+            sessions: sessionsData,
+            branches: branchesData,
+            scheduledCategories: scheduledCats,
+            admissionCategory: admissionCat,
+
+            sourceSessionId: '',
+            targetSessionId: '',
+            branchId: '',
+            selectedCategoryIds: [],
+            includeAdmissionFee: false,
+            adjustmentType: 'none',
+            adjustmentValue: '',
+
+            previewLoading: false,
+            previewError: '',
+            preview: null,
+            previewTimer: null,
+            previewRequestSeq: 0,
+            submitting: false,
+
+            get sourceSessionLabel() {
+                const found = this.cloneableSources.find(s => String(s.id) === String(this.sourceSessionId));
+                return found ? found.label : 'Select Source Session';
+            },
+
+            get targetSessionLabel() {
+                const found = this.sessions.find(s => String(s.value) === String(this.targetSessionId));
+                return found ? `${found.label} (${found.count} existing)` : 'Select Target Session';
+            },
+
+            get branchLabel() {
+                if (!this.branchId) return 'All Branches';
+                const found = this.branches.find(b => String(b.value) === String(this.branchId));
+                return found ? found.label : 'All Branches';
+            },
+
+            openModal(detail = {}) {
+                if (!this.cloneableSources.length) {
+                    showAlert('No source session has active fee setups to copy yet.', 'Nothing to Copy');
+                    return;
+                }
+
+                this.sourceSessionId = detail.source_session_id
+                    ? String(detail.source_session_id)
+                    : String(this.cloneableSources[0].id);
+
+                let resolvedTarget = '';
+                if (detail.target_session_id && String(detail.target_session_id) !== this.sourceSessionId) {
+                    resolvedTarget = String(detail.target_session_id);
+                } else if (selectedPageSessionId && selectedPageSessionId !== this.sourceSessionId) {
+                    resolvedTarget = selectedPageSessionId;
+                } else {
+                    const emptyDiff = this.sessions.find(s => s.value !== this.sourceSessionId && s.count === 0);
+                    const anyDiff = this.sessions.find(s => s.value !== this.sourceSessionId);
+                    resolvedTarget = emptyDiff ? emptyDiff.value : (anyDiff ? anyDiff.value : '');
+                }
+
+                this.targetSessionId = resolvedTarget;
+                this.branchId = '';
+                this.selectedCategoryIds = this.scheduledCategories.map(c => c.id);
+                this.includeAdmissionFee = false;
+                this.adjustmentType = 'none';
+                this.adjustmentValue = '';
+                this.activeDropdown = null;
+                this.previewError = '';
+                this.preview = null;
+                this.isOpen = true;
+                document.body.classList.add('overflow-hidden');
+
+                this.fetchPreview();
+            },
+
+            closeModal() {
+                this.isOpen = false;
+                this.activeDropdown = null;
+                document.body.classList.remove('overflow-hidden');
+            },
+
+            toggleDropdown(name) {
+                this.activeDropdown = this.activeDropdown === name ? null : name;
+            },
+
+            selectSource(id) {
+                this.sourceSessionId = String(id);
+                this.activeDropdown = null;
+                this.schedulePreview();
+            },
+
+            selectTarget(id) {
+                this.targetSessionId = String(id);
+                this.activeDropdown = null;
+                this.schedulePreview();
+            },
+
+            selectBranch(id) {
+                this.branchId = String(id);
+                this.activeDropdown = null;
+                this.schedulePreview();
+            },
+
+            toggleCategory(catId) {
+                const idx = this.selectedCategoryIds.indexOf(catId);
+                if (idx >= 0) {
+                    this.selectedCategoryIds.splice(idx, 1);
+                } else {
+                    this.selectedCategoryIds.push(catId);
+                }
+                this.schedulePreview();
+            },
+
+            toggleAllScheduled() {
+                if (this.selectedCategoryIds.length === this.scheduledCategories.length) {
+                    this.selectedCategoryIds = [];
+                } else {
+                    this.selectedCategoryIds = this.scheduledCategories.map(c => c.id);
+                }
+                this.schedulePreview();
+            },
+
+            setAdjustmentType(type) {
+                this.adjustmentType = type;
+                if (type === 'none') {
+                    this.adjustmentValue = '';
+                }
+                this.schedulePreview();
+            },
+
+            buildPayloadCategoryIds() {
+                // If all scheduled categories are checked, omit explicit filter so backend clones all scheduled (+ admission if opted in)
+                if (this.selectedCategoryIds.length === this.scheduledCategories.length) {
+                    return [];
+                }
+                const ids = [...this.selectedCategoryIds];
+                if (this.includeAdmissionFee && this.admissionCategory && !ids.includes(this.admissionCategory.id)) {
+                    ids.push(this.admissionCategory.id);
+                }
+                return ids;
+            },
+
+            schedulePreview() {
+                clearTimeout(this.previewTimer);
+                this.previewTimer = setTimeout(() => this.fetchPreview(), 180);
+            },
+
+            async fetchPreview() {
+                if (!this.sourceSessionId || !this.targetSessionId) {
+                    this.preview = null;
+                    this.previewError = 'Please select both a source session and a target session.';
+                    return;
+                }
+                if (this.sourceSessionId === this.targetSessionId) {
+                    this.preview = null;
+                    this.previewError = 'Source session and target session must be different.';
+                    return;
+                }
+                if (this.selectedCategoryIds.length === 0 && !this.includeAdmissionFee) {
+                    this.preview = null;
+                    this.previewError = 'Select at least one fee category to copy.';
+                    return;
+                }
+
+                const reqId = ++this.previewRequestSeq;
+                this.previewLoading = true;
+                this.previewError = '';
+
+                const params = new URLSearchParams();
+                params.set('source_session_id', this.sourceSessionId);
+                params.set('target_session_id', this.targetSessionId);
+                if (this.branchId) {
+                    params.set('branch_id', this.branchId);
+                }
+                params.set('include_admission_fee', this.includeAdmissionFee ? '1' : '0');
+                params.set('adjustment_type', this.adjustmentType);
+                params.set('adjustment_value', this.adjustmentType === 'none' ? '0' : (this.adjustmentValue === '' ? '0' : this.adjustmentValue));
+
+                const catIds = this.buildPayloadCategoryIds();
+                catIds.forEach(cid => params.append('category_ids[]', String(cid)));
+
+                try {
+                    const res = await fetch(`{{ route('fees.setup.copy_preview') }}?${params.toString()}`, {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    const data = await res.json();
+                    if (reqId !== this.previewRequestSeq) return;
+
+                    if (res.ok && data.success) {
+                        this.preview = data.preview;
+                        this.previewError = '';
+                    } else {
+                        this.preview = null;
+                        this.previewError = data.message || 'Unable to preview copy operation.';
+                    }
+                } catch (err) {
+                    if (reqId !== this.previewRequestSeq) return;
+                    this.preview = null;
+                    this.previewError = 'Network error while generating copy preview.';
+                } finally {
+                    if (reqId === this.previewRequestSeq) {
+                        this.previewLoading = false;
+                    }
+                }
+            },
+
+            async executeClone() {
+                if (this.submitting || !this.preview || this.preview.will_create === 0) return;
+
+                this.submitting = true;
+                try {
+                    const payload = {
+                        source_session_id: Number(this.sourceSessionId),
+                        target_session_id: Number(this.targetSessionId),
+                        branch_id: this.branchId ? Number(this.branchId) : null,
+                        category_ids: this.buildPayloadCategoryIds(),
+                        include_admission_fee: this.includeAdmissionFee,
+                        adjustment_type: this.adjustmentType,
+                        adjustment_value: this.adjustmentType === 'none' ? '0' : (this.adjustmentValue === '' ? '0' : String(this.adjustmentValue))
+                    };
+
+                    const res = await fetch(`{{ route('fees.setup.copy_from_session') }}`, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+
+                    if (res.ok && data.success) {
+                        this.closeModal();
+                        await showSuccess(data.message || 'Fee setups copied successfully!');
+                        window.location.href = `{{ route('fees.setup.index') }}?session_year_id=${encodeURIComponent(this.targetSessionId)}`;
+                    } else {
+                        this.previewError = data.message || 'Failed to copy fee setups.';
+                        await showAlert(this.previewError, 'Copy Failed');
+                    }
+                } catch (err) {
+                    this.previewError = 'Network error while copying fee setups.';
+                    await showAlert(this.previewError, 'Connection Error');
+                } finally {
+                    this.submitting = false;
+                }
+            }
+        };
+    }
+
+    function bulkClassMatrixModal() {
+        const branchesData = @js($branches->map(fn($b) => [
+            'value' => (string) $b->id,
+            'label' => (string) $b->branch_name,
+        ])->values()->all());
+        const sessionsData = @js($sessions->map(fn($s) => [
+            'value' => (string) $s->id,
+            'label' => (string) $s->session_name,
+        ])->values()->all());
+        const categoriesData = @js($categories->map(fn($c) => [
+            'id' => (int) $c->id,
+            'name' => (string) $c->name,
+            'lower' => strtolower(trim((string) $c->name)),
+        ])->values()->all());
+        const selectedPageSessionId = @js($selectedSessionId === 'all' ? '' : (string) $selectedSessionId);
+
+        return {
+            isOpen: false,
+            activeDropdown: null,
+            branches: branchesData,
+            sessions: sessionsData,
+            categories: categoriesData,
+            months: [
+                { value: '', label: 'One Time / Yearly' },
+                { value: 'Monthly', label: 'Monthly (Every Month)' },
+                { value: 'January', label: 'January' },
+                { value: 'February', label: 'February' },
+                { value: 'March', label: 'March' },
+                { value: 'April', label: 'April' },
+                { value: 'May', label: 'May' },
+                { value: 'June', label: 'June' },
+                { value: 'July', label: 'July' },
+                { value: 'August', label: 'August' },
+                { value: 'September', label: 'September' },
+                { value: 'October', label: 'October' },
+                { value: 'November', label: 'November' },
+                { value: 'December', label: 'December' }
+            ],
+
+            branchId: '',
+            sessionYearId: '',
+            feeCategoryId: '',
+            feeMonth: '',
+            quickFillAmount: '',
+
+            loading: false,
+            submitting: false,
+            matrixError: '',
+            rows: [],
+            configuredCount: 0,
+            lockedCount: 0,
+            matrixRequestSeq: 0,
+
+            get branchLabel() {
+                const f = this.branches.find(b => b.value == this.branchId);
+                return f ? f.label : 'Select Branch';
+            },
+            get sessionLabel() {
+                const f = this.sessions.find(s => s.value == this.sessionYearId);
+                return f ? f.label : 'Select Session';
+            },
+            get categoryLabel() {
+                const f = this.categories.find(c => String(c.id) === String(this.feeCategoryId));
+                return f ? f.name : 'Select Category';
+            },
+            get monthLabel() {
+                const f = this.months.find(m => m.value === this.feeMonth);
+                return f ? f.label : 'One Time / Yearly';
+            },
+
+            openModal(detail = {}) {
+                this.branchId = detail.branch_id
+                    ? String(detail.branch_id)
+                    : (this.branches.length ? this.branches[0].value : '');
+
+                this.sessionYearId = detail.session_year_id
+                    ? String(detail.session_year_id)
+                    : (selectedPageSessionId || (this.sessions.length ? this.sessions[0].value : ''));
+
+                const monthlyCat = this.categories.find(c => c.lower === 'monthly fee');
+                const fallbackCat = this.categories.find(c => c.lower !== 'fine') || this.categories[0];
+                const defaultCat = monthlyCat || fallbackCat;
+
+                this.feeCategoryId = detail.fee_category_id
+                    ? String(detail.fee_category_id)
+                    : (defaultCat ? String(defaultCat.id) : '');
+
+                const chosenCat = this.categories.find(c => String(c.id) === String(this.feeCategoryId));
+                this.feeMonth = detail.fee_month !== undefined
+                    ? String(detail.fee_month)
+                    : (chosenCat && chosenCat.lower === 'monthly fee' ? 'Monthly' : '');
+
+                this.quickFillAmount = '';
+                this.matrixError = '';
+                this.activeDropdown = null;
+                this.isOpen = true;
+                document.body.classList.add('overflow-hidden');
+
+                this.loadMatrix();
+            },
+
+            closeModal() {
+                this.isOpen = false;
+                this.activeDropdown = null;
+                document.body.classList.remove('overflow-hidden');
+            },
+
+            toggleDropdown(name) {
+                this.activeDropdown = this.activeDropdown === name ? null : name;
+            },
+
+            selectBranch(val) {
+                this.branchId = String(val);
+                this.activeDropdown = null;
+                this.loadMatrix();
+            },
+
+            selectSession(val) {
+                this.sessionYearId = String(val);
+                this.activeDropdown = null;
+                this.loadMatrix();
+            },
+
+            selectCategory(val) {
+                this.feeCategoryId = String(val);
+                const cat = this.categories.find(c => String(c.id) === String(val));
+                if (cat && cat.lower === 'monthly fee') {
+                    this.feeMonth = 'Monthly';
+                } else if (this.feeMonth === 'Monthly') {
+                    this.feeMonth = '';
+                }
+                this.activeDropdown = null;
+                this.loadMatrix();
+            },
+
+            selectMonth(val) {
+                this.feeMonth = String(val);
+                this.activeDropdown = null;
+                this.loadMatrix();
+            },
+
+            applyUniformAmount() {
+                const raw = String(this.quickFillAmount ?? '').trim();
+                if (raw === '' || isNaN(Number(raw)) || Number(raw) < 0) {
+                    showAlert('Enter a valid non-negative fee amount first.', 'Invalid Amount');
+                    return;
+                }
+                const formatted = Number(raw).toFixed(2);
+                this.rows.forEach(row => {
+                    if (!row.is_locked) {
+                        row.amount = formatted;
+                    }
+                });
+            },
+
+            async loadMatrix() {
+                if (!this.branchId || !this.sessionYearId || !this.feeCategoryId) {
+                    this.rows = [];
+                    return;
+                }
+
+                const reqId = ++this.matrixRequestSeq;
+                this.loading = true;
+                this.matrixError = '';
+
+                const params = new URLSearchParams({
+                    branch_id: this.branchId,
+                    session_year_id: this.sessionYearId,
+                    fee_category_id: this.feeCategoryId,
+                    fee_month: this.feeMonth
+                });
+
+                try {
+                    const res = await fetch(`{{ route('fees.setup.matrix_data') }}?${params.toString()}`, {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    const data = await res.json();
+                    if (reqId !== this.matrixRequestSeq) return;
+
+                    if (res.ok && data.success && data.matrix) {
+                        this.rows = data.matrix.rows || [];
+                        this.configuredCount = data.matrix.configured_count || 0;
+                        this.lockedCount = data.matrix.locked_count || 0;
+                    } else {
+                        this.rows = [];
+                        this.matrixError = data.message || 'Unable to load class fee matrix.';
+                    }
+                } catch (err) {
+                    if (reqId !== this.matrixRequestSeq) return;
+                    this.rows = [];
+                    this.matrixError = 'Network error while loading class fee matrix.';
+                } finally {
+                    if (reqId === this.matrixRequestSeq) {
+                        this.loading = false;
+                    }
+                }
+            },
+
+            async saveMatrix() {
+                if (this.submitting || this.loading) return;
+
+                const amounts = {};
+                this.rows.forEach(row => {
+                    if (!row.is_locked) {
+                        amounts[row.class_id] = row.amount === null || row.amount === undefined ? '' : String(row.amount).trim();
+                    }
+                });
+
+                this.submitting = true;
+                this.matrixError = '';
+
+                try {
+                    const res = await fetch(`{{ route('fees.setup.bulk_matrix') }}`, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify({
+                            branch_id: Number(this.branchId),
+                            session_year_id: Number(this.sessionYearId),
+                            fee_category_id: Number(this.feeCategoryId),
+                            fee_month: this.feeMonth || null,
+                            amounts: amounts
+                        })
+                    });
+                    const data = await res.json();
+
+                    if (res.ok && data.success) {
+                        this.closeModal();
+                        await showSuccess(data.message || 'Bulk class fee matrix saved successfully!');
+                        window.location.href = `{{ route('fees.setup.index') }}?session_year_id=${encodeURIComponent(this.sessionYearId)}`;
+                    } else {
+                        this.matrixError = data.message || 'Failed to save bulk class fee matrix.';
+                        await showAlert(this.matrixError, 'Save Failed');
+                    }
+                } catch (err) {
+                    this.matrixError = 'Network error while saving bulk class fee matrix.';
+                    await showAlert(this.matrixError, 'Connection Error');
+                } finally {
+                    this.submitting = false;
+                }
             }
         };
     }

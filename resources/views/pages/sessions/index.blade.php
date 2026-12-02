@@ -80,20 +80,75 @@
 
 <!-- Create Modal -->
 <div id="createModal" class="hidden fixed inset-0 z-[9999] items-center justify-center bg-themeDark/40 backdrop-blur-md p-4">
-    <div class="bg-white dark:bg-themeNavy w-full max-w-md rounded-3xl shadow-xl overflow-hidden border border-gray-100 dark:border-white/[0.08]">
-        <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.05] flex justify-between items-center">
+    <div class="bg-white dark:bg-themeNavy w-full max-w-lg max-h-[90vh] flex flex-col rounded-3xl shadow-xl overflow-hidden border border-gray-100 dark:border-white/[0.08]">
+        <div class="flex-shrink-0 px-6 py-4 border-b border-gray-100 dark:border-white/[0.05] flex justify-between items-center">
             <h3 class="text-sm font-black text-gray-800 dark:text-white uppercase tracking-wider">Add New Session</h3>
             <button onclick="window.closeModal('createModal')" class="text-gray-400 hover:text-red-500 transition-colors">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
         </div>
-        <div class="p-6">
-            <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Session Year <span class="text-red-500 ml-0.5">*</span></label>
-            <input type="text" id="SessionName" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-250 px-3 placeholder-gray-400" placeholder="e.g. 2024-2025">
+        <div class="flex-1 min-h-0 p-6 space-y-5 overflow-y-auto">
+            <div>
+                <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Session Year <span class="text-red-500 ml-0.5">*</span></label>
+                <input type="text" id="SessionName" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-250 px-3 placeholder-gray-400" placeholder="e.g. 2027">
+            </div>
+
+            <!-- Smart Carry-Forward Fee Inheritance Section -->
+            <div id="createInheritWrapper" class="hidden rounded-2xl border border-blue-100 dark:border-themeBlue/25 bg-sky-50/50 dark:bg-themeBlue/10 p-4 space-y-3.5">
+                <label class="flex items-start gap-3 cursor-pointer select-none">
+                    <input type="checkbox" id="CreateInheritFees" checked onchange="window.toggleCreateInheritFields()" class="peer sr-only">
+                    <span class="mt-0.5 w-4 h-4 rounded-md border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-themeDark peer-checked:bg-themeBlue peer-checked:border-themeBlue flex items-center justify-center flex-shrink-0 text-transparent peer-checked:text-white transition-all">
+                        <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </span>
+                    <div>
+                        <div class="text-xs font-black text-gray-900 dark:text-white">Inherit Fee Setups from Previous Session</div>
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400 mt-0.5">
+                            Clones active Monthly &amp; Exam fee setups (review-first — zero invoices auto-generated). Admission Fee Structures already apply globally.
+                        </p>
+                    </div>
+                </label>
+
+                <div id="createInheritOptions" class="space-y-3 pt-1">
+                    <!-- Custom Source Session Dropdown (Rule 7) -->
+                    <div class="relative">
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 block">Copy Fees From</label>
+                        <input type="hidden" id="CreateSourceSessionId" value="">
+                        <button type="button" id="createSourceDropdownBtn" onclick="window.toggleCreateSourceMenu()" class="w-full h-10 px-3 bg-white dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                            <span id="createSourceDropdownLabel" class="truncate">Select source session</span>
+                            <svg class="w-4 h-4 text-gray-400 shrink-0 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
+                        <div id="createSourceDropdownMenu" class="hidden absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-48 overflow-y-auto">
+                        </div>
+                    </div>
+
+                    <!-- Optional Collapsible Amount Adjustment -->
+                    <div>
+                        <button type="button" onclick="window.toggleCreateAdjustRow()" class="text-[11px] font-black text-themeBlue hover:underline inline-flex items-center gap-1">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m6-6H6"/></svg>
+                            <span id="createAdjustToggleText">Adjust Amounts (Optional)</span>
+                        </button>
+                        <div id="createAdjustRow" class="hidden mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1 block">Adjustment Type</label>
+                                <input type="hidden" id="CreateAdjustmentType" value="none">
+                                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800">
+                                    <button type="button" data-adj-type="none" onclick="window.setCreateAdjustmentType('none')" class="create-adj-btn h-8 rounded-lg text-[10px] font-black uppercase tracking-wider bg-themeBlue text-white transition-all">None</button>
+                                    <button type="button" data-adj-type="flat" onclick="window.setCreateAdjustmentType('flat')" class="create-adj-btn h-8 rounded-lg text-[10px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-themeNavy transition-all">Fixed ৳</button>
+                                    <button type="button" data-adj-type="percent" onclick="window.setCreateAdjustmentType('percent')" class="create-adj-btn h-8 rounded-lg text-[10px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-themeNavy transition-all">Percent %</button>
+                                </div>
+                            </div>
+                            <div id="createAdjustValueWrap" class="hidden">
+                                <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1 block" id="createAdjustValueLabel">Value</label>
+                                <input type="number" step="0.01" id="CreateAdjustmentValue" value="0" class="w-full h-10 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-white dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-xs font-mono font-bold text-gray-800 dark:text-gray-100 px-3" placeholder="e.g. 50 or 5">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
         <div class="px-6 py-4 bg-gray-50 dark:bg-themeDark/50 flex justify-end gap-3 border-t border-gray-100 dark:border-white/[0.05]">
             <button onclick="window.closeModal('createModal')" class="h-11 px-6 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-750 text-gray-655 dark:text-gray-300 text-xs font-black rounded-xl uppercase tracking-wider transition-all">Cancel</button>
-            <button onclick="window.SaveData()" class="h-11 px-8 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest flex items-center justify-center">Save Session</button>
+            <button id="saveSessionBtn" onclick="window.SaveData()" class="h-11 px-8 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest flex items-center justify-center">Save Session</button>
         </div>
     </div>
 </div>
@@ -212,7 +267,10 @@
         el.classList.remove('hidden');
         el.classList.add('modal-active');
         document.body.classList.add('overflow-hidden');
-        if(id === 'createModal') document.getElementById('SessionName').value = '';
+        if (id === 'createModal') {
+            document.getElementById('SessionName').value = '';
+            window.initCreateInheritSection();
+        }
     };
 
     window.closeModal = function(id) {
@@ -229,6 +287,11 @@
     document.addEventListener('click', function(e) {
         if (e.target && e.target.classList && e.target.classList.contains('modal-active')) {
             window.closeModal(e.target.id);
+        }
+        const menu = document.getElementById('createSourceDropdownMenu');
+        const btn = document.getElementById('createSourceDropdownBtn');
+        if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && btn && !btn.contains(e.target)) {
+            menu.classList.add('hidden');
         }
     });
 
@@ -252,8 +315,114 @@
 
     window.sessionDataCache = {};
     window.allSessionsData = [];
+    window.cloneableSources = [];
     window.currentPage = 1;
     window.perPage = 15;
+
+    window.initCreateInheritSection = function() {
+        const wrap = document.getElementById('createInheritWrapper');
+        const cb = document.getElementById('CreateInheritFees');
+        const menu = document.getElementById('createSourceDropdownMenu');
+        const label = document.getElementById('createSourceDropdownLabel');
+        const hiddenId = document.getElementById('CreateSourceSessionId');
+        const adjustRow = document.getElementById('createAdjustRow');
+        const toggleText = document.getElementById('createAdjustToggleText');
+
+        if (!wrap) return;
+        if (!window.cloneableSources || window.cloneableSources.length === 0) {
+            wrap.classList.add('hidden');
+            if (cb) cb.checked = false;
+            if (hiddenId) hiddenId.value = '';
+            return;
+        }
+
+        wrap.classList.remove('hidden');
+        if (cb) cb.checked = true;
+        window.setCreateAdjustmentType('none');
+        document.getElementById('CreateAdjustmentValue').value = '0';
+        if (adjustRow) adjustRow.classList.add('hidden');
+        if (toggleText) toggleText.innerText = 'Adjust Amounts (Optional)';
+
+        const def = window.cloneableSources[0];
+        hiddenId.value = def.id;
+        label.innerText = def.label;
+
+        menu.innerHTML = '';
+        window.cloneableSources.forEach(src => {
+            const selected = String(src.id) === String(def.id);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors ${selected ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'}`;
+            btn.innerHTML = `<span>${src.label}</span>${selected ? '<svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}`;
+            btn.onclick = () => {
+                hiddenId.value = src.id;
+                label.innerText = src.label;
+                menu.classList.add('hidden');
+                window.refreshCreateSourceMenuSelection();
+            };
+            btn.dataset.srcId = src.id;
+            menu.appendChild(btn);
+        });
+
+        window.toggleCreateInheritFields();
+    };
+
+    window.refreshCreateSourceMenuSelection = function() {
+        const cur = document.getElementById('CreateSourceSessionId').value;
+        const menu = document.getElementById('createSourceDropdownMenu');
+        if (!menu) return;
+        menu.querySelectorAll('button').forEach(btn => {
+            const isSel = String(btn.dataset.srcId) === String(cur);
+            const src = window.cloneableSources.find(s => String(s.id) === String(btn.dataset.srcId));
+            btn.className = `w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors ${isSel ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'}`;
+            btn.innerHTML = `<span>${src ? src.label : ''}</span>${isSel ? '<svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}`;
+        });
+    };
+
+    window.toggleCreateSourceMenu = function() {
+        const menu = document.getElementById('createSourceDropdownMenu');
+        if (menu) menu.classList.toggle('hidden');
+    };
+
+    window.toggleCreateInheritFields = function() {
+        const cb = document.getElementById('CreateInheritFees');
+        const opts = document.getElementById('createInheritOptions');
+        if (!opts) return;
+        if (cb && cb.checked) {
+            opts.classList.remove('hidden');
+        } else {
+            opts.classList.add('hidden');
+        }
+    };
+
+    window.toggleCreateAdjustRow = function() {
+        const row = document.getElementById('createAdjustRow');
+        const txt = document.getElementById('createAdjustToggleText');
+        if (!row) return;
+        row.classList.toggle('hidden');
+        if (txt) {
+            txt.innerText = row.classList.contains('hidden') ? 'Adjust Amounts (Optional)' : 'Hide Amount Adjustment';
+        }
+    };
+
+    window.setCreateAdjustmentType = function(type) {
+        document.getElementById('CreateAdjustmentType').value = type;
+        document.querySelectorAll('.create-adj-btn').forEach(b => {
+            if (b.dataset.adjType === type) {
+                b.className = 'create-adj-btn h-8 rounded-lg text-[10px] font-black uppercase tracking-wider bg-themeBlue text-white transition-all';
+            } else {
+                b.className = 'create-adj-btn h-8 rounded-lg text-[10px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-themeNavy transition-all';
+            }
+        });
+        const valWrap = document.getElementById('createAdjustValueWrap');
+        const valLbl = document.getElementById('createAdjustValueLabel');
+        if (type === 'none') {
+            valWrap.classList.add('hidden');
+        } else {
+            valWrap.classList.remove('hidden');
+            valLbl.innerText = type === 'flat' ? 'Amount (+/- ৳)' : 'Percentage (+/- %)';
+        }
+    };
 
     window.goToPage = function(page) {
         window.currentPage = page;
@@ -266,6 +435,7 @@
             let res = await axios.get("/ajax/sessions", getAuthHeaders());
             let data = res.data.sessionData || res.data.data || res.data;
             window.allSessionsData = Array.isArray(data) ? data : [];
+            window.cloneableSources = Array.isArray(res.data.cloneable_sources) ? res.data.cloneable_sources : [];
             window.renderSessionTable();
         } catch (e) {
             list.innerHTML = `<tr><td colspan="4" class="py-12 text-center text-red-500 font-bold">Error loading data.</td></tr>`;
@@ -487,7 +657,7 @@
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                     Generate Missing Invoices Now
                 </button>`;
-        } else if (status === 'pending_fee_setup') {
+        } else if (status === 'pending_fee_setup' || status === 'pending_both' || ((details.active_setups_count ?? details.monthly_setups_count ?? 0) === 0 && !hasConflict)) {
             banner.className = "p-4 rounded-2xl flex items-start gap-3 border bg-blue-50/80 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800/40 text-blue-800 dark:text-blue-200";
             banner.innerHTML = `
                 <svg class="w-5 h-5 text-themeBlue mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -495,10 +665,20 @@
                     <div class="text-xs font-black uppercase tracking-wider">Fee Setup Required</div>
                     <div class="text-xs font-medium mt-0.5 opacity-90">${details.reason || 'Please configure fee setups for classes in this session to begin generation.'}</div>
                 </div>`;
+            const defaultSource = (window.cloneableSources || []).find(s => String(s.id) !== String(item.id));
+            const copyBtnHtml = defaultSource
+                ? `<button type="button" onclick="window.CopyFeesToSession(${item.id}, '${String(item.session_name).replace(/'/g, "\\'")}', ${defaultSource.id}, '${String(defaultSource.session_name).replace(/'/g, "\\'")}', ${defaultSource.active_setups_count})" class="h-10 px-4 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-wider flex items-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        Copy Fees from ${defaultSource.session_name} (${defaultSource.active_setups_count})
+                   </button>`
+                : '';
             actionContainer.innerHTML = `
-                <a href="/fees/setup" class="h-10 px-5 bg-themeBlue text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest flex items-center gap-2">
-                    Go to Fee Setup
-                </a>`;
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    ${copyBtnHtml}
+                    <a href="/fees/setup?session_year_id=${item.id}" class="h-10 px-4 bg-white dark:bg-themeNavy border-2 border-gray-200 dark:border-gray-700 hover:border-themeBlue text-gray-700 dark:text-gray-200 text-xs font-black rounded-xl transition-all uppercase tracking-wider flex items-center gap-1.5">
+                        Go to Fee Setup
+                    </a>
+                </div>`;
         } else {
             banner.className = "p-4 rounded-2xl flex items-start gap-3 border bg-gray-50/80 dark:bg-gray-800/40 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300";
             banner.innerHTML = `
@@ -507,21 +687,69 @@
                     <div class="text-xs font-black uppercase tracking-wider">Generation Status: ${status}</div>
                     <div class="text-xs font-medium mt-0.5 opacity-90">${details.reason || 'Pending student enrollment and fee configuration.'}</div>
                 </div>`;
-            actionContainer.innerHTML = '';
+            actionContainer.innerHTML = `
+                <a href="/fees/setup?session_year_id=${item.id}" class="h-10 px-4 bg-themeBlue text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md transition-all uppercase tracking-wider flex items-center gap-1.5">
+                    Review Fee Setup
+                </a>`;
         }
 
         window.openModal('feeStatusModal');
     };
 
-    window.SaveData = async function() {
-        let name = document.getElementById('SessionName').value;
-        if(!name) return showAlert("Session Name is required!", "Field Required");
+    window.CopyFeesToSession = async function(targetId, targetName, sourceId, sourceName, count) {
+        const confirmed = await showConfirm(
+            'Copy Fee Setups',
+            `Copy ${count} active scheduled fee setup(s) (Monthly & Exam Fees) from Session '${sourceName}' to Session '${targetName}'? Zero invoices will be generated automatically so you can review or adjust amounts first.`
+        );
+        if (!confirmed) return;
+
         try {
-            let res = await axios.post("/ajax/sessions", {session_name: name}, getAuthHeaders());
-            if(res.status === 200 || res.status === 201) {
-                window.closeModal('createModal'); window.fetchList();
+            let res = await axios.post(`/ajax/sessions/${targetId}/copy-fees`, {
+                source_session_id: sourceId
+            }, getAuthHeaders());
+
+            if (res.data && res.data.status === 'success') {
+                window.closeModal('feeStatusModal');
+                showSuccess(res.data.message || 'Fee setups copied successfully.');
+                window.fetchList();
+            } else {
+                showAlert((res.data && res.data.message) || 'Could not copy fee setups.', 'Notice');
             }
-        } catch (e) { showAlert("Failed to save the session.", "Save Failed"); }
+        } catch (e) {
+            let msg = (e.response && e.response.data && e.response.data.message) ? e.response.data.message : 'Failed to copy fee setups.';
+            showAlert(msg, 'Copy Failed');
+        }
+    };
+
+    window.SaveData = async function() {
+        let name = document.getElementById('SessionName').value.trim();
+        if (!name) return showAlert("Session Name is required!", "Field Required");
+
+        let payload = { session_name: name };
+        const inheritCb = document.getElementById('CreateInheritFees');
+        const sourceId = document.getElementById('CreateSourceSessionId') ? document.getElementById('CreateSourceSessionId').value : '';
+
+        if (inheritCb && inheritCb.checked && sourceId) {
+            payload.copy_from_session_id = Number(sourceId);
+            payload.adjustment_type = document.getElementById('CreateAdjustmentType').value || 'none';
+            if (payload.adjustment_type !== 'none') {
+                payload.adjustment_value = document.getElementById('CreateAdjustmentValue').value || '0';
+            }
+        }
+
+        try {
+            let res = await axios.post("/ajax/sessions", payload, getAuthHeaders());
+            if (res.status === 200 || res.status === 201) {
+                window.closeModal('createModal');
+                window.fetchList();
+                if (res.data && res.data.clone_summary) {
+                    showSuccess(res.data.message || 'Session created and fee setups inherited.');
+                }
+            }
+        } catch (e) {
+            let msg = (e.response && e.response.data && e.response.data.message) ? e.response.data.message : 'Failed to save the session.';
+            showAlert(msg, "Save Failed");
+        }
     };
 
     window.FillUpdateForm = async function(id) {
