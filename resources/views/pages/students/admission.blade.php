@@ -514,7 +514,7 @@
 
     <!-- Admission Fee Package Preview & Admin-Only Discount Panel (Subphase 4E) -->
     @php
-        $canGrantAdmissionDiscount = auth()->check() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin'));
+        $canGrantAdmissionDiscount = auth()->user()?->hasAccess('fees.discount.grant') ?? false;
     @endphp
     <div x-data="admissionPackagePreview({
             canDiscount: @js($canGrantAdmissionDiscount),
@@ -1310,7 +1310,7 @@
             'permanent_village', 'permanent_post_office', 'permanent_post_code', 'permanent_district', 'permanent_division',
             'guardian_name', 'guardian_occupation', 'guardian_mobile', 'status', 'sms_status', 'branch_id', 'class_id', 'section_id', 
             'shift_id', 'session_year_id', 'birth_certificate'
-            @if(auth()->check() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin')))
+            @if(auth()->user()?->hasAccess('fees.discount.grant'))
             , 'admission_discount_type', 'admission_discount_value'
             @endif
         ];

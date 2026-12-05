@@ -259,7 +259,7 @@
                               : 'bg-themeGreen/10 text-themeGreen border-themeGreen/25')"
                       x-text="effectiveModeBadgeText"></span>
 
-                @if(auth()->user() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin')))
+                @if(auth()->user()?->hasAccess('attendance.schedules.manage'))
                 <a href="{{ route('attendance.schedules.index') }}"
                    class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-themeBlue/10 hover:bg-themeBlue/20 text-themeBlue border border-themeBlue/20 transition-colors whitespace-nowrap !no-underline">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4">

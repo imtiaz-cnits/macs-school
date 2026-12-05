@@ -124,10 +124,10 @@ class FeeInvoiceController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if (!method_exists($actor, 'hasRole') || (!$actor->hasRole('admin') && !$actor->hasRole('super-admin'))) {
+        if (!method_exists($actor, 'hasAccess') || !$actor->hasAccess('fees.invoices.generate')) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only Administrators and Super Administrators may generate or regenerate Admission Fee invoices.',
+                'message' => 'You do not have permission to generate or regenerate Admission Fee invoices.',
             ], 403);
         }
 
@@ -218,7 +218,7 @@ class FeeInvoiceController extends Controller
         }
 
         $user = Auth::user();
-        if (!$user->hasRole('admin') && !$user->hasRole('super-admin') && !$user->hasRole('editor')) {
+        if (!method_exists($user, 'hasAccess') || !$user->hasAccess('fees.invoice.restore')) {
             return response()->json(['success' => false, 'message' => 'Unauthorized. You do not have permission to restore cancelled invoices.'], 403);
         }
 

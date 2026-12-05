@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Student extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
     
     // সব ফিল্ড মাস অ্যাসাইনমেন্ট করার অনুমতি (এটি আপনার 500 এরর সমাধান করবে)
     protected $guarded = []; 

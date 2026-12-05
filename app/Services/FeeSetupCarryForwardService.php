@@ -307,6 +307,26 @@ class FeeSetupCarryForwardService
             'adjustment_value'   => $summary['adjustment_value'],
         ]);
 
+        app(ActivityLogger::class)->logAction(
+            'action.fee_setups_cloned',
+            'Fees',
+            "Cloned {$summary['created_count']} fee setup(s) from {$summary['source_session_name']} to {$summary['target_session_name']} ({$summary['skipped_count']} skipped)",
+            $targetSession,
+            null,
+            [
+                'source_session_id'   => $summary['source_session_id'],
+                'source_session_name' => $summary['source_session_name'],
+                'target_session_id'   => $summary['target_session_id'],
+                'target_session_name' => $summary['target_session_name'],
+                'created_count'       => $summary['created_count'],
+                'skipped_count'       => $summary['skipped_count'],
+                'excluded_admission'  => $summary['excluded_admission'],
+                'adjustment_type'     => $summary['adjustment_type'],
+                'adjustment_value'    => $summary['adjustment_value'],
+            ],
+            ['fee_setups']
+        );
+
         return $summary;
     }
 
@@ -547,6 +567,27 @@ class FeeSetupCarryForwardService
             'updated_count'   => $txResult['updated_count'],
             'locked_count'    => $txResult['locked_count'],
         ]);
+
+        app(ActivityLogger::class)->logAction(
+            'action.fee_setup_bulk_matrix',
+            'Fees',
+            "Saved bulk class fee matrix for {$category->name} ({$session->session_name}): {$txResult['created_count']} created, {$txResult['updated_count']} updated, {$txResult['locked_count']} locked",
+            $session,
+            null,
+            [
+                'branch_id'       => (int) $branch->id,
+                'branch_name'     => (string) $branch->branch_name,
+                'session_year_id' => (int) $session->id,
+                'session_name'    => (string) $session->session_name,
+                'fee_category_id' => (int) $category->id,
+                'category_name'   => (string) $category->name,
+                'fee_month'       => $normalizedMonth,
+                'created_count'   => $txResult['created_count'],
+                'updated_count'   => $txResult['updated_count'],
+                'locked_count'    => $txResult['locked_count'],
+            ],
+            ['fee_setups']
+        );
 
         return array_merge($txResult, [
             'branch_id'       => (int) $branch->id,

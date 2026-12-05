@@ -109,6 +109,12 @@
                     <p class="text-gray-500 dark:text-gray-400 font-bold text-sm tracking-wide">Please sign in to your dashboard</p>
                 </div>
 
+                @if(session('error'))
+                    <div class="mb-6 rounded-2xl border-2 border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs font-bold text-red-700 dark:text-red-300">
+                        {{ session('error') }}
+                    </div>
+                @endif
+
                 <form method="POST" action="{{ route('login') }}" class="space-y-6">
                     @csrf
                     
@@ -152,10 +158,12 @@
                         @enderror
                     </div>
 
+                    @if(config('tyro-login.features.remember_me', false))
                     <div class="flex items-center">
                         <input id="remember_me" type="checkbox" name="remember" class="w-5 h-5 text-themeBlue bg-gray-100 border-gray-300 dark:border-gray-800 rounded-lg focus:ring-themeBlue cursor-pointer">
                         <label for="remember_me" class="ml-3 block text-xs font-black text-gray-600 dark:text-gray-400 cursor-pointer uppercase tracking-widest">Keep me signed in</label>
                     </div>
+                    @endif
 
                     <button type="submit" class="w-full py-4 px-4 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-blue-600 hover:to-green-600 text-white font-black rounded-2xl shadow-xl shadow-themeBlue/25 hover:shadow-themeBlue/45 hover:-translate-y-0.5 transition-all duration-300 flex justify-center items-center group uppercase tracking-[0.2em] text-sm cursor-pointer">
                         Sign In to Dashboard

@@ -19,14 +19,18 @@
         <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">Welcome back, {{ Auth::user()->name }}. Here's the daily school status summary.</p>
     </div>
     <div class="flex items-center gap-3">
+        @if(auth()->user()?->hasAccess('students.create'))
         <a href="{{ route('student.admission') }}" class="btn inline-flex items-center gap-2 bg-gradient-to-r from-themeBlue to-themeGreen text-white border-none rounded-2xl py-2.5 px-5 text-xs font-black tracking-wider uppercase hover:-translate-y-0.5 hover:shadow-lg transition-all">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
             Add Student
         </a>
+        @endif
+        @if(auth()->user()?->hasAccess('teachers.create'))
         <a href="{{ route('teacher.add') }}" class="btn inline-flex items-center gap-2 bg-white dark:bg-themeNavy text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/[0.08] rounded-2xl py-2 px-4 text-xs font-black tracking-wider uppercase hover:-translate-y-0.5 hover:shadow-md transition-all">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
             Add Teacher
         </a>
+        @endif
     </div>
 </div>
 

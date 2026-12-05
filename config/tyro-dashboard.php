@@ -126,8 +126,11 @@ return [
     |
     */
     'protected' => [
-        'roles' => ['admin', 'super-admin', 'user'],
-        'users' => [], // Add user IDs that cannot be deleted
+        'roles' => ['super-admin', 'admin', 'account-manager', 'office-assistant', 'teacher', 'user'],
+        'users' => array_values(array_filter(array_map(
+            'intval',
+            explode(',', (string) env('TYRO_DASHBOARD_PROTECTED_USERS', '1'))
+        ))), // Protected default Super Admin (`imtiaz@macsschool.edu.bd`) — defense-in-depth alongside Model/Service/Controller guards
     ],
 
     /*

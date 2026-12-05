@@ -1180,28 +1180,34 @@ class FeeGenerationService
     {
         $allowedRoles = config('fees.authorized_roles', ['Super Admin', 'Admin', 'super-admin', 'admin']);
 
-        // 1. Explicitly validated User ID (must be active AND hold an authorized administrative role)
+        // 1. Explicitly validated User ID (must be active AND hold fees.invoices.generate or an authorized administrative role)
         if (!empty($explicitUserId)) {
             $explicitUser = \App\Models\User::where('id', $explicitUserId)
                 ->whereNull('suspended_at')
-                ->whereHas('roles', fn($q) => $q->whereIn('name', $allowedRoles))
                 ->first();
             if ($explicitUser) {
-                return (int) $explicitUser->id;
+                $isAuthorized = (method_exists($explicitUser, 'hasAccess') && $explicitUser->hasAccess('fees.invoices.generate'))
+                    || $explicitUser->roles()->where(function ($q) use ($allowedRoles): void {
+                        $q->whereIn('name', $allowedRoles)->orWhereIn('slug', $allowedRoles);
+                    })->exists();
+                if ($isAuthorized) {
+                    return (int) $explicitUser->id;
+                }
             }
         }
 
-        // 2. Currently Authenticated Actor (must be active AND hold an authorized administrative role)
+        // 2. Currently Authenticated Actor (must be active AND hold fees.invoices.generate or an authorized administrative role)
         if (\Illuminate\Support\Facades\Auth::check()) {
             $authUser = \Illuminate\Support\Facades\Auth::user();
             if ($authUser && empty($authUser->suspended_at)) {
-                $isAuthorized = $authUser->roles()
-                    ->whereIn('name', $allowedRoles)
-                    ->exists();
+                $isAuthorized = (method_exists($authUser, 'hasAccess') && $authUser->hasAccess('fees.invoices.generate'))
+                    || $authUser->roles()->where(function ($q) use ($allowedRoles): void {
+                        $q->whereIn('name', $allowedRoles)->orWhereIn('slug', $allowedRoles);
+                    })->exists();
                 if ($isAuthorized) {
                     return (int) $authUser->id;
                 }
-                // Non-admin authenticated user (e.g. Teacher, Student, or ordinary staff)
+                // Non-authorized authenticated user (e.g. Teacher, Student, or ordinary staff)
                 // is NOT accepted as the audit actor for invoice generation.
                 // Execution safely falls through to configured institutional administrator.
             }

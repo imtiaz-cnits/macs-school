@@ -24,16 +24,19 @@
 <body>
     @include('tyro-dashboard::partials.admin-bar')
     <div class="dashboard-layout">
-        <!-- User Sidebar -->
-        @include('tyro-dashboard::partials.user-sidebar')
+        <!-- Unified RBAC Sidebar -->
+        @include('tyro-dashboard::partials.admin-sidebar')
 
         <!-- Main Content -->
-        <div class="main-content">
+        <div class="main-content min-w-0">
             <!-- Top Bar -->
             @include('tyro-dashboard::partials.topbar')
 
+            <!-- Impersonation Banner (Visible across all roles when Super Admin impersonates a user) -->
+            @include('tyro-dashboard::partials.impersonation-banner')
+
             <!-- Page Content -->
-            <main class="page-content">
+            <main class="page-content min-w-0">
                 <!-- Flash Messages -->
                 @include('tyro-dashboard::partials.flash-messages')
 

@@ -33,6 +33,9 @@
             <!-- Top Bar -->
             @include('tyro-dashboard::partials.topbar')
 
+            <!-- Impersonation Banner (Visible across all roles when Super Admin impersonates a user) -->
+            @include('tyro-dashboard::partials.impersonation-banner')
+
             <!-- Page Content -->
             <main class="page-content min-w-0">
                 <!-- Flash Messages -->

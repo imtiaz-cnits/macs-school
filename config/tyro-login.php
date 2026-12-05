@@ -130,7 +130,7 @@ return [
     */
     'registration' => [
         // Whether registration is enabled
-        'enabled' => env('TYRO_LOGIN_REGISTRATION_ENABLED', true),
+        'enabled' => env('TYRO_LOGIN_REGISTRATION_ENABLED', false),
 
         // Whether to automatically log in the user after registration
         'auto_login' => env('TYRO_LOGIN_REGISTRATION_AUTO_LOGIN', false),
@@ -169,7 +169,7 @@ return [
     */
     'features' => [
         // Show "Remember Me" checkbox on login form
-        'remember_me' => env('TYRO_LOGIN_REMEMBER_ME', true),
+        'remember_me' => env('TYRO_LOGIN_REMEMBER_ME', false),
 
         // Show "Forgot Password" link on login form
         'forgot_password' => env('TYRO_LOGIN_FORGOT_PASSWORD', true),

@@ -930,8 +930,8 @@ class FeeCollectionController extends Controller
         $actor = Auth::user();
         $canReversePayments = $admissionSchemaReady
             && $actor
-            && method_exists($actor, 'hasRole')
-            && ($actor->hasRole('admin') || $actor->hasRole('super-admin'));
+            && method_exists($actor, 'hasAccess')
+            && $actor->hasAccess('fees.payments.reverse');
         $schemaWarning = $admissionSchemaReady
             ? null
             : 'Admission schema migrations are pending. Please contact the system administrator.';

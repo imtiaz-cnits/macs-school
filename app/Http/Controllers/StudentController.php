@@ -811,8 +811,8 @@ class StudentController extends Controller
 
             $actor = Auth::user();
             $canManageAdmissionInvoices = $actor
-                && method_exists($actor, 'hasRole')
-                && ($actor->hasRole('admin') || $actor->hasRole('super-admin'));
+                && method_exists($actor, 'hasAccess')
+                && $actor->hasAccess('fees.invoices.generate');
 
             // Custom Fees History
             $customFees = \App\Models\StudentCustomFee::with('category')

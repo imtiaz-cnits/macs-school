@@ -3,26 +3,37 @@
         $userModel = config('tyro-dashboard.user_model') ?: 'App\\Models\\User';
         $impersonator = $userModel::find(session('impersonator_id'));
         $currentUser = auth()->user();
+        $impersonatedRole = ($currentUser && method_exists($currentUser, 'roles'))
+            ? ($currentUser->roles()->orderByDesc('hierarchy_level')->first()?->name ?? 'User')
+            : 'User';
     @endphp
-    <div class="bg-gradient-to-br from-[#fef3c7] to-[#fde68a] border-b-2 border-[#f59e0b] py-3 px-4 md:px-6 sticky top-0 z-40 shadow-[0_2px_8px_rgba(0,0,0,0.1)]">
-        <div class="flex flex-wrap md:flex-nowrap items-center gap-3 md:gap-4 max-w-[1400px] mx-auto">
-            <div class="flex items-center justify-center w-10 h-10 bg-[#f59e0b]/20 rounded-full shrink-0">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-5 h-5 text-[#d97706]">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
+    <div id="impersonation-banner" class="bg-amber-50 dark:bg-amber-950/70 border-b border-amber-300/80 dark:border-amber-500/40 px-4 sm:px-6 py-2.5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                </span>
+                <div class="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-snug min-w-0">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10px] font-black uppercase tracking-wider mr-1.5">Impersonation Mode</span>
+                    <span>Impersonating <strong class="font-extrabold">{{ $currentUser?->name ?? 'User' }}</strong> ({{ $impersonatedRole }})</span>
+                    @if($impersonator)
+                        <span class="hidden sm:inline text-amber-800/80 dark:text-amber-200/80"> &bull; Original session: {{ $impersonator->name }}</span>
+                    @endif
+                </div>
             </div>
-            <div class="text-[#78350f] text-sm leading-relaxed w-full md:w-auto md:flex-1 order-2 md:order-none">
-                <strong class="text-[#92400e] font-semibold">Impersonation Mode:</strong>
-                You are currently logged in as <strong class="text-[#92400e] font-semibold">{{ $currentUser->name }}</strong> ({{ $currentUser->email }}).
-                Originally logged in as <strong class="text-[#92400e] font-semibold">{{ $impersonator->name ?? 'Admin' }}</strong>.
-            </div>
-            <form action="{{ route('tyro-dashboard.leave-impersonation') }}" method="POST" class="m-0 shrink-0 order-3 md:order-none w-full md:w-auto">
+
+            <form action="{{ route('tyro-dashboard.leave-impersonation') }}" method="POST" class="m-0 shrink-0">
                 @csrf
-                <button type="submit" class="inline-flex items-center gap-2 py-2 px-4 bg-white text-[#92400e] border border-[#d97706] rounded-md text-sm font-medium cursor-pointer transition-all duration-150 ease-in-out whitespace-nowrap hover:bg-[#fffbeb] hover:border-[#b45309] hover:-translate-y-px hover:shadow-[0_2px_4px_rgba(0,0,0,0.1)] w-full justify-center">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4">
+                <button type="submit"
+                        title="Leave Impersonation"
+                        class="h-9 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black uppercase tracking-widest inline-flex items-center gap-2 shadow-sm hover:shadow hover:-translate-y-0.5 transition-all cursor-pointer">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                     </svg>
-                    Leave Impersonation
+                    <span>Return to Super Admin</span>
                 </button>
             </form>
         </div>

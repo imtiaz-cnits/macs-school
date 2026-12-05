@@ -29,7 +29,7 @@ class AdmissionFeeReportController extends Controller
     }
 
     /**
-     * Authorize strict financial report access (`admin` and `super-admin` only).
+     * Authorize strict financial report access via RBAC (`reports.admission.view`).
      */
     protected function authorizeAccess(): void
     {
@@ -38,7 +38,7 @@ class AdmissionFeeReportController extends Controller
             abort(401, 'Unauthenticated.');
         }
 
-        if (!method_exists($user, 'hasRole') || (!$user->hasRole('admin') && !$user->hasRole('super-admin'))) {
+        if (!method_exists($user, 'hasAccess') || !$user->hasAccess('reports.admission.view')) {
             abort(403, 'Unauthorized access to admission fee reports.');
         }
     }

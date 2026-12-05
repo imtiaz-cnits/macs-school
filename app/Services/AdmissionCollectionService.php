@@ -172,6 +172,12 @@ class AdmissionCollectionService
         })->values();
 
         if ($hasDirectDiscount) {
+            if (!AdmissionInvoiceService::userCanGrantDiscount($actor)) {
+                throw new AuthorizationException(
+                    'Unauthorized. You do not hold permission to apply Admission Discounts.'
+                );
+            }
+
             $this->applyDirectCollectionDiscount(
                 $lockedInvoice,
                 $lockedStudent,
@@ -847,17 +853,25 @@ class AdmissionCollectionService
     }
 
     /**
-     * Resolve and authorize active Admin / Super Admin actor.
+     * Resolve and authorize an active financial actor holding the required RBAC permission.
      *
      * @throws AuthorizationException
      */
-    public function resolveAndAuthorizeAdminActor(int $actorUserId): User
+    public function resolveAndAuthorizeAdminActor(int $actorUserId, string $permission = 'fees.collection.collect'): User
     {
         $actor = $actorUserId > 0 ? User::with('roles')->find($actorUserId) : null;
 
-        if (!AdmissionInvoiceService::userCanGrantDiscount($actor)) {
+        $authorized = $actor
+            && empty($actor->suspended_at)
+            && (
+                method_exists($actor, 'hasAccess')
+                    ? $actor->hasAccess($permission)
+                    : AdmissionInvoiceService::userCanGrantDiscount($actor)
+            );
+
+        if (!$authorized) {
             throw new AuthorizationException(
-                'Unauthorized. Only active Admin and Super Admin users may collect fee payments.'
+                'Unauthorized. You do not hold permission to perform this fee action.'
             );
         }
 

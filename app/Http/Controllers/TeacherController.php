@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Teacher;
+use App\Services\AccessControlService;
+use HasinHayder\Tyro\Models\Role;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Hash;
@@ -83,6 +85,11 @@ class TeacherController extends Controller
                 'password' => Hash::make($request->password),
             ]);
 
+            // Auto-assign the Teacher and Staffs (`teacher`) role whenever the role catalog exists
+            if ($teacherRole = Role::where('slug', 'teacher')->first()) {
+                $user->roles()->syncWithoutDetaching([$teacherRole->id]);
+            }
+
             // ৪. ছবি আপলোড হ্যান্ডেলিং
             $photoPath = null;
             if ($request->hasFile('photo')) {
@@ -107,6 +114,8 @@ class TeacherController extends Controller
 
             // সব ঠিক থাকলে ট্রানজেকশন সেভ হবে
             DB::commit();
+
+            app(AccessControlService::class)->forgetUserCache($user);
 
             return response()->json(['status' => 'success', 'message' => 'Teacher added and user account created successfully!'], 201);
             

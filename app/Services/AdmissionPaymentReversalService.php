@@ -85,7 +85,7 @@ class AdmissionPaymentReversalService
     ): array {
         $this->transactionRunner->assertInTransaction('AdmissionPaymentReversalService::reversePaymentWithinTransaction');
 
-        $actor = $this->collectionService->resolveAndAuthorizeAdminActor($actorUserId);
+        $actor = $this->collectionService->resolveAndAuthorizeAdminActor($actorUserId, 'fees.payments.reverse');
         $this->assertReversalSchemaReady();
 
         $trimmedReason = trim($reason);
@@ -291,12 +291,33 @@ class AdmissionPaymentReversalService
             ? $lockedInvoice->fresh(['admissionFeeStructure', 'admissionHeadAllocations', 'activePayments'])
             : $lockedInvoice->fresh(['activePayments']);
 
+        $freshPayment = $targetPayment->fresh(['admissionHeadAllocations']);
+
+        app(ActivityLogger::class)->logAction(
+            'action.payment_reversed',
+            'Fees',
+            "Reversed payment {$targetPayment->receipt_no} (Ref: {$reversalReference}, Amount: {$reversedAmount}) — {$trimmedReason}",
+            $freshPayment ?? $targetPayment,
+            ['status' => 'Active', 'due_amount' => $prevDue],
+            [
+                'status'             => 'Reversed',
+                'receipt_no'         => (string) $targetPayment->receipt_no,
+                'reversal_reference' => $reversalReference,
+                'reversed_amount'    => $reversedAmount,
+                'invoice_no'         => (string) $lockedInvoice->invoice_no,
+                'new_due_amount'     => $newDue,
+                'reason'             => $trimmedReason,
+            ],
+            ['status', 'reversed_amount', 'reversal_reason'],
+            $actor
+        );
+
         return [
             'success' => true,
             'is_admission_invoice' => $isAdmissionInvoice,
             'reversal_reference' => $reversalReference,
             'reversed_amount' => $reversedAmount,
-            'payment' => $targetPayment->fresh(['admissionHeadAllocations']),
+            'payment' => $freshPayment,
             'invoice' => $freshInvoice,
             'head_allocations' => $isAdmissionInvoice ? $freshInvoice->admissionHeadAllocations : collect(),
         ];

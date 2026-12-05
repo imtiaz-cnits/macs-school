@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Shift extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
     
     protected $fillable = [
         'name', 'shift_name', 'type', 'in_time_start', 

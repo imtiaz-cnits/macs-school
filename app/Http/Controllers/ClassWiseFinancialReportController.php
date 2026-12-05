@@ -20,7 +20,7 @@ class ClassWiseFinancialReportController extends Controller
     }
 
     /**
-     * Authorize financial report access for admin and super-admin.
+     * Authorize financial report access via RBAC (`reports.class_wise.view`).
      */
     protected function authorizeAccess(): void
     {
@@ -29,10 +29,8 @@ class ClassWiseFinancialReportController extends Controller
             abort(401, 'Unauthenticated.');
         }
 
-        if (method_exists($user, 'hasRole')) {
-            if (!$user->hasRole('admin') && !$user->hasRole('super-admin')) {
-                abort(403, 'Unauthorized access to financial reports.');
-            }
+        if (!method_exists($user, 'hasAccess') || !$user->hasAccess('reports.class_wise.view')) {
+            abort(403, 'Unauthorized access to financial reports.');
         }
     }
 

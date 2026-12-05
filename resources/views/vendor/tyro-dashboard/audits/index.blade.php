@@ -15,16 +15,9 @@
             <h1 class="page-title">Audit Logs</h1>
             <p class="page-description">Track system activity, security events, and administrative changes.</p>
         </div>
-        <form action="{{ route('tyro-dashboard.audits.flush', request()->query()) }}" method="POST" id="flush-audits-form">
-            @csrf
-            @method('DELETE')
-            <button type="button" class="btn btn-danger" onclick="event.preventDefault(); showDanger('Flush Audit Logs', 'Are you sure you want to permanently delete all audit log entries?').then(confirmed => { if (confirmed) document.getElementById('flush-audits-form').submit(); });">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m1 0v14a2 2 0 01-2 2H9a2 2 0 01-2-2V6h10z" />
-                </svg>
-                Flush All Logs
-            </button>
-        </form>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider bg-themeBlue/10 text-themeBlue border border-themeBlue/20">
+            Immutable Read-Only Ledger
+        </span>
     </div>
 </div>
 
@@ -76,14 +69,12 @@
 
 <div class="card">
     @if($logs->count())
-        <form action="{{ route('tyro-dashboard.audits.bulk-destroy', request()->query()) }}" method="POST" id="bulk-delete-form">
-            @csrf
+        <div>
             <div class="card-body" style="border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.75rem; justify-content: space-between;">
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
-                    <label style="display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; color: var(--muted-foreground);">
-                        <input type="checkbox" id="select-all-logs">
-                        Select All on page
-                    </label>
+                    <span style="font-size: 0.875rem; color: var(--muted-foreground);">
+                        Audit logs are append-only and cannot be deleted.
+                    </span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
                     <label class="filter-label" style="margin: 0; white-space: nowrap;">Per Page:</label>
@@ -92,7 +83,6 @@
                             <option value="{{ $size }}" {{ (int)($filters['per_page'] ?? 20) === $size ? 'selected' : '' }}>{{ $size }}</option>
                         @endforeach
                     </select>
-                    <button type="button" class="btn btn-danger" id="bulk-delete-btn" disabled onclick="event.preventDefault(); submitBulkDelete();">Delete Selected</button>
                 </div>
             </div>
 
@@ -100,21 +90,16 @@
                 <table class="table">
                     <thead>
                         <tr>
-                            <th style="width: 42px;"></th>
                             <th>Time</th>
                             <th>Event</th>
                             <th>Actor</th>
                             <th>Target</th>
                             <th>Summary</th>
-                            <th style="text-align: right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach($logs as $log)
                             <tr>
-                                <td>
-                                    <input type="checkbox" class="row-checkbox" name="selected_ids[]" value="{{ $log->id }}">
-                                </td>
                                 <td>
                                     <span style="font-size: 0.875rem; color: var(--foreground);">{{ optional($log->created_at)->format('Y-m-d H:i:s') }}</span>
                                 </td>
@@ -165,25 +150,12 @@
                                 <td>
                                     <span style="font-size: 0.875rem; color: var(--foreground);">{{ \Illuminate\Support\Str::limit($log->summary, 100) }}</span>
                                 </td>
-                                <td>
-                                    <div class="action-buttons" style="justify-content: flex-end;">
-                                        <form action="{{ route('tyro-dashboard.audits.destroy', array_merge(request()->query(), ['id' => $log->id])) }}" method="POST" id="delete-log-form-{{ $log->id }}">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="button" class="action-btn action-btn-danger" title="Delete" onclick="event.preventDefault(); showDanger('Delete Audit Log', 'Delete this audit log entry permanently?').then(confirmed => { if(confirmed) document.getElementById('delete-log-form-{{ $log->id }}').submit(); })">
-                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                </svg>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </form>
+        </div>
 
         @if($logs->hasPages())
             <div class="pagination">
@@ -209,54 +181,6 @@
         url.searchParams.delete('page');
         window.location.href = url.toString();
     }
-
-    function updateBulkDeleteButtonState() {
-        const checkedCount = document.querySelectorAll('.row-checkbox:checked').length;
-        const bulkDeleteBtn = document.getElementById('bulk-delete-btn');
-        if (bulkDeleteBtn) {
-            bulkDeleteBtn.disabled = checkedCount === 0;
-        }
-    }
-
-    function submitBulkDelete() {
-        const checkedCount = document.querySelectorAll('.row-checkbox:checked').length;
-        if (checkedCount === 0) {
-            return;
-        }
-
-        showDanger('Delete Selected Audit Logs', `Delete ${checkedCount} selected audit log entr${checkedCount > 1 ? 'ies' : 'y'} permanently?`)
-            .then(confirmed => {
-                if (confirmed) {
-                    document.getElementById('bulk-delete-form').submit();
-                }
-            });
-    }
-
-    document.addEventListener('DOMContentLoaded', function () {
-        const selectAll = document.getElementById('select-all-logs');
-        const rowCheckboxes = document.querySelectorAll('.row-checkbox');
-
-        if (selectAll) {
-            selectAll.addEventListener('change', function () {
-                rowCheckboxes.forEach((checkbox) => {
-                    checkbox.checked = selectAll.checked;
-                });
-                updateBulkDeleteButtonState();
-            });
-        }
-
-        rowCheckboxes.forEach((checkbox) => {
-            checkbox.addEventListener('change', function () {
-                const allChecked = rowCheckboxes.length > 0 && Array.from(rowCheckboxes).every((input) => input.checked);
-                if (selectAll) {
-                    selectAll.checked = allChecked;
-                }
-                updateBulkDeleteButtonState();
-            });
-        });
-
-        updateBulkDeleteButtonState();
-    });
 </script>
 @endpush
 @endsection

@@ -289,7 +289,7 @@
                     <svg class="w-4 h-4 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-1.958-.59a2.502 2.502 0 010-3.236c1.117-.837 2.8-.837 3.917 0l.44.33M12 3v3m0 12v3" /></svg>
                     Fees &amp; Invoices History
                 </h3>
-                @if(auth()->check() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin')))
+                @if(auth()->user()?->hasAccess('fees.invoices.generate'))
                     <button type="button"
                             id="btn_generate_admission_invoice"
                             onclick="window.openGenerateAdmissionInvoiceModal()"
@@ -593,8 +593,8 @@
         </div>
     </div>
 
-    <!-- Generate / Regenerate Admission Invoice Modal (Admin / Super Admin Only) -->
-    @if(auth()->check() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin')))
+    <!-- Generate / Regenerate Admission Invoice Modal (RBAC: fees.invoices.generate) -->
+    @if(auth()->user()?->hasAccess('fees.invoices.generate'))
     <div id="generateAdmissionInvoiceModal"
          x-data="generateAdmissionInvoiceModalComponent()"
          x-show="isOpen"
@@ -699,7 +699,7 @@
 <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
 <script>
     const studentId = "{{ $id }}";
-    window.canRestoreInvoices = {{ auth()->check() && (auth()->user()->hasRole('super-admin') || auth()->user()->hasRole('admin') || auth()->user()->hasRole('editor')) ? 'true' : 'false' }};
+    window.canRestoreInvoices = {{ auth()->user()?->hasAccess('fees.invoice.restore') ? 'true' : 'false' }};
     let activeRestoreInvoiceId = null;
     window.studentInvoices = [];
 
@@ -1585,7 +1585,7 @@
         };
     }
 
-    @if(auth()->check() && (auth()->user()->hasRole('admin') || auth()->user()->hasRole('super-admin')))
+    @if(auth()->user()?->hasAccess('fees.invoices.generate'))
     window.openGenerateAdmissionInvoiceModal = function() {
         const s = window.studentProfileData || {};
         const studentName = s.student_name || 'Student';

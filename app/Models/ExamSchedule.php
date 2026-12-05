@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class ExamSchedule extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
 
     protected $guarded = [];
 

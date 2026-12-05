@@ -313,12 +313,16 @@ class AdmissionInvoiceService
     }
 
     /**
-     * Determine whether the provided user holds an Admin or Super Admin role.
+     * Determine whether the provided user is authorized to grant Admission Discounts.
      */
     public static function userCanGrantDiscount(?User $user): bool
     {
         if (!$user || !empty($user->suspended_at)) {
             return false;
+        }
+
+        if (method_exists($user, 'hasAccess')) {
+            return $user->hasAccess('fees.discount.grant');
         }
 
         $adminSlugs = config('tyro-dashboard.admin_roles', ['admin', 'super-admin']);

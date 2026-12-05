@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\LogsUserActivity;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StudentAttendanceSchedule extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
 
     public const MODE_NORMAL = 'normal';
     public const MODE_EXAM = 'exam';

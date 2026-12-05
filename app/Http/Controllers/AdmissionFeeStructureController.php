@@ -35,7 +35,7 @@ class AdmissionFeeStructureController extends Controller
     }
 
     /**
-     * Enforce strict admin/super-admin access for structure management and discount preview.
+     * Enforce RBAC authorization for Admission Fee Structure management.
      */
     protected function authorizeStructureAdmin(): User
     {
@@ -44,7 +44,7 @@ class AdmissionFeeStructureController extends Controller
             abort(401, 'Unauthenticated.');
         }
 
-        if (!method_exists($user, 'hasRole') || (!$user->hasRole('admin') && !$user->hasRole('super-admin'))) {
+        if (!method_exists($user, 'hasAccess') || !$user->hasAccess('fees.admission_structures.manage')) {
             abort(403, 'Unauthorized access to Admission Fee Structures.');
         }
 
@@ -52,7 +52,27 @@ class AdmissionFeeStructureController extends Controller
     }
 
     /**
-     * Authorize read-only active package lookup during student admission (`editor`, `admin`, `super-admin`).
+     * Enforce RBAC authorization for Admission Discount preview calculations.
+     */
+    protected function authorizeDiscountPreview(): User
+    {
+        $user = Auth::user();
+        if (!$user) {
+            abort(401, 'Unauthenticated.');
+        }
+
+        if (
+            !method_exists($user, 'hasAnyAccess')
+            || !$user->hasAnyAccess(['fees.admission_structures.manage', 'fees.discount.grant'])
+        ) {
+            abort(403, 'Unauthorized access to Admission Discount preview.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Authorize read-only active package lookup during student admission or fee invoice generation.
      */
     protected function authorizeReadScope(): User
     {
@@ -62,8 +82,8 @@ class AdmissionFeeStructureController extends Controller
         }
 
         if (
-            !method_exists($user, 'hasRole')
-            || (!$user->hasRole('editor') && !$user->hasRole('admin') && !$user->hasRole('super-admin'))
+            !method_exists($user, 'hasAnyAccess')
+            || !$user->hasAnyAccess(['students.create', 'fees.admission_structures.manage', 'fees.invoices.generate'])
         ) {
             abort(403, 'Unauthorized access.');
         }
@@ -363,11 +383,11 @@ class AdmissionFeeStructureController extends Controller
     }
 
     /**
-     * Exact server-side BCMath discount preview (Admin / Super Admin ONLY).
+     * Exact server-side BCMath discount preview (authorized via `fees.admission_structures.manage` or `fees.discount.grant`).
      */
     public function discountPreview(Request $request): JsonResponse
     {
-        $this->authorizeStructureAdmin();
+        $this->authorizeDiscountPreview();
         if (!$this->admissionSchemaReady()) {
             return $this->pendingSchemaJsonResponse();
         }

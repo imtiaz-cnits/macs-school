@@ -23,6 +23,7 @@
     <div class="topbar-right flex items-center gap-3">
         <!-- Biometric Machine Status Badge -->
         <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+        @if(auth()->user()?->hasAccess('dashboard.device_status'))
         <div x-data="{
             deviceStatus: null,
             async fetchDeviceStatus() {
@@ -42,7 +43,7 @@
                 // Refresh status every 30 seconds
                 setInterval(() => this.fetchDeviceStatus(), 30000);
             }
-        }" class="px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-all shrink-0 select-none bg-rose-500/10 border-rose-500/20 text-rose-500"
+        }" class="px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-all shrink-0 select-none"
            :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-rose-500/10 border-rose-500/20 text-rose-500'">
             <span class="relative flex h-2 w-2">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
@@ -52,6 +53,7 @@
             </span>
             <span class="text-[10px] font-black uppercase tracking-wider" x-text="deviceStatus ? (deviceStatus.status + ' (' + deviceStatus.ip + ')') : 'Checking Machine...'"></span>
         </div>
+        @endif
 
         <!-- Theme Toggle -->
         <button type="button" class="topbar-btn flex items-center justify-center !w-9 !h-9 !rounded-xl !bg-gray-100 dark:!bg-themeNavy/45 !border !border-gray-200 dark:!border-gray-800/80 hover:!text-themeBlue hover:scale-105 active:scale-95 transition-all cursor-pointer" onclick="toggleTheme()" aria-label="Toggle theme">
@@ -77,7 +79,7 @@
                     <div class="user-name !text-sm !font-bold text-gray-850 dark:text-gray-200">{{ $user->name ?? 'User' }}</div>
                     <div class="user-role !text-[9px] !font-black uppercase tracking-widest text-themeBlue mt-0.5">
                         @if(method_exists($user, 'roles') && $user->roles->count())
-                            {{ $user->roles->first()->name }}
+                            {{ $user->roles->sortByDesc('hierarchy_level')->first()->name }}
                         @else
                             User
                         @endif

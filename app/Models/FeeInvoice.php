@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Exceptions\HistoricalSnapshotCorruptException;
+use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 class FeeInvoice extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
 
     public const ADMISSION_INVOICE_PREFIX = 'INV-ADM-';
     public const ADMISSION_INVOICE_PATTERN = '/^INV-ADM-(?:S\d+-)?(\d{4})(0[1-9]|1[0-2])-\d+(?:-V\d+)?$/i';

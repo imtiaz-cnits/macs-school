@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 class FeePayment extends Model
 {
-    use HasFactory;
+    use HasFactory, LogsUserActivity;
 
     /**
      * Note: Reversal audit columns (`status`, `reversed_amount`, `reversed_at`,
