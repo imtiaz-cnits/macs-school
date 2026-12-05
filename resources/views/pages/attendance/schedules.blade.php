@@ -375,8 +375,10 @@
     <!-- Schedule Create / Edit Modal (z-[9999]) -->
     <div x-show="modalOpen"
          x-cloak
-         @keydown.escape.window="if(modalOpen) closeModal()"
-         class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-y-auto"
+         @click.window="if(modalOpen && hasOpenPopover()) closePopovers()"
+         @resize.window="closePopovers()"
+         @keydown.escape.window="if(hasOpenPopover()) { closePopovers(); } else if(modalOpen) { closeModal(); }"
+         class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-hidden overscroll-contain"
          x-transition:enter="transition ease-out duration-200"
          x-transition:enter-start="opacity-0"
          x-transition:enter-end="opacity-100"
@@ -384,7 +386,8 @@
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0">
 
-        <div @click.stop
+        <div id="scheduleModalCard"
+             @click.stop="if(hasOpenPopover()) closePopovers()"
              class="relative w-full max-w-5xl max-h-[90vh] flex flex-col bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl overflow-hidden"
              x-transition:enter="transition ease-out duration-200"
              x-transition:enter-start="opacity-0 scale-95 translate-y-2"
@@ -410,7 +413,7 @@
             </div>
 
             <!-- Modal Scrollable Body -->
-            <div class="p-6 overflow-y-auto space-y-6 flex-1">
+            <div @scroll="closePopovers()" class="p-6 overflow-y-auto overscroll-contain space-y-6 flex-1">
 
                 <!-- Validation Error Summary -->
                 <template x-if="formErrors.length > 0">
@@ -463,163 +466,51 @@
                 <!-- Exam-Only Date Range, Branch Scope & Linked Exam -->
                 <div x-show="form.mode === 'exam'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                     <!-- Custom Start Date Picker (Rule 10) -->
-                    <div class="relative" @click.away="activePicker === 'start_date' && (activePicker = null)">
+                    <div class="relative">
                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1.5 ml-1">
                             Start Date <span class="text-rose-500">*</span>
                         </label>
-                        <button type="button" @click="openDatePicker('start_date')"
+                        <button type="button" @click.stop="openDatePicker('start_date', $event.currentTarget)"
                                 class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                             <span x-text="formatDateDisplay(form.start_date)"></span>
                             <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         </button>
-                        <div x-show="activePicker === 'start_date'" x-cloak class="absolute left-0 z-50 mt-1.5 w-72 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl p-3.5" x-transition>
-                            <div class="flex items-center justify-between gap-2 mb-3">
-                                <button type="button" @click="shiftCalMonth(-1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
-                                </button>
-                                <div class="flex items-center gap-1.5 relative">
-                                    <button type="button" @click="calMonthOpen = !calMonthOpen" class="px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-themeDark text-xs font-black text-gray-800 dark:text-gray-100 hover:text-themeBlue">
-                                        <span x-text="monthNames[calMonth]"></span>
-                                    </button>
-                                    <div x-show="calMonthOpen" @click.away="calMonthOpen = false" class="absolute left-0 top-8 z-50 w-36 max-h-48 overflow-y-auto bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-xl shadow-xl py-1">
-                                        <template x-for="(mName, mIdx) in monthNames" :key="mIdx">
-                                            <button type="button" @click="calMonth = mIdx; calMonthOpen = false"
-                                                    class="w-full text-left px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-themeDark/50"
-                                                    :class="calMonth === mIdx ? 'text-themeBlue font-black bg-indigo-50 dark:bg-themeBlue/10' : 'text-gray-700 dark:text-gray-200'"
-                                                    x-text="mName"></button>
-                                        </template>
-                                    </div>
-                                    <input type="number" x-model.number="calYear" min="2020" max="2099"
-                                           class="w-16 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-themeDark text-xs font-mono font-black text-center text-gray-800 dark:text-gray-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
-                                </div>
-                                <button type="button" @click="shiftCalMonth(1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
-                                </button>
-                            </div>
-                            <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-gray-400 uppercase mb-1">
-                                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-                            </div>
-                            <div class="grid grid-cols-7 gap-1">
-                                <template x-for="(cell, idx) in getCalendarDays()" :key="idx">
-                                    <button type="button" :disabled="!cell.day" @click="pickCalendarDay('start_date', cell.day)"
-                                            class="h-8 w-8 rounded-lg text-xs font-bold flex items-center justify-center transition-all"
-                                            :class="cell.dateStr && cell.dateStr === form.start_date ? 'bg-themeBlue text-white font-black shadow-sm' : (cell.day ? 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark' : 'text-transparent cursor-default')"
-                                            x-text="cell.day"></button>
-                                </template>
-                            </div>
-                        </div>
                     </div>
 
                     <!-- Custom End Date Picker (Rule 10) -->
-                    <div class="relative" @click.away="activePicker === 'end_date' && (activePicker = null)">
+                    <div class="relative">
                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1.5 ml-1">
                             End Date <span class="text-rose-500">*</span>
                         </label>
-                        <button type="button" @click="openDatePicker('end_date')"
+                        <button type="button" @click.stop="openDatePicker('end_date', $event.currentTarget)"
                                 class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                             <span x-text="formatDateDisplay(form.end_date)"></span>
                             <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         </button>
-                        <div x-show="activePicker === 'end_date'" x-cloak class="absolute left-0 z-50 mt-1.5 w-72 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl p-3.5" x-transition>
-                            <div class="flex items-center justify-between gap-2 mb-3">
-                                <button type="button" @click="shiftCalMonth(-1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
-                                </button>
-                                <div class="flex items-center gap-1.5 relative">
-                                    <button type="button" @click="calMonthOpen = !calMonthOpen" class="px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-themeDark text-xs font-black text-gray-800 dark:text-gray-100 hover:text-themeBlue">
-                                        <span x-text="monthNames[calMonth]"></span>
-                                    </button>
-                                    <div x-show="calMonthOpen" @click.away="calMonthOpen = false" class="absolute left-0 top-8 z-50 w-36 max-h-48 overflow-y-auto bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-xl shadow-xl py-1">
-                                        <template x-for="(mName, mIdx) in monthNames" :key="mIdx">
-                                            <button type="button" @click="calMonth = mIdx; calMonthOpen = false"
-                                                    class="w-full text-left px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-themeDark/50"
-                                                    :class="calMonth === mIdx ? 'text-themeBlue font-black bg-indigo-50 dark:bg-themeBlue/10' : 'text-gray-700 dark:text-gray-200'"
-                                                    x-text="mName"></button>
-                                        </template>
-                                    </div>
-                                    <input type="number" x-model.number="calYear" min="2020" max="2099"
-                                           class="w-16 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-themeDark text-xs font-mono font-black text-center text-gray-800 dark:text-gray-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
-                                </div>
-                                <button type="button" @click="shiftCalMonth(1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
-                                </button>
-                            </div>
-                            <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-gray-400 uppercase mb-1">
-                                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-                            </div>
-                            <div class="grid grid-cols-7 gap-1">
-                                <template x-for="(cell, idx) in getCalendarDays()" :key="idx">
-                                    <button type="button" :disabled="!cell.day" @click="pickCalendarDay('end_date', cell.day)"
-                                            class="h-8 w-8 rounded-lg text-xs font-bold flex items-center justify-center transition-all"
-                                            :class="cell.dateStr && cell.dateStr === form.end_date ? 'bg-themeBlue text-white font-black shadow-sm' : (cell.day ? 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark' : 'text-transparent cursor-default')"
-                                            x-text="cell.day"></button>
-                                </template>
-                            </div>
-                        </div>
                     </div>
 
                     <!-- Branch Scope Custom Dropdown (Rule 7) -->
-                    <div class="relative" @click.away="activeDropdown === 'branch' && (activeDropdown = null)">
+                    <div class="relative">
                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1.5 ml-1">
                             Branch Scope
                         </label>
-                        <button type="button" @click="activeDropdown = activeDropdown === 'branch' ? null : 'branch'"
+                        <button type="button" @click.stop="openSelectDropdown('branch', $event.currentTarget)"
                                 class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                             <span class="truncate" x-text="selectedBranchLabel()"></span>
-                            <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform" :class="activeDropdown === 'branch' ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
                         </button>
-                        <div x-show="activeDropdown === 'branch'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
-                            <button type="button" @click="form.branch_id = null; activeDropdown = null"
-                                    class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
-                                    :class="form.branch_id === null ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                <span>All Branches (Global)</span>
-                                <template x-if="form.branch_id === null">
-                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                </template>
-                            </button>
-                            <template x-for="b in branches" :key="b.id">
-                                <button type="button" @click="form.branch_id = b.id; activeDropdown = null"
-                                        class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
-                                        :class="form.branch_id === b.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                    <span x-text="b.branch_name"></span>
-                                    <template x-if="form.branch_id === b.id">
-                                        <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                    </template>
-                                </button>
-                            </template>
-                        </div>
                     </div>
 
                     <!-- Linked Exam Custom Dropdown (Rule 7) -->
-                    <div class="relative" @click.away="activeDropdown === 'exam' && (activeDropdown = null)">
+                    <div class="relative">
                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1.5 ml-1">
                             Linked Exam (Optional)
                         </label>
-                        <button type="button" @click="activeDropdown = activeDropdown === 'exam' ? null : 'exam'"
+                        <button type="button" @click.stop="openSelectDropdown('exam', $event.currentTarget)"
                                 class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                             <span class="truncate" x-text="selectedExamLabel()"></span>
-                            <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                            <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform" :class="activeDropdown === 'exam' ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
                         </button>
-                        <div x-show="activeDropdown === 'exam'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
-                            <button type="button" @click="form.exam_id = null; activeDropdown = null"
-                                    class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
-                                    :class="form.exam_id === null ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                <span>No Linked Exam</span>
-                                <template x-if="form.exam_id === null">
-                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                </template>
-                            </button>
-                            <template x-for="ex in exams" :key="ex.id">
-                                <button type="button" @click="selectExam(ex)"
-                                        class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
-                                        :class="form.exam_id === ex.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                    <span class="truncate" x-text="ex.name + (ex.session_name ? ' (' + ex.session_name + ')' : '')"></span>
-                                    <template x-if="form.exam_id === ex.id">
-                                        <svg class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                    </template>
-                                </button>
-                            </template>
-                        </div>
                     </div>
                 </div>
 
@@ -681,68 +572,14 @@
                             <!-- 6 Custom Time Pickers (Rule 10) -->
                             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                                 <template x-for="tf in timeFields" :key="tf.key">
-                                    <div class="relative" @click.away="activeTimeKey === (slot._key + ':' + tf.key) && (activeTimeKey = null)">
+                                    <div class="relative">
                                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1 ml-0.5" x-text="tf.label"></label>
-                                        <button type="button" @click="openTimePicker(slot, tf.key)"
-                                                class="w-full h-10 px-3 rounded-xl border-2 border-gray-100 dark:border-gray-800 bg-white dark:bg-themeNavy flex items-center justify-between text-xs font-mono font-bold text-gray-800 dark:text-gray-100 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all">
+                                        <button type="button" @click.stop="openTimePicker(slot, tf, $event.currentTarget)"
+                                                :class="activeTimeKey === (slot._key + ':' + tf.key) ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                                                class="w-full h-10 px-3 rounded-xl border-2 bg-white dark:bg-themeNavy flex items-center justify-between text-xs font-mono font-bold text-gray-800 dark:text-gray-100 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all">
                                             <span :class="!slot[tf.key] ? 'text-gray-400 font-sans font-semibold' : ''" x-text="slot[tf.key] ? formatTime12h(slot[tf.key]) : (tf.optional ? 'No Limit' : '—')"></span>
                                             <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"/></svg>
                                         </button>
-
-                                        <!-- Popover Time Selector -->
-                                        <div x-show="activeTimeKey === (slot._key + ':' + tf.key)" x-cloak
-                                             class="absolute right-0 lg:left-0 z-50 mt-1.5 w-60 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl p-3 space-y-3" x-transition>
-                                            <div class="grid grid-cols-3 gap-2">
-                                                <!-- Hour (1-12) -->
-                                                <div>
-                                                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">Hour</span>
-                                                    <div class="max-h-36 overflow-y-auto space-y-0.5 pr-0.5">
-                                                        <template x-for="h in hours12" :key="h">
-                                                            <button type="button" @click="setTimePart(slot, tf.key, 'hour', h)"
-                                                                    class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors"
-                                                                    :class="parseTimeParts(slot[tf.key]).hour === h ? 'bg-themeBlue text-white font-black' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
-                                                                    x-text="String(h).padStart(2, '0')"></button>
-                                                        </template>
-                                                    </div>
-                                                </div>
-                                                <!-- Minute (00-59) -->
-                                                <div>
-                                                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">Min</span>
-                                                    <div class="max-h-36 overflow-y-auto space-y-0.5 pr-0.5">
-                                                        <template x-for="m in minutes60" :key="m">
-                                                            <button type="button" @click="setTimePart(slot, tf.key, 'minute', m)"
-                                                                    class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors"
-                                                                    :class="parseTimeParts(slot[tf.key]).minute === m ? 'bg-themeBlue text-white font-black' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
-                                                                    x-text="String(m).padStart(2, '0')"></button>
-                                                        </template>
-                                                    </div>
-                                                </div>
-                                                <!-- AM / PM -->
-                                                <div>
-                                                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">AM/PM</span>
-                                                    <div class="space-y-1">
-                                                        <button type="button" @click="setTimePart(slot, tf.key, 'period', 'AM')"
-                                                                class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors"
-                                                                :class="parseTimeParts(slot[tf.key]).period === 'AM' ? 'bg-themeGreen text-white' : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300'">AM</button>
-                                                        <button type="button" @click="setTimePart(slot, tf.key, 'period', 'PM')"
-                                                                class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors"
-                                                                :class="parseTimeParts(slot[tf.key]).period === 'PM' ? 'bg-themeGreen text-white' : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300'">PM</button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="flex items-center gap-2">
-                                                <template x-if="tf.optional && slot[tf.key]">
-                                                    <button type="button" @click="slot[tf.key] = null; activeTimeKey = null"
-                                                            class="flex-1 py-1.5 rounded-lg bg-rose-500/10 text-rose-500 text-[10px] font-black uppercase tracking-wider hover:bg-rose-500/20">
-                                                        Clear
-                                                    </button>
-                                                </template>
-                                                <button type="button" @click="activeTimeKey = null"
-                                                        class="flex-1 py-1.5 rounded-lg bg-themeBlue/10 text-themeBlue text-[10px] font-black uppercase tracking-wider hover:bg-themeBlue/20">
-                                                    Done
-                                                </button>
-                                            </div>
-                                        </div>
                                     </div>
                                 </template>
                             </div>
@@ -826,6 +663,165 @@
         </div>
     </div>
 
+    <!-- Viewport-Anchored Floating Date Picker (Rendered Only When Active via x-if) -->
+    <template x-if="modalOpen && activePicker !== null">
+        <div id="floatingDatePicker"
+             @click.stop
+             :style="{ top: popoverTop + 'px', left: popoverLeft + 'px' }"
+             class="fixed z-[10000] w-72 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-2xl p-3.5">
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <button type="button" @click="shiftCalMonth(-1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <div class="flex items-center gap-1.5 relative">
+                    <button type="button" @click.stop="calMonthOpen = !calMonthOpen" class="px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-themeDark text-xs font-black text-gray-800 dark:text-gray-100 hover:text-themeBlue">
+                        <span x-text="monthNames[calMonth]"></span>
+                    </button>
+                    <div x-show="calMonthOpen" @click.away="calMonthOpen = false" class="absolute left-0 top-8 z-50 w-36 max-h-48 overflow-y-auto bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-xl shadow-xl py-1">
+                        <template x-for="(mName, mIdx) in monthNames" :key="mIdx">
+                            <button type="button" @click="calMonth = mIdx; calMonthOpen = false"
+                                    class="w-full text-left px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-themeDark/50"
+                                    :class="calMonth === mIdx ? 'text-themeBlue font-black bg-indigo-50 dark:bg-themeBlue/10' : 'text-gray-700 dark:text-gray-200'"
+                                    x-text="mName"></button>
+                        </template>
+                    </div>
+                    <input type="number" x-model.number="calYear" min="2020" max="2099"
+                           class="w-16 px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-themeDark text-xs font-mono font-black text-center text-gray-800 dark:text-gray-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+                </div>
+                <button type="button" @click="shiftCalMonth(1)" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-themeDark text-gray-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-gray-400 uppercase mb-1">
+                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+                <template x-for="(cell, idx) in getCalendarDays()" :key="idx">
+                    <button type="button" :disabled="!cell.day" @click="pickCalendarDay(activePicker, cell.day)"
+                            class="h-8 w-8 rounded-lg text-xs font-bold flex items-center justify-center transition-all"
+                            :class="cell.dateStr && activePicker && cell.dateStr === form[activePicker] ? 'bg-themeBlue text-white font-black shadow-sm' : (cell.day ? 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark' : 'text-transparent cursor-default')"
+                            x-text="cell.day"></button>
+                </template>
+            </div>
+        </div>
+    </template>
+
+    <!-- Viewport-Anchored Floating Select Dropdown (Branch / Linked Exam) -->
+    <template x-if="modalOpen && activeDropdown !== null">
+        <div id="floatingSelectDropdown"
+             @click.stop
+             :style="{ top: popoverTop + 'px', left: popoverLeft + 'px', width: popoverWidth + 'px' }"
+             class="fixed z-[10000] bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-2xl py-1 max-h-60 overflow-y-auto overscroll-contain">
+            <template x-if="activeDropdown === 'branch'">
+                <div>
+                    <button type="button" @click="form.branch_id = null; closePopovers()"
+                            class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
+                            :class="form.branch_id === null ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                        <span>All Branches (Global)</span>
+                        <template x-if="form.branch_id === null">
+                            <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </template>
+                    </button>
+                    <template x-for="b in branches" :key="b.id">
+                        <button type="button" @click="form.branch_id = b.id; closePopovers()"
+                                class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
+                                :class="form.branch_id === b.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                            <span x-text="b.branch_name"></span>
+                            <template x-if="form.branch_id === b.id">
+                                <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            </template>
+                        </button>
+                    </template>
+                </div>
+            </template>
+            <template x-if="activeDropdown === 'exam'">
+                <div>
+                    <button type="button" @click="form.exam_id = null; closePopovers()"
+                            class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
+                            :class="form.exam_id === null ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                        <span>No Linked Exam</span>
+                        <template x-if="form.exam_id === null">
+                            <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </template>
+                    </button>
+                    <template x-for="ex in exams" :key="ex.id">
+                        <button type="button" @click="selectExam(ex)"
+                                class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
+                                :class="form.exam_id === ex.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                            <span class="truncate" x-text="ex.name + (ex.session_name ? ' (' + ex.session_name + ')' : '')"></span>
+                            <template x-if="form.exam_id === ex.id">
+                                <svg class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            </template>
+                        </button>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </template>
+
+    <!-- Viewport-Anchored Floating Time Picker (Rendered Only When Active via x-if) -->
+    <template x-if="modalOpen && activeTimeKey !== null && activeTimeSlot && activeTimeField">
+        <div id="floatingTimePicker"
+             @click.stop
+             :style="{ top: popoverTop + 'px', left: popoverLeft + 'px' }"
+             class="fixed z-[10000] w-64 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-2xl p-3 space-y-3">
+            <div class="grid grid-cols-3 gap-2">
+                <!-- Hour (1-12) -->
+                <div>
+                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">Hour</span>
+                    <div class="max-h-40 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
+                        <template x-for="h in hours12" :key="h">
+                            <button type="button"
+                                    @click="setTimePart(activeTimeSlot, activeTimeField.key, 'hour', h)"
+                                    :data-active-hour="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).hour === h ? '1' : '0'"
+                                    class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors"
+                                    :class="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).hour === h ? 'bg-themeBlue text-white font-black' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
+                                    x-text="String(h).padStart(2, '0')"></button>
+                        </template>
+                    </div>
+                </div>
+                <!-- Minute (00-59) -->
+                <div>
+                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">Min</span>
+                    <div class="max-h-40 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
+                        <template x-for="m in minutes60" :key="m">
+                            <button type="button"
+                                    @click="setTimePart(activeTimeSlot, activeTimeField.key, 'minute', m)"
+                                    :data-active-min="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).minute === m ? '1' : '0'"
+                                    class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors"
+                                    :class="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).minute === m ? 'bg-themeBlue text-white font-black' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
+                                    x-text="String(m).padStart(2, '0')"></button>
+                        </template>
+                    </div>
+                </div>
+                <!-- AM / PM -->
+                <div>
+                    <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 text-center mb-1">AM/PM</span>
+                    <div class="space-y-1">
+                        <button type="button" @click="setTimePart(activeTimeSlot, activeTimeField.key, 'period', 'AM')"
+                                class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors"
+                                :class="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).period === 'AM' ? 'bg-themeGreen text-white' : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300'">AM</button>
+                        <button type="button" @click="setTimePart(activeTimeSlot, activeTimeField.key, 'period', 'PM')"
+                                class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors"
+                                :class="activeTimeSlot[activeTimeField.key] && parseTimeParts(activeTimeSlot[activeTimeField.key]).period === 'PM' ? 'bg-themeGreen text-white' : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300'">PM</button>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 pt-1 border-t border-gray-100 dark:border-white/[0.06]">
+                <template x-if="activeTimeField.optional && activeTimeSlot[activeTimeField.key]">
+                    <button type="button" @click="activeTimeSlot[activeTimeField.key] = null; closePopovers()"
+                            class="flex-1 py-1.5 rounded-lg bg-rose-500/10 text-rose-500 text-[10px] font-black uppercase tracking-wider hover:bg-rose-500/20">
+                        Clear
+                    </button>
+                </template>
+                <button type="button" @click="closePopovers()"
+                        class="flex-1 py-1.5 rounded-lg bg-themeBlue/10 text-themeBlue text-[10px] font-black uppercase tracking-wider hover:bg-themeBlue/20">
+                    Done
+                </button>
+            </div>
+        </div>
+    </template>
+
 </div>
 @endsection
 
@@ -885,6 +881,11 @@
             activeDropdown: null,
             activePicker: null,
             activeTimeKey: null,
+            activeTimeSlot: null,
+            activeTimeField: null,
+            popoverTop: 0,
+            popoverLeft: 0,
+            popoverWidth: 240,
             calYear: parseInt(todayDate.split('-')[0], 10),
             calMonth: parseInt(todayDate.split('-')[1], 10) - 1,
             calMonthOpen: false,
@@ -913,14 +914,20 @@
                 slots: []
             },
 
-            init() {},
+            init() {
+                this.$watch('modalOpen', (isOpen) => {
+                    document.documentElement.classList.toggle('overflow-hidden', Boolean(isOpen));
+                    document.body.classList.toggle('overflow-hidden', Boolean(isOpen));
+                    if (!isOpen) {
+                        this.closePopovers();
+                    }
+                });
+            },
 
             openCreateExamModal() {
                 this.editingId = null;
                 this.formErrors = [];
-                this.activeDropdown = null;
-                this.activePicker = null;
-                this.activeTimeKey = null;
+                this.closePopovers();
                 this.modalTitle = 'Create Exam Time Campaign';
                 this.modalSubtitle = 'Pre-filled from the Standard Exam Time Template. Adjust dates, timings, or uncheck classes for partial tests.';
 
@@ -962,9 +969,7 @@
                 if (!this.normalSchedule) return;
                 this.editingId = this.normalSchedule.id;
                 this.formErrors = [];
-                this.activeDropdown = null;
-                this.activePicker = null;
-                this.activeTimeKey = null;
+                this.closePopovers();
                 this.modalTitle = 'Edit Normal School Time';
                 this.modalSubtitle = 'Updates the default baseline schedule applied on all non-exam school days.';
 
@@ -989,9 +994,7 @@
 
                 this.editingId = target.id;
                 this.formErrors = [];
-                this.activeDropdown = null;
-                this.activePicker = null;
-                this.activeTimeKey = null;
+                this.closePopovers();
                 this.modalTitle = 'Edit Exam Time Campaign';
                 this.modalSubtitle = 'Modify effective dates, class assignments, or biometric punch windows for this exam campaign.';
 
@@ -1010,11 +1013,82 @@
                 this.modalOpen = true;
             },
 
-            closeModal() {
-                this.modalOpen = false;
+            closePopovers() {
                 this.activeDropdown = null;
                 this.activePicker = null;
                 this.activeTimeKey = null;
+                this.activeTimeSlot = null;
+                this.activeTimeField = null;
+                this.calMonthOpen = false;
+            },
+
+            hasOpenPopover() {
+                return Boolean(this.activeDropdown || this.activePicker || this.activeTimeKey);
+            },
+
+            positionPopover(triggerEl, panelId, estWidth, estHeight, matchTriggerWidth = false) {
+                if (!triggerEl || typeof triggerEl.getBoundingClientRect !== 'function') {
+                    return;
+                }
+
+                const place = (panelWidth, panelHeight) => {
+                    const rect = triggerEl.getBoundingClientRect();
+                    const margin = 12;
+                    const modalCard = document.getElementById('scheduleModalCard');
+                    const modalBottom = modalCard
+                        ? modalCard.getBoundingClientRect().bottom - 8
+                        : window.innerHeight - margin;
+                    const safeBottom = Math.min(window.innerHeight - margin, modalBottom);
+
+                    const width = matchTriggerWidth ? Math.max(rect.width, panelWidth) : panelWidth;
+                    const spaceBelow = safeBottom - rect.bottom - 6;
+                    const spaceAbove = rect.top - margin - 6;
+
+                    let top;
+                    if (spaceBelow >= panelHeight) {
+                        top = rect.bottom + 6;
+                    } else if (spaceAbove >= panelHeight || spaceAbove > spaceBelow) {
+                        top = Math.max(margin, rect.top - panelHeight - 6);
+                    } else {
+                        top = Math.max(margin, Math.min(rect.bottom + 6, window.innerHeight - panelHeight - margin));
+                    }
+
+                    let left = rect.left;
+                    if (left + width > window.innerWidth - margin) {
+                        left = rect.right - width;
+                    }
+                    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+
+                    this.popoverTop = Math.round(top);
+                    this.popoverLeft = Math.round(left);
+                    this.popoverWidth = Math.round(width);
+                };
+
+                // Initial placement with estimated size, then refine with exact rendered DOM dimensions
+                place(estWidth, estHeight);
+                this.$nextTick(() => {
+                    const el = panelId ? document.getElementById(panelId) : null;
+                    if (el && el.offsetHeight > 0 && el.offsetWidth > 0) {
+                        place(el.offsetWidth, el.offsetHeight);
+                    }
+                });
+            },
+
+            openSelectDropdown(name, triggerEl) {
+                if (this.activeDropdown === name) {
+                    this.closePopovers();
+                    return;
+                }
+                this.closePopovers();
+                this.activeDropdown = name;
+                this.positionPopover(triggerEl, 'floatingSelectDropdown', 220, 220, true);
+            },
+
+            closeModal() {
+                this.modalOpen = false;
+                this.closePopovers();
+                document.documentElement.classList.remove('overflow-hidden');
+                document.body.classList.remove('overflow-hidden');
             },
 
             addSlot() {
@@ -1084,23 +1158,24 @@
                 if (exam.end_date) {
                     this.form.end_date = exam.end_date;
                 }
-                this.activeDropdown = null;
+                this.closePopovers();
             },
 
             // Custom Date Picker helpers (Rule 10)
-            openDatePicker(field) {
+            openDatePicker(field, triggerEl) {
                 if (this.activePicker === field) {
-                    this.activePicker = null;
+                    this.closePopovers();
                     return;
                 }
+                this.closePopovers();
                 const currentVal = this.form[field] || todayDate;
                 const parts = currentVal.split('-');
                 if (parts.length === 3) {
                     this.calYear = parseInt(parts[0], 10) || this.calYear;
                     this.calMonth = Math.max(0, Math.min(11, (parseInt(parts[1], 10) || 1) - 1));
                 }
-                this.calMonthOpen = false;
                 this.activePicker = field;
+                this.positionPopover(triggerEl, 'floatingDatePicker', 288, 320, false);
             },
 
             shiftCalMonth(delta) {
@@ -1140,7 +1215,7 @@
                 const mm = String(this.calMonth + 1).padStart(2, '0');
                 const dd = String(day).padStart(2, '0');
                 this.form[field] = `${year}-${mm}-${dd}`;
-                this.activePicker = null;
+                this.closePopovers();
             },
 
             formatDateDisplay(dateStr) {
@@ -1153,13 +1228,33 @@
             },
 
             // Custom Time Picker helpers (Rule 10)
-            openTimePicker(slot, fieldKey) {
-                const key = slot._key + ':' + fieldKey;
-                this.activeTimeKey = this.activeTimeKey === key ? null : key;
+            openTimePicker(slot, tf, triggerEl) {
+                const key = slot._key + ':' + tf.key;
+                if (this.activeTimeKey === key) {
+                    this.closePopovers();
+                    return;
+                }
+                this.closePopovers();
+                this.activeTimeSlot = slot;
+                this.activeTimeField = tf;
+                this.activeTimeKey = key;
+                this.positionPopover(triggerEl, 'floatingTimePicker', 256, 268, false);
+
+                this.$nextTick(() => {
+                    const container = document.getElementById('floatingTimePicker');
+                    if (!container) return;
+                    const scrollCenter = (btn) => {
+                        if (!btn || !btn.parentElement) return;
+                        const list = btn.parentElement;
+                        list.scrollTop = Math.max(0, btn.offsetTop - list.offsetTop - (list.clientHeight / 2) + (btn.offsetHeight / 2));
+                    };
+                    scrollCenter(container.querySelector('[data-active-hour="1"]'));
+                    scrollCenter(container.querySelector('[data-active-min="1"]'));
+                });
             },
 
             parseTimeParts(timeStr) {
-                const parts = String(timeStr || '08:00:00').split(':');
+                const parts = String(timeStr || '12:00:00').split(':');
                 let h24 = parseInt(parts[0], 10) || 0;
                 const minute = parseInt(parts[1], 10) || 0;
                 const period = h24 >= 12 ? 'PM' : 'AM';
@@ -1169,7 +1264,8 @@
             },
 
             setTimePart(slot, fieldKey, part, val) {
-                const cur = this.parseTimeParts(slot[fieldKey]);
+                const fallback = fieldKey === 'check_out_end' ? '12:00:00' : '08:00:00';
+                const cur = this.parseTimeParts(slot[fieldKey] || fallback);
                 cur[part] = val;
                 let h24 = cur.hour % 12;
                 if (cur.period === 'PM') h24 += 12;
