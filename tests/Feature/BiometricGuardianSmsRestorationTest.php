@@ -39,6 +39,12 @@ class BiometricGuardianSmsRestorationTest extends TestCase
         Config::set('services.zkteco.mode', 'live');
     }
 
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     protected function createTestStudent(string $cardNumber = 'TESTCARD_SMS', string $smsStatus = 'Active', string $mobile = '01712345678'): Student
     {
         $user = User::firstOrCreate(
@@ -549,6 +555,8 @@ class BiometricGuardianSmsRestorationTest extends TestCase
     public function test_biometric_sync_never_sends_bulk_absence_sms(): void
     {
         $this->withoutMiddleware();
+        // Pin clock past Morning Student absent_time (09:41:00) so mid-day absent guard marks unpunched students Absent deterministically at any wall-clock hour
+        Carbon::setTestNow(Carbon::today('Asia/Dhaka')->setTime(10, 0, 0));
 
         Http::fake([
             'https://api.mimsms.com/*' => Http::response(['StatusCode' => '200'], 200),

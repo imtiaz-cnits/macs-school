@@ -26,6 +26,7 @@ class StudentAttendanceScheduleSlot extends Model
         'late_end',
         'absent_from',
         'check_out_from',
+        'check_out_end',
         'early_grace_minutes',
         'debounce_minutes',
         'min_checkout_gap_minutes',

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Branch;
 use App\Models\Classes;
 use App\Models\Shift;
 use App\Models\Student;
@@ -37,6 +38,30 @@ class StudentAttendanceScheduleResolver
         );
     }
 
+    /**
+     * Resolve the effective branch scope when an explicit branch ID is omitted.
+     *
+     * - Explicit `$branchId` is always preserved verbatim (strict branch isolation).
+     * - When `$branchId === null` and the institution has strictly ONE branch,
+     *   auto-select that single branch so branch-scoped Exam campaigns (e.g. Jalalpur Branch)
+     *   are never hidden in UI overviews or CLI diagnostics.
+     * - Multi-branch installations (2+ branches) remain global (`null`) unless a branch is chosen.
+     */
+    public function resolveEffectiveBranchId(?int $branchId = null): ?int
+    {
+        if ($branchId !== null) {
+            return $branchId;
+        }
+
+        if (!Schema::hasTable('branches')) {
+            return null;
+        }
+
+        $branchIds = Branch::query()->orderBy('id')->limit(2)->pluck('id');
+
+        return $branchIds->count() === 1 ? (int) $branchIds->first() : null;
+    }
+
     public function resolveForClassOnDate(
         int $classId,
         Carbon|string $date,
@@ -44,10 +69,12 @@ class StudentAttendanceScheduleResolver
         ?Student $fallbackStudent = null
     ): ?ResolvedStudentSchedule {
         $dateStr = $this->normalizeDate($date);
+        $effectiveBranchId = $this->resolveEffectiveBranchId($branchId);
 
         if ($this->scheduleTablesAvailable()) {
             // 1. Active Exam Campaign override for this class on this date
             $examSchedule = StudentAttendanceSchedule::query()
+                ->with('branch')
                 ->where('mode', StudentAttendanceSchedule::MODE_EXAM)
                 ->where('is_active', true)
                 ->where('is_template', false)
@@ -55,7 +82,7 @@ class StudentAttendanceScheduleResolver
                 ->whereNotNull('end_date')
                 ->whereDate('start_date', '<=', $dateStr)
                 ->whereDate('end_date', '>=', $dateStr)
-                ->forBranchOrGlobal($branchId)
+                ->forBranchOrGlobal($effectiveBranchId)
                 ->whereHas('slotClasses', fn ($q) => $q->where('class_id', $classId))
                 ->orderByRaw('CASE WHEN branch_id IS NOT NULL THEN 1 ELSE 0 END DESC')
                 ->orderByDesc('priority')
@@ -75,8 +102,9 @@ class StudentAttendanceScheduleResolver
 
             // 2. Active Default Normal School Time for this class
             $normalSchedule = StudentAttendanceSchedule::query()
+                ->with('branch')
                 ->defaultNormal()
-                ->forBranchOrGlobal($branchId)
+                ->forBranchOrGlobal($effectiveBranchId)
                 ->whereHas('slotClasses', fn ($q) => $q->where('class_id', $classId))
                 ->orderByRaw('CASE WHEN branch_id IS NOT NULL THEN 1 ELSE 0 END DESC')
                 ->orderByDesc('priority')
@@ -114,6 +142,11 @@ class StudentAttendanceScheduleResolver
     public function getEffectiveScheduleOverview(Carbon|string $date, ?int $branchId = null): array
     {
         $dateStr = $this->normalizeDate($date);
+        $effectiveBranchId = $this->resolveEffectiveBranchId($branchId);
+        $effectiveBranchName = $effectiveBranchId !== null && Schema::hasTable('branches')
+            ? Branch::whereKey($effectiveBranchId)->value('branch_name')
+            : null;
+
         $classes = Classes::all();
         $academicPosition = [];
         foreach ($classes->values() as $pos => $cls) {
@@ -125,7 +158,7 @@ class StudentAttendanceScheduleResolver
         $modesSeen = [];
 
         foreach ($classes as $classModel) {
-            $resolved = $this->resolveForClassOnDate((int) $classModel->id, $dateStr, $branchId);
+            $resolved = $this->resolveForClassOnDate((int) $classModel->id, $dateStr, $effectiveBranchId);
             if (!$resolved) {
                 continue;
             }
@@ -134,10 +167,12 @@ class StudentAttendanceScheduleResolver
 
             if ($resolved->isExamMode() && $resolved->scheduleId !== null) {
                 $examCampaigns[$resolved->scheduleId] = [
-                    'id'         => $resolved->scheduleId,
-                    'name'       => $resolved->scheduleName,
-                    'start_date' => $resolved->startDate,
-                    'end_date'   => $resolved->endDate,
+                    'id'          => $resolved->scheduleId,
+                    'name'        => $resolved->scheduleName,
+                    'start_date'  => $resolved->startDate,
+                    'end_date'    => $resolved->endDate,
+                    'branch_id'   => $resolved->branchId,
+                    'branch_name' => $resolved->branchName,
                 ];
             }
 
@@ -186,7 +221,8 @@ class StudentAttendanceScheduleResolver
 
         return [
             'date'           => $dateStr,
-            'branch_id'      => $branchId,
+            'branch_id'      => $effectiveBranchId,
+            'branch_name'    => $effectiveBranchName,
             'active_mode'    => $activeMode,
             'exam_campaigns' => array_values($examCampaigns),
             'slots'          => $slots,
@@ -235,6 +271,9 @@ class StudentAttendanceScheduleResolver
             source: $source,
             startDate: $schedule->start_date ? $schedule->start_date->format('Y-m-d') : null,
             endDate: $schedule->end_date ? $schedule->end_date->format('Y-m-d') : null,
+            checkOutEnd: !empty($slot->check_out_end) ? $this->normalizeTime((string) $slot->check_out_end) : null,
+            branchId: $schedule->branch_id !== null ? (int) $schedule->branch_id : null,
+            branchName: $schedule->branch?->branch_name,
         );
     }
 

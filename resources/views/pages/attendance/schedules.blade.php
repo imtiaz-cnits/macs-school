@@ -83,7 +83,7 @@
                         @if(count($todayCampaigns) > 0)
                             Running campaign{{ count($todayCampaigns) > 1 ? 's' : '' }}:
                             <span class="font-bold text-gray-800 dark:text-gray-200">
-                                {{ collect($todayCampaigns)->pluck('name')->implode(', ') }}
+                                {{ collect($todayCampaigns)->map(fn ($c) => $c['name'] . (!empty($c['branch_name']) ? ' (' . $c['branch_name'] . ')' : ''))->implode(', ') }}
                             </span>
                         @else
                             All classes are currently evaluated using the default Normal School Time schedule.
@@ -114,7 +114,9 @@
                     </div>
                     <div class="text-right shrink-0">
                         <p class="text-[11px] font-mono font-bold text-themeGreen">{{ $format12h($tSlot['on_time_start']) }} – {{ $format12h($tSlot['on_time_end']) }}</p>
-                        <p class="text-[10px] font-mono font-semibold text-themeBlue">Out: {{ $format12h($tSlot['check_out_from']) }}+</p>
+                        <p class="text-[10px] font-mono font-semibold text-themeBlue">
+                            Out: {{ $format12h($tSlot['check_out_from']) }}{{ !empty($tSlot['check_out_end']) ? ' – ' . $format12h($tSlot['check_out_end']) : '+' }}
+                        </p>
                     </div>
                 </div>
             @empty
@@ -205,7 +207,7 @@
                                     </td>
                                     <td class="py-0 px-0 text-center whitespace-nowrap">
                                         <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-themeBlue/10 text-themeBlue border border-themeBlue/20 inline-block">
-                                            {{ $format12h($slot['check_out_from']) }} onwards
+                                            {{ $format12h($slot['check_out_from']) }}{{ !empty($slot['check_out_end']) ? ' – ' . $format12h($slot['check_out_end']) : ' onwards' }}
                                         </span>
                                     </td>
                                 </tr>
@@ -676,20 +678,20 @@
                                 </button>
                             </div>
 
-                            <!-- 5 Custom Time Pickers (Rule 10) -->
-                            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                            <!-- 6 Custom Time Pickers (Rule 10) -->
+                            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                                 <template x-for="tf in timeFields" :key="tf.key">
                                     <div class="relative" @click.away="activeTimeKey === (slot._key + ':' + tf.key) && (activeTimeKey = null)">
                                         <label class="block text-[10px] font-black tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1 ml-0.5" x-text="tf.label"></label>
                                         <button type="button" @click="openTimePicker(slot, tf.key)"
                                                 class="w-full h-10 px-3 rounded-xl border-2 border-gray-100 dark:border-gray-800 bg-white dark:bg-themeNavy flex items-center justify-between text-xs font-mono font-bold text-gray-800 dark:text-gray-100 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all">
-                                            <span x-text="formatTime12h(slot[tf.key])"></span>
+                                            <span :class="!slot[tf.key] ? 'text-gray-400 font-sans font-semibold' : ''" x-text="slot[tf.key] ? formatTime12h(slot[tf.key]) : (tf.optional ? 'No Limit' : '—')"></span>
                                             <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"/></svg>
                                         </button>
 
                                         <!-- Popover Time Selector -->
                                         <div x-show="activeTimeKey === (slot._key + ':' + tf.key)" x-cloak
-                                             class="absolute left-0 z-50 mt-1.5 w-60 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl p-3 space-y-3" x-transition>
+                                             class="absolute right-0 lg:left-0 z-50 mt-1.5 w-60 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl p-3 space-y-3" x-transition>
                                             <div class="grid grid-cols-3 gap-2">
                                                 <!-- Hour (1-12) -->
                                                 <div>
@@ -728,10 +730,18 @@
                                                     </div>
                                                 </div>
                                             </div>
-                                            <button type="button" @click="activeTimeKey = null"
-                                                    class="w-full py-1.5 rounded-lg bg-themeBlue/10 text-themeBlue text-[10px] font-black uppercase tracking-wider hover:bg-themeBlue/20">
-                                                Done
-                                            </button>
+                                            <div class="flex items-center gap-2">
+                                                <template x-if="tf.optional && slot[tf.key]">
+                                                    <button type="button" @click="slot[tf.key] = null; activeTimeKey = null"
+                                                            class="flex-1 py-1.5 rounded-lg bg-rose-500/10 text-rose-500 text-[10px] font-black uppercase tracking-wider hover:bg-rose-500/20">
+                                                        Clear
+                                                    </button>
+                                                </template>
+                                                <button type="button" @click="activeTimeKey = null"
+                                                        class="flex-1 py-1.5 rounded-lg bg-themeBlue/10 text-themeBlue text-[10px] font-black uppercase tracking-wider hover:bg-themeBlue/20">
+                                                    Done
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 </template>
@@ -850,6 +860,7 @@
             late_end: s.late_end || '09:10:00',
             absent_from: s.absent_from || '09:11:00',
             check_out_from: s.check_out_from || '11:00:00',
+            check_out_end: s.check_out_end || null,
             early_grace_minutes: s.early_grace_minutes ?? 60,
             debounce_minutes: s.debounce_minutes ?? 10,
             min_checkout_gap_minutes: s.min_checkout_gap_minutes ?? 15,
@@ -881,11 +892,12 @@
             hours12: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             minutes60: Array.from({ length: 60 }, (_, i) => i),
             timeFields: [
-                { key: 'on_time_start', label: 'On-Time Start' },
-                { key: 'on_time_end', label: 'On-Time End' },
-                { key: 'late_end', label: 'Late Until' },
-                { key: 'absent_from', label: 'Absent From' },
-                { key: 'check_out_from', label: 'Check-Out From' }
+                { key: 'on_time_start', label: 'On-Time Start', optional: false },
+                { key: 'on_time_end', label: 'On-Time End', optional: false },
+                { key: 'late_end', label: 'Late Until', optional: false },
+                { key: 'absent_from', label: 'Absent From', optional: false },
+                { key: 'check_out_from', label: 'Check-Out From', optional: false },
+                { key: 'check_out_end', label: 'Check-Out End (Opt)', optional: true }
             ],
 
             form: {
@@ -924,6 +936,7 @@
                         late_end: '09:10:00',
                         absent_from: '09:11:00',
                         check_out_from: '09:40:00',
+                        check_out_end: null,
                         early_grace_minutes: 60,
                         debounce_minutes: 10,
                         min_checkout_gap_minutes: 15,
@@ -1015,6 +1028,7 @@
                     late_end: '12:10:00',
                     absent_from: '12:11:00',
                     check_out_from: '13:00:00',
+                    check_out_end: null,
                     early_grace_minutes: 60,
                     debounce_minutes: 10,
                     min_checkout_gap_minutes: 15,
@@ -1191,6 +1205,7 @@
                         late_end: s.late_end,
                         absent_from: s.absent_from,
                         check_out_from: s.check_out_from,
+                        check_out_end: s.check_out_end || null,
                         early_grace_minutes: s.early_grace_minutes,
                         debounce_minutes: s.debounce_minutes,
                         min_checkout_gap_minutes: s.min_checkout_gap_minutes,

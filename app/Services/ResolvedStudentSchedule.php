@@ -30,6 +30,9 @@ final class ResolvedStudentSchedule
         public readonly string $source,
         public readonly ?string $startDate = null,
         public readonly ?string $endDate = null,
+        public readonly ?string $checkOutEnd = null,
+        public readonly ?int $branchId = null,
+        public readonly ?string $branchName = null,
     ) {
     }
 
@@ -69,12 +72,15 @@ final class ResolvedStudentSchedule
             'late_end'                 => $this->lateEnd,
             'absent_from'              => $this->absentFrom,
             'check_out_from'           => $this->checkOutFrom,
+            'check_out_end'            => $this->checkOutEnd,
             'early_grace_minutes'      => $this->earlyGraceMinutes,
             'debounce_minutes'         => $this->debounceMinutes,
             'min_checkout_gap_minutes' => $this->minCheckoutGapMinutes,
             'source'                   => $this->source,
             'start_date'               => $this->startDate,
             'end_date'                 => $this->endDate,
+            'branch_id'                => $this->branchId,
+            'branch_name'              => $this->branchName,
         ];
     }
 }

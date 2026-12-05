@@ -19,7 +19,7 @@ class TeacherController extends Controller
    public function index(Request $request): JsonResponse
 {
     try {
-        $query = Teacher::with(['user'])->latest();
+        $query = Teacher::with(['user', 'shift'])->latest();
 
         // সার্চ লজিক (আপনার আগের কোডটিই থাকছে)
         if ($request->filled('search')) {
@@ -46,6 +46,8 @@ class TeacherController extends Controller
                 'designation' => $t->designation,
                 'department'  => $t->department,
                 'biometric_id'=> $t->biometric_id,
+                'shift_id'    => $t->shift_id,
+                'shift_name'  => $t->shift?->name ?? $t->shift?->shift_name,
                 'photo'       => $t->photo,
             ];
         });
@@ -66,6 +68,7 @@ class TeacherController extends Controller
             'password'     => 'required|string|min:6',
             'employee_id'  => 'required|string|unique:teachers,employee_id',
             'biometric_id' => 'nullable|string|unique:teachers,biometric_id',
+            'shift_id'     => 'nullable|integer|exists:shifts,id',
             'designation'  => 'required|string',
             'phone'        => 'required|string|max:20',
             'address'      => 'required|string',
@@ -101,6 +104,7 @@ class TeacherController extends Controller
                 'user_id'      => $user->id, // রিলেশন
                 'employee_id'  => $request->employee_id,
                 'biometric_id' => $request->biometric_id,
+                'shift_id'     => $request->filled('shift_id') ? (int) $request->shift_id : null,
                 'designation'  => $request->designation,
                 'department'   => $request->department,
                 'phone'        => $request->phone,
@@ -157,6 +161,7 @@ class TeacherController extends Controller
                 'password'     => 'nullable|string|min:6', // পাসওয়ার্ড না দিলেও চলবে
                 'employee_id'  => 'required|string|unique:teachers,employee_id,' . $id,
                 'biometric_id' => 'nullable|string|unique:teachers,biometric_id,' . $id,
+                'shift_id'     => 'nullable|integer|exists:shifts,id',
                 'designation'  => 'required|string',
                 'phone'        => 'required|string|max:20',
                 'address'      => 'required|string',
@@ -187,7 +192,7 @@ class TeacherController extends Controller
             }
 
             // ৩. Teacher প্রোফাইল আপডেট
-            $teacher->update([
+            $teacherUpdateData = [
                 'employee_id'  => $request->employee_id,
                 'biometric_id' => $request->biometric_id,
                 'designation'  => $request->designation,
@@ -198,7 +203,11 @@ class TeacherController extends Controller
                 'blood_group'  => $request->blood_group,
                 'joining_date' => $request->joining_date,
                 'photo'        => $photoPath,
-            ]);
+            ];
+            if ($request->has('shift_id')) {
+                $teacherUpdateData['shift_id'] = $request->filled('shift_id') ? (int) $request->shift_id : null;
+            }
+            $teacher->update($teacherUpdateData);
 
             DB::commit();
             return response()->json(['status' => 'success', 'message' => 'Teacher updated successfully!'], 200);

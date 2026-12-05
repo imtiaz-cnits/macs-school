@@ -341,7 +341,7 @@
                                 </td>
                                 <td class="py-0 px-0 text-center whitespace-nowrap">
                                     <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-themeBlue/10 text-themeBlue border border-themeBlue/20 inline-block"
-                                          x-text="slot.check_out_from ? (formatShiftTime(slot.check_out_from) + ' onwards') : '—'">
+                                          x-text="slot.check_out_from ? (formatShiftTime(slot.check_out_from) + (slot.check_out_end ? ' – ' + formatShiftTime(slot.check_out_end) : ' onwards')) : '—'">
                                     </span>
                                 </td>
                             </tr>
@@ -711,12 +711,16 @@
             },
 
             get effectiveModeBadgeText() {
+                const formatCampaign = (c) => {
+                    if (!c || !c.name) return '';
+                    return c.branch_name ? `${c.name} (${c.branch_name})` : c.name;
+                };
                 if (this.effectiveMode === 'exam') {
-                    const names = this.activeCampaigns.map(c => c.name).filter(Boolean).join(', ');
+                    const names = this.activeCampaigns.map(formatCampaign).filter(Boolean).join(', ');
                     return names ? `Exam Time: ${names}` : 'Exam Time';
                 }
                 if (this.effectiveMode === 'mixed') {
-                    const names = this.activeCampaigns.map(c => c.name).filter(Boolean).join(', ');
+                    const names = this.activeCampaigns.map(formatCampaign).filter(Boolean).join(', ');
                     return names ? `Mixed Schedule (${names})` : 'Mixed Schedule (Exam + Normal)';
                 }
                 return 'Normal School Time';

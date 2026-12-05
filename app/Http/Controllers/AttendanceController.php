@@ -144,8 +144,46 @@ class AttendanceController extends Controller
 
             DB::beginTransaction();
 
+            $nowDhaka = Carbon::now('Asia/Dhaka');
+            $todayStr = $nowDhaka->toDateString();
+            $isToday = ($date === $todayStr);
+            $isFutureDate = ($date > $todayStr);
+            $scheduleResolver = app(\App\Services\StudentAttendanceScheduleResolver::class);
+
+            $canMarkAbsentNow = static function (Student $student) use (
+                $isFutureDate,
+                $isToday,
+                $date,
+                $nowDhaka,
+                $scheduleResolver
+            ): bool {
+                if ($isFutureDate) {
+                    return false;
+                }
+
+                if (!$isToday) {
+                    return true;
+                }
+
+                $studentSchedule = $scheduleResolver->resolveForStudentOnDate($student, $date);
+                if ($studentSchedule === null) {
+                    return true;
+                }
+
+                $absentFromCarbon = Carbon::parse("{$date} {$studentSchedule->absentFrom}", 'Asia/Dhaka');
+                $lateCutoffCarbon = Carbon::parse("{$date} {$studentSchedule->lateEnd}", 'Asia/Dhaka')
+                    ->addMinute()
+                    ->setSecond(0);
+                $effectiveAbsentAt = $absentFromCarbon->lessThan($lateCutoffCarbon)
+                    ? $absentFromCarbon
+                    : $lateCutoffCarbon;
+
+                return $nowDhaka->greaterThanOrEqualTo($effectiveAbsentAt);
+            };
+
             $syncedCount = 0;
             $absentStudentIds = [];
+            $skippedUpcomingShiftCount = 0;
             $persistedPunches = [];
 
             foreach ($students as $student) {
@@ -159,11 +197,15 @@ class AttendanceController extends Controller
                     ]);
 
                     if ($result['skipped_noise']) {
-                        $processor->markStudentAbsent($student, $date, [
-                            'teacher_id' => $teacherId,
-                            'user_id'    => $creatorId,
-                        ]);
-                        $absentStudentIds[] = $student->id;
+                        if ($canMarkAbsentNow($student)) {
+                            $processor->markStudentAbsent($student, $date, [
+                                'teacher_id' => $teacherId,
+                                'user_id'    => $creatorId,
+                            ]);
+                            $absentStudentIds[] = $student->id;
+                        } else {
+                            $skippedUpcomingShiftCount++;
+                        }
                     } elseif ($result['sms_eligible'] && $result['attendance'] !== null) {
                         $syncedCount++;
                         $persistedPunches[] = [
@@ -178,11 +220,15 @@ class AttendanceController extends Controller
                         $absentStudentIds[] = $student->id;
                     }
                 } else {
-                    $processor->markStudentAbsent($student, $date, [
-                        'teacher_id' => $teacherId,
-                        'user_id'    => $creatorId,
-                    ]);
-                    $absentStudentIds[] = $student->id;
+                    if ($canMarkAbsentNow($student)) {
+                        $processor->markStudentAbsent($student, $date, [
+                            'teacher_id' => $teacherId,
+                            'user_id'    => $creatorId,
+                        ]);
+                        $absentStudentIds[] = $student->id;
+                    } else {
+                        $skippedUpcomingShiftCount++;
+                    }
                 }
             }
 
@@ -200,11 +246,19 @@ class AttendanceController extends Controller
                 );
             }
 
+            $markedAbsentCount = count($absentStudentIds);
+            $summaryMessage = "Successfully synced attendance logs. Marked {$syncedCount} Present/Late, {$markedAbsentCount} Absent.";
+            if ($skippedUpcomingShiftCount > 0) {
+                $summaryMessage .= " Skipped {$skippedUpcomingShiftCount} student(s) whose shift absent cutoff has not passed yet.";
+            }
+
             return response()->json([
-                'status' => 'success',
-                'message' => "Successfully synced attendance logs. Marked {$syncedCount} Present/Late, " . count($absentStudentIds) . " Absent.",
-                'synced_count' => $syncedCount,
-                'absent_count' => count($absentStudentIds)
+                'status'                       => 'success',
+                'message'                      => $summaryMessage,
+                'synced_count'                 => $syncedCount,
+                'absent_count'                 => $markedAbsentCount,
+                'marked_absent_count'          => $markedAbsentCount,
+                'skipped_upcoming_shift_count' => $skippedUpcomingShiftCount,
             ], 200);
 
         } catch (\Exception $e) {

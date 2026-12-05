@@ -16,6 +16,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -346,6 +347,7 @@ class StudentAttendanceScheduleController extends Controller
             'status'           => 'success',
             'date'             => $overview['date'],
             'branch_id'        => $overview['branch_id'],
+            'branch_name'      => $overview['branch_name'] ?? null,
             'mode'             => $overview['active_mode'],
             'active_campaigns' => $overview['exam_campaigns'],
             'student_slots'    => $studentSlots,
@@ -391,6 +393,7 @@ class StudentAttendanceScheduleController extends Controller
             'slots.*.late_end'                 => ['required', 'string', "regex:{$timeRegex}"],
             'slots.*.absent_from'              => ['required', 'string', "regex:{$timeRegex}"],
             'slots.*.check_out_from'           => ['required', 'string', "regex:{$timeRegex}"],
+            'slots.*.check_out_end'            => ['nullable', 'string', "regex:{$timeRegex}"],
             'slots.*.early_grace_minutes'      => ['nullable', 'integer', 'min:0', 'max:180'],
             'slots.*.debounce_minutes'         => ['nullable', 'integer', 'min:0', 'max:60'],
             'slots.*.min_checkout_gap_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
@@ -428,6 +431,7 @@ class StudentAttendanceScheduleController extends Controller
                 $tLate = $this->normalizeTimeOrNull($slot['late_end'] ?? null);
                 $tAbsent = $this->normalizeTimeOrNull($slot['absent_from'] ?? null);
                 $tOut = $this->normalizeTimeOrNull($slot['check_out_from'] ?? null);
+                $tOutEnd = $this->normalizeTimeOrNull($slot['check_out_end'] ?? null);
 
                 if ($tStart && $tEnd && $tStart >= $tEnd) {
                     $v->errors()->add(
@@ -443,17 +447,36 @@ class StudentAttendanceScheduleController extends Controller
                     );
                 }
 
-                if ($tLate && $tAbsent && $tLate >= $tAbsent) {
-                    $v->errors()->add(
-                        "slots.{$idx}.absent_from",
-                        "{$slotLabel}: Absent From must be strictly after Late End."
-                    );
+                if ($tLate && $tAbsent) {
+                    $expectedAbsentFrom = Carbon::createFromFormat('H:i:s', $tLate, self::TIMEZONE)
+                        ->addMinute()
+                        ->setSecond(0)
+                        ->format('H:i:s');
+
+                    if ($tLate >= $tAbsent) {
+                        $v->errors()->add(
+                            "slots.{$idx}.absent_from",
+                            "{$slotLabel}: Absent From must be strictly after Late End."
+                        );
+                    } elseif ($tAbsent > $expectedAbsentFrom) {
+                        $v->errors()->add(
+                            "slots.{$idx}.absent_from",
+                            "{$slotLabel}: Absent From must align immediately after Late End (expected {$expectedAbsentFrom})."
+                        );
+                    }
                 }
 
                 if ($tAbsent && $tOut && $tAbsent >= $tOut) {
                     $v->errors()->add(
                         "slots.{$idx}.check_out_from",
                         "{$slotLabel}: Check-Out From must be strictly after Absent From."
+                    );
+                }
+
+                if ($tOut && $tOutEnd && $tOutEnd <= $tOut) {
+                    $v->errors()->add(
+                        "slots.{$idx}.check_out_end",
+                        "{$slotLabel}: Check-Out End must be strictly after Check-Out From."
                     );
                 }
 
@@ -494,6 +517,9 @@ class StudentAttendanceScheduleController extends Controller
             $validated['slots'][$idx]['late_end'] = $this->normalizeTime((string) $slot['late_end']);
             $validated['slots'][$idx]['absent_from'] = $this->normalizeTime((string) $slot['absent_from']);
             $validated['slots'][$idx]['check_out_from'] = $this->normalizeTime((string) $slot['check_out_from']);
+            $validated['slots'][$idx]['check_out_end'] = !empty($slot['check_out_end'])
+                ? $this->normalizeTime((string) $slot['check_out_end'])
+                : null;
             $validated['slots'][$idx]['early_grace_minutes'] = (int) ($slot['early_grace_minutes'] ?? 60);
             $validated['slots'][$idx]['debounce_minutes'] = (int) ($slot['debounce_minutes'] ?? 10);
             $validated['slots'][$idx]['min_checkout_gap_minutes'] = (int) ($slot['min_checkout_gap_minutes'] ?? 15);
@@ -525,6 +551,8 @@ class StudentAttendanceScheduleController extends Controller
 
         $keptSlotIds = [];
 
+        $hasCheckOutEndColumn = Schema::hasColumn('student_attendance_schedule_slots', 'check_out_end');
+
         foreach ($slotPayloads as $idx => $payload) {
             $slotAttributes = [
                 'schedule_id'              => $schedule->id,
@@ -540,6 +568,10 @@ class StudentAttendanceScheduleController extends Controller
                 'min_checkout_gap_minutes' => $payload['min_checkout_gap_minutes'],
                 'sort_order'               => ($idx + 1) * 10,
             ];
+
+            if ($hasCheckOutEndColumn) {
+                $slotAttributes['check_out_end'] = $payload['check_out_end'] ?? null;
+            }
 
             $requestedId = isset($payload['id']) ? (int) $payload['id'] : null;
             if ($requestedId !== null && $existingSlotsById->has($requestedId)) {
@@ -620,6 +652,9 @@ class StudentAttendanceScheduleController extends Controller
             $lateEnd = $this->normalizeTime((string) $slot->late_end);
             $absentFrom = $this->normalizeTime((string) $slot->absent_from);
             $checkOutFrom = $this->normalizeTime((string) $slot->check_out_from);
+            $checkOutEnd = !empty($slot->check_out_end)
+                ? $this->normalizeTime((string) $slot->check_out_end)
+                : null;
 
             $slots[] = [
                 'id'                       => (int) $slot->id,
@@ -631,6 +666,7 @@ class StudentAttendanceScheduleController extends Controller
                 'late_end'                 => $lateEnd,
                 'absent_from'              => $absentFrom,
                 'check_out_from'           => $checkOutFrom,
+                'check_out_end'            => $checkOutEnd,
                 'early_grace_minutes'      => (int) $slot->early_grace_minutes,
                 'debounce_minutes'         => (int) $slot->debounce_minutes,
                 'min_checkout_gap_minutes' => (int) $slot->min_checkout_gap_minutes,

@@ -61,7 +61,8 @@ class VerifyAttendanceSchedule extends Command
             $targetDate = Carbon::today(self::TIMEZONE)->toDateString();
         }
 
-        // Validate optional branch option
+        // Validate optional branch option (auto-resolve single-branch school when omitted)
+        $explicitBranchId = null;
         $branchId = null;
         $branchLabel = 'All Branches (Global)';
         if ($branchOption !== null && trim((string) $branchOption) !== '') {
@@ -69,13 +70,22 @@ class VerifyAttendanceSchedule extends Command
                 $this->error("Invalid --branch value '{$branchOption}'. Must be a valid numeric branch ID.");
                 return self::FAILURE;
             }
-            $branchId = (int) $branchOption;
+            $explicitBranchId = (int) $branchOption;
+            $branchId = $explicitBranchId;
             $branchModel = Branch::find($branchId);
             if (!$branchModel) {
                 $this->error("Branch ID {$branchId} was not found in the branches table.");
                 return self::FAILURE;
             }
             $branchLabel = "{$branchModel->branch_name} (ID: {$branchId})";
+        } else {
+            $autoBranchId = $resolver->resolveEffectiveBranchId(null);
+            if ($autoBranchId !== null) {
+                $branchId = $autoBranchId;
+                $autoBranch = Branch::find($autoBranchId);
+                $autoName = $autoBranch ? $autoBranch->branch_name : "Branch #{$autoBranchId}";
+                $branchLabel = "{$autoName} (ID: {$autoBranchId}, auto-selected single branch)";
+            }
         }
 
         $criticalIssues = [];
@@ -168,6 +178,23 @@ class VerifyAttendanceSchedule extends Command
 
             if ($activeExamCampaigns->isEmpty()) {
                 $this->line("  Active Exam Campaigns on {$targetDate}: None (Normal School Time applies).");
+                if ($branchId === null) {
+                    $branchScopedExams = StudentAttendanceSchedule::query()
+                        ->with('branch')
+                        ->where('mode', StudentAttendanceSchedule::MODE_EXAM)
+                        ->where('is_active', true)
+                        ->where('is_template', false)
+                        ->whereNotNull('branch_id')
+                        ->whereNotNull('start_date')
+                        ->whereNotNull('end_date')
+                        ->whereDate('start_date', '<=', $targetDate)
+                        ->whereDate('end_date', '>=', $targetDate)
+                        ->get();
+                    if ($branchScopedExams->isNotEmpty()) {
+                        $names = $branchScopedExams->map(fn ($c) => "{$c->name} (" . ($c->branch?->branch_name ?? "Branch #{$c->branch_id}") . ")")->implode(', ');
+                        $this->comment("  [NOTE] Branch-scoped exam campaign(s) active on {$targetDate}: {$names}. Re-run with --branch=<id> to inspect a specific branch.");
+                    }
+                }
             } else {
                 $this->line("  Active Exam Campaigns matching {$targetDate}: {$activeExamCampaigns->count()}");
                 foreach ($activeExamCampaigns as $camp) {
@@ -204,14 +231,18 @@ class VerifyAttendanceSchedule extends Command
                 $lateEnd = (string) ($slot['late_end'] ?? '');
                 $absentFrom = (string) ($slot['absent_from'] ?? '');
                 $checkOutFrom = (string) ($slot['check_out_from'] ?? '');
+                $checkOutEnd = isset($slot['check_out_end']) && $slot['check_out_end'] !== null
+                    ? (string) $slot['check_out_end']
+                    : '';
                 $slotName = (string) ($slot['slot_name'] ?? 'Unnamed Slot');
 
                 // Validate chronological timing order on every active effective slot
                 if (
                     $onStart === '' || $onEnd === '' || $lateEnd === '' || $absentFrom === '' || $checkOutFrom === ''
                     || !($onStart < $onEnd && $onEnd < $lateEnd && $lateEnd < $absentFrom && $absentFrom < $checkOutFrom)
+                    || ($checkOutEnd !== '' && $checkOutEnd <= $checkOutFrom)
                 ) {
-                    $criticalIssues[] = "Slot '{$slotName}' has invalid chronological timing order ({$onStart} < {$onEnd} < {$lateEnd} < {$absentFrom} < {$checkOutFrom}).";
+                    $criticalIssues[] = "Slot '{$slotName}' has invalid chronological timing order ({$onStart} < {$onEnd} < {$lateEnd} < {$absentFrom} < {$checkOutFrom}" . ($checkOutEnd !== '' ? " < {$checkOutEnd}" : '') . ').';
                     $recommendations[] = "Fix timing boundaries for '{$slotName}' in /attendance/schedules.";
                 }
 
@@ -225,7 +256,9 @@ class VerifyAttendanceSchedule extends Command
                     $this->format12h($onStart) . ' - ' . $this->format12h($onEnd),
                     $this->format12h($lateStart) . ' - ' . $this->format12h($lateEnd),
                     $this->format12h($absentFrom) . '+',
-                    $this->format12h($checkOutFrom) . '+',
+                    $checkOutEnd !== ''
+                        ? ($this->format12h($checkOutFrom) . ' - ' . $this->format12h($checkOutEnd))
+                        : ($this->format12h($checkOutFrom) . '+'),
                 ];
             }
 
@@ -281,8 +314,8 @@ class VerifyAttendanceSchedule extends Command
         } else {
             $hasSnapshotCol = Schema::hasColumn('attendances', 'schedule_mode');
             $attQuery = Attendance::where('attendance_date', $targetDate);
-            if ($branchId !== null) {
-                $attQuery->where('branch_id', $branchId);
+            if ($explicitBranchId !== null) {
+                $attQuery->where('branch_id', $explicitBranchId);
             }
 
             $totalAttendanceRows = (clone $attQuery)->count();

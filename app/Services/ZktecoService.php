@@ -8,6 +8,10 @@ use Carbon\Carbon;
 
 class ZktecoService
 {
+    public const TIMEZONE = 'Asia/Dhaka';
+    public const STAFF_DEBOUNCE_MINUTES = 10;
+    public const STAFF_MIN_CHECKOUT_GAP_MINUTES = 15;
+
     protected $ip;
     protected $port;
     protected $timeout;
@@ -143,7 +147,7 @@ class ZktecoService
             $groupedLogs = [];
             foreach ($filteredLogs as $log) {
                 $uid = $log['id'];
-                $time = Carbon::parse($log['timestamp'])->format('H:i:s');
+                $time = Carbon::parse($log['timestamp'], self::TIMEZONE)->format('H:i:s');
                 if (!isset($groupedLogs[$uid])) {
                     $groupedLogs[$uid] = [];
                 }
@@ -184,31 +188,25 @@ class ZktecoService
                     continue; // Skip logs for unregistered device IDs
                 }
                 
-                sort($times);
-                $checkIn = $times[0];
-                $checkOut = count($times) > 1 ? end($times) : null;
-                
-                $attendanceService = app(\App\Services\AttendanceService::class);
                 $shift = $teacher->shift;
                 if (!$shift) {
-                    $shift = \App\Models\Shift::where('type', 'staff')->first();
+                    $shift = \App\Models\Shift::where('type', 'staff')->orderBy('id')->first();
                 }
 
-                $status = 'Present';
-                if ($shift) {
-                    $punchCarbon = Carbon::parse($targetDateStr . ' ' . $checkIn, 'Asia/Dhaka');
-                    $status = $attendanceService->calculateStatus($punchCarbon, $shift);
+                $evaluated = $this->evaluateStaffPunches($times, $shift, $targetDateStr);
+                if ($evaluated['check_in'] === null) {
+                    continue;
                 }
-                
+
                 StaffAttendance::updateOrCreate(
                     [
                         'teacher_id' => $teacher->id,
                         'date' => $targetDateStr
                     ],
                     [
-                        'check_in' => $checkIn,
-                        'check_out' => $checkOut,
-                        'status' => $status,
+                        'check_in' => $evaluated['check_in'],
+                        'check_out' => $evaluated['check_out'],
+                        'status' => $evaluated['status'],
                         'remarks' => 'Biometric Swipe (Live)'
                     ]
                 );
@@ -221,6 +219,86 @@ class ZktecoService
         } catch (\Exception $e) {
             throw new \Exception("Biometric sync failed: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Evaluate same-day raw staff punches with chronological sorting, rapid double-tap debounce,
+     * minimum check-out stay gap, and shift `out_time` gating (all anchored in Asia/Dhaka).
+     *
+     * @param  array<int, string>  $rawTimes
+     * @return array{check_in: ?string, check_out: ?string, status: string}
+     */
+    public function evaluateStaffPunches(
+        array $rawTimes,
+        ?\App\Models\Shift $shift,
+        string $targetDateStr,
+        int $debounceMinutes = self::STAFF_DEBOUNCE_MINUTES,
+        int $minCheckoutGapMinutes = self::STAFF_MIN_CHECKOUT_GAP_MINUTES
+    ): array {
+        $parsed = [];
+        foreach ($rawTimes as $raw) {
+            $trimmed = trim((string) $raw);
+            if ($trimmed === '') {
+                continue;
+            }
+            try {
+                $timeOnly = preg_match('/^\d{1,2}:\d{2}(?::\d{2})?$/', $trimmed)
+                    ? $trimmed
+                    : Carbon::parse($trimmed, self::TIMEZONE)->format('H:i:s');
+                $parsed[] = Carbon::parse("{$targetDateStr} {$timeOnly}", self::TIMEZONE);
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        if (empty($parsed)) {
+            return [
+                'check_in'  => null,
+                'check_out' => null,
+                'status'    => 'Absent',
+            ];
+        }
+
+        usort($parsed, static fn (Carbon $a, Carbon $b): int => $a->getTimestamp() <=> $b->getTimestamp());
+
+        // Collapse rapid double-taps within < debounceMinutes of the previous kept punch
+        $debounceSeconds = max(0, $debounceMinutes) * 60;
+        $kept = [$parsed[0]];
+        for ($i = 1, $total = count($parsed); $i < $total; $i++) {
+            $candidate = $parsed[$i];
+            $prevKept = $kept[count($kept) - 1];
+            if (($candidate->getTimestamp() - $prevKept->getTimestamp()) < $debounceSeconds) {
+                continue;
+            }
+            $kept[] = $candidate;
+        }
+
+        $checkInCarbon = $kept[0];
+        $checkOut = null;
+
+        if (count($kept) >= 2) {
+            $minGapSeconds = max(0, $minCheckoutGapMinutes) * 60;
+            $shiftOutCarbon = ($shift && !empty($shift->out_time))
+                ? Carbon::parse("{$targetDateStr} {$shift->out_time}", self::TIMEZONE)
+                : null;
+
+            $latestCarbon = $kept[count($kept) - 1];
+            $meetsMinGap = ($latestCarbon->getTimestamp() - $checkInCarbon->getTimestamp()) >= $minGapSeconds;
+            $meetsShiftOutTime = $shiftOutCarbon === null || $latestCarbon->greaterThanOrEqualTo($shiftOutCarbon);
+
+            if ($meetsMinGap && $meetsShiftOutTime) {
+                $checkOut = $latestCarbon->format('H:i:s');
+            }
+        }
+
+        $attendanceService = app(\App\Services\AttendanceService::class);
+        $status = $shift ? $attendanceService->calculateStatus($checkInCarbon, $shift) : 'Present';
+
+        return [
+            'check_in'  => $checkInCarbon->format('H:i:s'),
+            'check_out' => $checkOut,
+            'status'    => $status,
+        ];
     }
     /**
      * Simulate logs for local verification and setup demo
@@ -327,7 +405,7 @@ class ZktecoService
                     if ($checkInHour === 9 && $checkInMin > 30) {
                         $checkInMin = rand(0, 20); // Limit late range
                     }
-                    $checkIn = Carbon::create($date->year, $date->month, $date->day, $checkInHour, $checkInMin, 0)->format('H:i:s');
+                    $checkIn = Carbon::create($date->year, $date->month, $date->day, $checkInHour, $checkInMin, 0, self::TIMEZONE)->format('H:i:s');
                     $cards[$student->card_number] = [$checkIn];
                     $cards["card:{$student->card_number}"] = [$checkIn];
                     $cards["student:{$student->id}"] = [$checkIn];
@@ -370,7 +448,7 @@ class ZktecoService
             foreach ($allLogs as $log) {
                 if (isset($log['timestamp']) && str_starts_with($log['timestamp'], $targetDateStr)) {
                     $uid = (string) $log['id'];
-                    $time = Carbon::parse($log['timestamp'])->format('H:i:s');
+                    $time = Carbon::parse($log['timestamp'], self::TIMEZONE)->format('H:i:s');
                     
                     // 1. PIN Resolution via Centralized Biometric Registry
                     $pinRes = $registryService->resolvePersonByPin($deviceId, $uid);

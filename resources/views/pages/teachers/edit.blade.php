@@ -214,6 +214,44 @@
                     <input type="text" id="biometric_id" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-250 px-3 placeholder-gray-400 font-mono" placeholder="e.g. 10006">
                 </div>
 
+                @php
+                    $staffShifts = \App\Models\Shift::where('type', 'staff')
+                        ->orderBy('in_time_start')
+                        ->orderBy('id')
+                        ->get(['id', 'name', 'shift_name', 'in_time_start', 'in_time_end', 'out_time'])
+                        ->map(fn ($s) => [
+                            'id'    => (int) $s->id,
+                            'label' => ($s->name ?: $s->shift_name ?: 'Staff Shift')
+                                . ($s->in_time_start && $s->out_time
+                                    ? ' (' . \Carbon\Carbon::parse($s->in_time_start, 'Asia/Dhaka')->format('h:i A') . ' – ' . \Carbon\Carbon::parse($s->out_time, 'Asia/Dhaka')->format('h:i A') . ')'
+                                    : ''),
+                        ])->values()->all();
+                @endphp
+                <div class="relative" id="staffShiftPickerWrapper" x-data="{ open: false, selectedId: '', shifts: @js($staffShifts), get selectedLabel() { const found = this.shifts.find(s => String(s.id) === String(this.selectedId)); return found ? found.label : 'Select Staff Shift (Optional)'; } }" @click.away="open = false">
+                    <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Attendance Shift (Optional)</label>
+                    <input type="hidden" id="shift_id" :value="selectedId">
+                    <button type="button" @click="open = !open"
+                            class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                        <span class="truncate" :class="!selectedId ? 'text-gray-400' : ''" x-text="selectedLabel"></span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div x-show="open" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                        <template x-for="shift in shifts" :key="shift.id">
+                            <button type="button" @click="selectedId = String(selectedId) === String(shift.id) ? '' : String(shift.id); open = false"
+                                    class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors"
+                                    :class="String(selectedId) === String(shift.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'">
+                                <span class="truncate" x-text="shift.label"></span>
+                                <template x-if="String(selectedId) === String(shift.id)">
+                                    <svg class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </template>
+                            </button>
+                        </template>
+                        <template x-if="shifts.length === 0">
+                            <div class="px-4 py-2 text-xs text-gray-400 font-semibold">No staff shifts configured</div>
+                        </template>
+                    </div>
+                </div>
+
                 <div>
                     <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Staff Photo</label>
                     <div class="flex items-center gap-3">
@@ -359,6 +397,15 @@
             document.getElementById('biometric_id').value = teacher.biometric_id || '';
             document.getElementById('address').value = teacher.address || '';
 
+            // Update Staff Shift dropdown value
+            if (teacher.shift_id) {
+                document.getElementById('shift_id').value = String(teacher.shift_id);
+                let shiftPickerEl = document.getElementById('staffShiftPickerWrapper');
+                if (shiftPickerEl && shiftPickerEl._x_dataStack) {
+                    shiftPickerEl._x_dataStack[0].selectedId = String(teacher.shift_id);
+                }
+            }
+
             // Update Alpine DatePicker value
             if (teacher.joining_date) {
                 document.getElementById('joining_date').value = teacher.joining_date;
@@ -409,6 +456,7 @@
 
         formData.append('employee_id', document.getElementById('employee_id').value);
         formData.append('biometric_id', document.getElementById('biometric_id').value);
+        formData.append('shift_id', document.getElementById('shift_id').value);
         formData.append('designation', document.getElementById('designation').value);
         formData.append('department', document.getElementById('department').value);
         formData.append('phone', document.getElementById('phone').value);
