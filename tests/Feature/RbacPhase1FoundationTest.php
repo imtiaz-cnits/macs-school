@@ -36,20 +36,24 @@ class RbacPhase1FoundationTest extends TestCase
 
         (new RbacCatalogSeeder())->run();
 
-        // Verify 5 canonical roles + hierarchy metadata
+        // Verify 6 canonical roles + hierarchy metadata
         $superRole = Role::where('slug', 'super-admin')->firstOrFail();
         $adminRole = Role::where('slug', 'admin')->firstOrFail();
+        $principalRole = Role::where('slug', 'principal')->firstOrFail();
         $accountRole = Role::where('slug', 'account-manager')->firstOrFail();
         $officeRole = Role::where('slug', 'office-assistant')->firstOrFail();
         $teacherRole = Role::where('slug', 'teacher')->firstOrFail();
 
         $this->assertSame($legacyTeacherRole->id, $teacherRole->id, 'Existing teacher role ID must be reused.');
+        $this->assertSame('Principal', $principalRole->name);
         $this->assertSame('Teacher and Staffs', $teacherRole->name);
         $this->assertSame(100, (int) $superRole->hierarchy_level);
         $this->assertSame(80, (int) $adminRole->hierarchy_level);
+        $this->assertSame(70, (int) $principalRole->hierarchy_level);
         $this->assertSame(50, (int) $accountRole->hierarchy_level);
         $this->assertSame(40, (int) $officeRole->hierarchy_level);
         $this->assertSame(20, (int) $teacherRole->hierarchy_level);
+        $this->assertTrue((bool) $principalRole->is_system);
         $this->assertTrue((bool) $teacherRole->is_system);
 
         // Legacy roles remain untouched
@@ -70,7 +74,13 @@ class RbacPhase1FoundationTest extends TestCase
             'action'  => 'Collect',
         ]);
 
-        // Verify default presets populated
+        // Verify default presets populated (Principal starts with same full school preset as Admin)
+        $this->assertSame(
+            $adminRole->privileges()->pluck('privileges.id')->sort()->values()->all(),
+            $principalRole->privileges()->pluck('privileges.id')->sort()->values()->all(),
+            'Principal default preset must mirror Admin permissions.'
+        );
+        $this->assertFalse($principalRole->privileges()->where('slug', 'admin.users.delete')->exists());
         $this->assertTrue($accountRole->privileges()->where('slug', 'fees.collection.collect')->exists());
         $this->assertFalse($accountRole->privileges()->where('slug', 'fees.payments.reverse')->exists());
         $this->assertTrue($officeRole->privileges()->where('slug', 'students.create')->exists());
@@ -216,11 +226,12 @@ class RbacPhase1FoundationTest extends TestCase
 
         $service = app(AccessControlService::class);
 
-        $superRole   = Role::where('slug', 'super-admin')->firstOrFail();
-        $adminRole   = Role::where('slug', 'admin')->firstOrFail();
-        $accountRole = Role::where('slug', 'account-manager')->firstOrFail();
-        $officeRole  = Role::where('slug', 'office-assistant')->firstOrFail();
-        $teacherRole = Role::where('slug', 'teacher')->firstOrFail();
+        $superRole     = Role::where('slug', 'super-admin')->firstOrFail();
+        $adminRole     = Role::where('slug', 'admin')->firstOrFail();
+        $principalRole = Role::where('slug', 'principal')->firstOrFail();
+        $accountRole   = Role::where('slug', 'account-manager')->firstOrFail();
+        $officeRole    = Role::where('slug', 'office-assistant')->firstOrFail();
+        $teacherRole   = Role::where('slug', 'teacher')->firstOrFail();
 
         $protectedSuper = User::create(['name' => 'Dev Super', 'email' => 'imtiaz@macsschool.edu.bd', 'password' => Hash::make('pass')]);
         $protectedSuper->assignRole($superRole);
@@ -233,6 +244,12 @@ class RbacPhase1FoundationTest extends TestCase
 
         $admin2 = User::create(['name' => 'Admin Two', 'email' => 'admin2@macs.test', 'password' => Hash::make('pass')]);
         $admin2->assignRole($adminRole);
+
+        $principal1 = User::create(['name' => 'Principal One', 'email' => 'principal1@macs.test', 'password' => Hash::make('pass')]);
+        $principal1->assignRole($principalRole);
+
+        $principal2 = User::create(['name' => 'Principal Two', 'email' => 'principal2@macs.test', 'password' => Hash::make('pass')]);
+        $principal2->assignRole($principalRole);
 
         $accountMgr = User::create(['name' => 'Accountant', 'email' => 'accounts@macs.test', 'password' => Hash::make('pass')]);
         $accountMgr->assignRole($accountRole);
@@ -293,20 +310,39 @@ class RbacPhase1FoundationTest extends TestCase
         $this->assertFalse($service->canManageUser($admin1, $protectedSuper));
         $this->assertFalse($service->canManageUser($admin1, $admin2), 'Admin must not manage peer Admin.');
         $this->assertFalse($service->canManageUser($admin1, $admin1), 'User must not manage self via admin management.');
+        $this->assertTrue($service->canManageUser($admin1, $principal1), 'Admin (80) must manage Principal (70).');
         $this->assertTrue($service->canManageUser($admin1, $accountMgr));
         $this->assertTrue($service->canManageUser($admin1, $teacher));
         $this->assertTrue($service->canManageUser($protectedSuper, $admin1));
+        $this->assertTrue($service->canManageUser($protectedSuper, $principal1));
+
+        $this->assertFalse($service->canManageUser($principal1, $protectedSuper));
+        $this->assertFalse($service->canManageUser($principal1, $admin1), 'Principal (70) must not manage Admin (80).');
+        $this->assertFalse($service->canManageUser($principal1, $principal2), 'Principal must not manage peer Principal.');
+        $this->assertTrue($service->canManageUser($principal1, $accountMgr));
+        $this->assertTrue($service->canManageUser($principal1, $teacher));
 
         $this->assertFalse($service->canAssignRole($admin1, $superRole));
         $this->assertFalse($service->canAssignRole($admin1, $adminRole));
+        $this->assertTrue($service->canAssignRole($admin1, $principalRole));
         $this->assertTrue($service->canAssignRole($admin1, $accountRole));
         $this->assertTrue($service->canAssignRole($admin1, $officeRole));
         $this->assertTrue($service->canAssignRole($admin1, $teacherRole));
         $this->assertTrue($service->canAssignRole($protectedSuper, $superRole));
 
+        $this->assertFalse($service->canAssignRole($principal1, $superRole));
+        $this->assertFalse($service->canAssignRole($principal1, $adminRole));
+        $this->assertFalse($service->canAssignRole($principal1, $principalRole));
+        $this->assertTrue($service->canAssignRole($principal1, $accountRole));
+        $this->assertTrue($service->canAssignRole($principal1, $officeRole));
+        $this->assertTrue($service->canAssignRole($principal1, $teacherRole));
+
         $this->assertTrue($service->canGrantPrivilege($admin1, 'fees.collection.view'));
         $this->assertFalse($service->canGrantPrivilege($admin1, 'admin.users.delete'), 'Admin cannot grant a permission they do not hold.');
         $this->assertFalse($service->canGrantPrivilege($admin1, 'activity_logs.view'), 'Admin cannot grant Super-Admin-only activity logs.');
+        $this->assertTrue($service->canGrantPrivilege($principal1, 'fees.collection.view'));
+        $this->assertFalse($service->canGrantPrivilege($principal1, 'admin.users.delete'));
+        $this->assertFalse($service->canGrantPrivilege($principal1, 'activity_logs.view'));
         $this->assertTrue($service->canGrantPrivilege($protectedSuper, 'admin.users.delete'));
     }
 

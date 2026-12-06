@@ -167,6 +167,7 @@
                                 $roleBadgeClass = match ($primaryRole?->slug) {
                                     'super-admin'      => 'bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200/70 dark:border-purple-500/30',
                                     'admin'            => 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue border-themeBlue/25',
+                                    'principal'        => 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-500/30',
                                     'account-manager'  => 'bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen border-themeGreen/25',
                                     'office-assistant' => 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-500/30',
                                     'teacher'          => 'bg-gray-50 dark:bg-themeDark/50 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-white/[0.08]',
@@ -176,6 +177,7 @@
                                 $avatarGradient = match ($primaryRole?->slug) {
                                     'super-admin'      => 'from-indigo-600 to-purple-600',
                                     'admin'            => 'from-themeBlue to-sky-500',
+                                    'principal'        => 'from-indigo-500 to-themeBlue',
                                     'account-manager'  => 'from-themeGreen to-teal-500',
                                     'office-assistant' => 'from-amber-500 to-orange-500',
                                     default            => 'from-themeBlue to-themeGreen',

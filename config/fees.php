@@ -26,8 +26,10 @@ return [
     'authorized_roles' => [
         'Super Admin',
         'Admin',
+        'Principal',
         'super-admin',
         'admin',
+        'principal',
     ],
 ];
 

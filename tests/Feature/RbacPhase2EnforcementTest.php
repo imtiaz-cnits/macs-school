@@ -705,4 +705,124 @@ class RbacPhase2EnforcementTest extends TestCase
             ->get(route('tyro-dashboard.roles.edit', $this->superAdminRole->id))
             ->assertStatus(403);
     }
+
+    /**
+     * Test 8: Principal role (Tier 70) receives full Admin-equivalent school permissions,
+     * stays subordinate to Admin (Tier 80), manages Tier 50 and below, remains isolated
+     * from Super Admin accounts & Activity Logs, and resolves cleanly as institutional fee actor.
+     */
+    public function test_principal_role_permissions_hierarchy_and_super_admin_isolation(): void
+    {
+        $principalRole = Role::where('slug', 'principal')->firstOrFail();
+        $principal = $this->createUserWithRole('MACS School', 'admin@macsschool.edu.bd', $principalRole);
+        app(AccessControlService::class)->forgetAllCache();
+
+        // 1. Principal accesses full school modules + administration pages + financial actor checks
+        $this->actingAs($principal)->get('/dashboard')->assertOk();
+        $this->actingAs($principal)->get('/students')->assertOk();
+        $this->actingAs($principal)->get('/fees/collection')->assertOk();
+        $this->actingAs($principal)->get('/accounts/reports/class-wise')->assertOk();
+        $this->actingAs($principal)->get('/student/promotion')->assertOk();
+        $this->actingAs($principal)->get('/admin/users')->assertOk();
+        $this->actingAs($principal)->get('/admin/roles')->assertOk();
+        $this->actingAs($principal)->getJson('/ajax/attendance/device-status')->assertOk();
+
+        $paymentsResponse = $this->actingAs($principal)->get('/fees/payments')->assertOk();
+        $paymentsResponse->assertViewHas('canReversePayments', true);
+
+        $this->assertTrue(AdmissionInvoiceService::userCanGrantDiscount($principal));
+        $collectionService = app(AdmissionCollectionService::class);
+        $this->assertSame($principal->id, $collectionService->resolveAndAuthorizeAdminActor($principal->id, 'fees.payments.reverse')->id);
+
+        // Unattended FeeGenerationService resolution accepts admin@macsschool.edu.bd holding Principal role
+        $feeGenService = app(FeeGenerationService::class);
+        $this->assertSame($principal->id, $feeGenService->resolveActorUserId($principal->id));
+        auth()->logout();
+        $this->assertSame($principal->id, $feeGenService->resolveActorUserId(null));
+
+        // 2. Super Admin isolation & Activity Logs restriction apply strictly to Principal
+        $this->actingAs($principal)->get(route('admin.activity_logs.index'))->assertStatus(403);
+        $this->actingAs($principal)->get(route('tyro-dashboard.audits.index'))->assertStatus(403);
+
+        $usersResp = $this->actingAs($principal)->get(route('tyro-dashboard.users.index'))->assertOk();
+        $usersHtml = $usersResp->getContent();
+        $this->assertStringNotContainsString('imtiaz@macsschool.edu.bd', $usersHtml);
+        $this->assertStringNotContainsString('Protected Developer', $usersHtml);
+        $this->assertStringContainsString('Principal', $usersHtml);
+        $usersResp->assertViewHas('allRoles', fn ($roles): bool => !$roles->contains('slug', 'super-admin') && $roles->contains('slug', 'principal'));
+
+        $this->actingAs($principal)
+            ->get(route('tyro-dashboard.users.show', $this->superAdmin->id))
+            ->assertStatus(403);
+
+        // 3. Hierarchy: Admin (80) can manage Principal (70) & edit Principal role matrix
+        $this->actingAs($this->admin)
+            ->putJson(route('tyro-dashboard.users.update', $principal->id), [
+                'name'    => 'MACS School Principal',
+                'email'   => 'admin@macsschool.edu.bd',
+                'role_id' => $principalRole->id,
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $principalPrivIds = $principalRole->privileges()->pluck('privileges.id')->map(fn ($id) => (int) $id)->all();
+        $this->actingAs($this->admin)
+            ->putJson(route('admin.roles.permissions.update', $principalRole->id), [
+                'privilege_ids' => $principalPrivIds,
+            ])
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        // 4. Hierarchy: Principal (70) CANNOT modify Admin (80), peer Principal (70), or assign Admin/Principal
+        $this->actingAs($principal)
+            ->putJson(route('tyro-dashboard.users.update', $this->admin->id), [
+                'name'  => 'Hijacked Admin',
+                'email' => $this->admin->email,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($principal)
+            ->postJson(route('tyro-dashboard.users.store'), [
+                'name'                  => 'Rogue Admin',
+                'email'                 => 'rogue.admin@macsschool.edu.bd',
+                'password'              => 'SecretPass123!',
+                'password_confirmation' => 'SecretPass123!',
+                'role_id'               => $this->adminRole->id,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($principal)
+            ->postJson(route('tyro-dashboard.users.store'), [
+                'name'                  => 'Peer Principal',
+                'email'                 => 'peer.principal@macsschool.edu.bd',
+                'password'              => 'SecretPass123!',
+                'password_confirmation' => 'SecretPass123!',
+                'role_id'               => $principalRole->id,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($principal)
+            ->putJson(route('admin.roles.permissions.update', $this->adminRole->id), [
+                'privilege_ids' => [],
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($principal)
+            ->putJson(route('admin.roles.permissions.update', $principalRole->id), [
+                'privilege_ids' => [],
+            ])
+            ->assertStatus(403);
+
+        // 5. Principal CAN manage lower-tier staff (Tier 50 and below)
+        $this->actingAs($principal)
+            ->postJson(route('tyro-dashboard.users.store'), [
+                'name'                  => 'New Account Officer',
+                'email'                 => 'accounts.new@macsschool.edu.bd',
+                'password'              => 'SecretPass123!',
+                'password_confirmation' => 'SecretPass123!',
+                'role_id'               => $this->accountManagerRole->id,
+            ])
+            ->assertStatus(201)
+            ->assertJson(['success' => true]);
+    }
 }

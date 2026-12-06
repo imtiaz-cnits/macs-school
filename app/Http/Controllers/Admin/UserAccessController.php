@@ -643,7 +643,7 @@ class UserAccessController extends Controller
 
         $roles = $rolesQuery->get();
 
-        // Keep canonical 5 tiers prominent, followed by any legacy roles that have assigned users
+        // Keep canonical tiers prominent, followed by any legacy roles that have assigned users
         $canonicalSlugs = array_keys(config('rbac.roles', []));
         $displayRoles = $roles->filter(function (Role $role) use ($canonicalSlugs): bool {
             return in_array((string) $role->slug, $canonicalSlugs, true) || (int) $role->users_count > 0;

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 class RbacCatalogSeeder extends Seeder
 {
     /**
-     * Idempotently seed canonical 5-tier roles, granular permissions catalog,
+     * Idempotently seed canonical role tiers, granular permissions catalog,
      * default role-permission presets (non-destructive on re-run), and ensure
      * the protected developer Super Admin holds the `super-admin` role.
      */
@@ -23,7 +23,7 @@ class RbacCatalogSeeder extends Seeder
         $protectedEmail = strtolower(trim((string) config('rbac.protected_super_admin_email', 'imtiaz@macsschool.edu.bd')));
 
         DB::transaction(function () use ($rolesConfig, $permissionsConfig, $protectedEmail, $resetPresets): void {
-            // 1. Upsert the 5 canonical roles cleanly using forceFill (Tyro's Role::$fillable only lists name/slug)
+            // 1. Upsert canonical roles cleanly using forceFill (Tyro's Role::$fillable only lists name/slug)
             /** @var array<string, Role> $roleModels */
             $roleModels = [];
             foreach ($rolesConfig as $slug => $meta) {
@@ -43,12 +43,12 @@ class RbacCatalogSeeder extends Seeder
             /** @var array<string, Privilege> $privilegeModels */
             $privilegeModels = [];
             /** @var array<string, list<int>> $defaultRolePrivIds */
-            $defaultRolePrivIds = [
-                'admin'            => [],
-                'account-manager'  => [],
-                'office-assistant' => [],
-                'teacher'          => [],
-            ];
+            $defaultRolePrivIds = [];
+            foreach (array_keys($rolesConfig) as $roleSlug) {
+                if ($roleSlug !== 'super-admin') {
+                    $defaultRolePrivIds[$roleSlug] = [];
+                }
+            }
 
             foreach ($permissionsConfig as $item) {
                 $slug = trim((string) $item['slug']);

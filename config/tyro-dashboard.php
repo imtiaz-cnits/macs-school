@@ -126,7 +126,7 @@ return [
     |
     */
     'protected' => [
-        'roles' => ['super-admin', 'admin', 'account-manager', 'office-assistant', 'teacher', 'user'],
+        'roles' => ['super-admin', 'admin', 'principal', 'account-manager', 'office-assistant', 'teacher', 'user'],
         'users' => array_values(array_filter(array_map(
             'intval',
             explode(',', (string) env('TYRO_DASHBOARD_PROTECTED_USERS', '1'))

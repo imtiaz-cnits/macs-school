@@ -26,8 +26,16 @@
         </div>
     </div>
 
+    @php
+        $roleCardCount = count($rolesPayload);
+        $roleGridCols = match (true) {
+            $roleCardCount >= 6 => 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6',
+            $roleCardCount === 5 => 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5',
+            default => 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
+        };
+    @endphp
     <!-- Role Tier Selector Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 {{ $actorIsSuper ? 'lg:grid-cols-5' : 'lg:grid-cols-4' }} gap-3 mb-6">
+    <div class="grid {{ $roleGridCols }} gap-3 mb-6">
         <template x-for="role in roles" :key="role.id">
             <button type="button"
                     @click="selectRole(role.id)"
