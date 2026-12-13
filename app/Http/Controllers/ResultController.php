@@ -11,11 +11,18 @@ use App\Models\Classes;
 use App\Models\Section;
 use App\Models\ExamSchedule;
 use App\Models\Attendance;
+use App\Services\Results\AcademicProgressReportService;
 use Illuminate\Http\Request;
 use PDF; // DomPDF
 
 class ResultController extends Controller
 {
+    private ?AcademicProgressReportService $academicReportService = null;
+
+    private function reportService(): AcademicProgressReportService
+    {
+        return $this->academicReportService ??= app(AcademicProgressReportService::class);
+    }
     // Search page for marksheets
     public function index()
     {
@@ -99,12 +106,7 @@ class ResultController extends Controller
                 return back()->withErrors(['error' => 'No marks entered for this student in the selected exam and session.']);
             }
 
-            $data = array_merge([
-                'reports' => [$report],
-            ], self::getFontPaths());
-
-            $pdf = PDF::setPaper('a4', 'portrait')
-                ->loadView('pages.results.marksheet_single_pdf', $data);
+            $pdf = $this->reportService()->renderSingleReportPdf([$report]);
             return $pdf->stream('Progress_Report_' . $student->student_identity . '.pdf');
         } else {
             // BULK CLASS MODE
@@ -158,12 +160,7 @@ class ResultController extends Controller
                 return back()->withErrors(['error' => "No marks found for any students in {$class->class_name} for {$exam->name}."]);
             }
 
-            $data = array_merge([
-                'reports' => $reports,
-            ], self::getFontPaths());
-
-            $pdf = PDF::setPaper('a4', 'portrait')
-                ->loadView('pages.results.marksheet_single_pdf', $data);
+            $pdf = $this->reportService()->renderSingleReportPdf($reports);
             $sectionSuffix = !empty($selectedSection) ? '_' . str_replace(' ', '_', $selectedSection->section_name) : '';
             return $pdf->stream('Bulk_Progress_Reports_' . str_replace(' ', '_', $class->class_name) . $sectionSuffix . '_' . str_replace(' ', '_', $exam->name) . '.pdf');
         }
@@ -174,123 +171,17 @@ class ResultController extends Controller
      */
     protected function buildSingleReportData($student, $exam, $sessionYear, $schedules, $topMarks, $totalClassStudents, $logoSrc, $signatureSrc, $precomputedMeritMap = null)
     {
-        $marks = Mark::with('subject')
-            ->where('student_id', $student->id)
-            ->where('exam_id', $exam->id)
-            ->where('session_year_id', $sessionYear->id)
-            ->whereHas('subject')
-            ->get();
-
-        if ($marks->isEmpty()) {
-            return null;
-        }
-
-        $subjectResults = [];
-        $totalMarks = 0;
-        $totalGradePoints = 0;
-        $hasFailed = false;
-
-        foreach ($marks as $mark) {
-            $subId = $mark->subject_id;
-            $fullMarks = isset($schedules[$subId]) ? (float)$schedules[$subId]->full_marks : 100.00;
-            if ($fullMarks <= 0) $fullMarks = 100.00;
-
-            $total = (float)$mark->total_mark;
-            $gradeInfo = $this->getGradeAndPoint($total, $fullMarks);
-
-            if ($gradeInfo['grade'] === 'F') {
-                $hasFailed = true;
-            }
-
-            $subjectResults[] = [
-                'subject_name'  => self::formatSubjectName($mark->subject->subject_name),
-                'subject_code'  => $mark->subject->subject_code ?? '',
-                'full_marks'    => (int)$fullMarks,
-                'ct_mark'       => (float)$mark->ct_mark,
-                'mcq_mark'      => (float)$mark->mcq_mark,
-                'written_mark'  => (float)$mark->written_mark,
-                'total_mark'    => $total,
-                'letter_grade'  => $gradeInfo['grade'],
-                'grade_point'   => $gradeInfo['point'],
-                'top_mark'      => (float)($topMarks[$subId] ?? $total),
-            ];
-
-            $totalMarks += $total;
-            $totalGradePoints += $gradeInfo['point'];
-        }
-
-        // Ensure S.B.A is present in the report if not already entered in student's marks
-        $existingSubIds = $marks->pluck('subject_id')->toArray();
-        $sbaSubject = null;
-        $sbaSchedule = null;
-        if (isset($schedules)) {
-            foreach ($schedules as $sSubId => $sch) {
-                $schSub = $sch->subject ?? \App\Models\Subject::find($sSubId);
-                if ($schSub && stripos($schSub->subject_name, 'S.B.A') !== false) {
-                    $sbaSubject = $schSub;
-                    $sbaSchedule = $sch;
-                    break;
-                }
-            }
-        }
-        if (!$sbaSubject) {
-            $sbaSubject = \App\Models\Subject::where('class_id', $student->class_id)
-                ->where('subject_name', 'like', '%S.B.A%')
-                ->first();
-        }
-
-        if ($sbaSubject && !in_array($sbaSubject->id, $existingSubIds)) {
-            $fullMarks = $sbaSchedule && $sbaSchedule->full_marks > 0 ? (float)$sbaSchedule->full_marks : 100.00;
-            $subjectResults[] = [
-                'subject_name'  => self::formatSubjectName($sbaSubject->subject_name),
-                'subject_code'  => $sbaSubject->subject_code ?? '',
-                'full_marks'    => (int)$fullMarks,
-                'ct_mark'       => 0.0,
-                'mcq_mark'      => 0.0,
-                'written_mark'  => 0.0,
-                'total_mark'    => 0.0,
-                'letter_grade'  => '-',
-                'grade_point'   => 0.0,
-                'top_mark'      => (float)($topMarks[$sbaSubject->id] ?? 0.0),
-            ];
-        }
-
-        $gradedSubjects = array_filter($subjectResults, fn($r) => $r['letter_grade'] !== '-');
-        $subjectCount = count($gradedSubjects);
-        $cgpa = (!$hasFailed && $subjectCount > 0) ? round($totalGradePoints / $subjectCount, 2) : 0.00;
-        $finalGrade = $hasFailed ? 'F' : $this->getFinalGrade($cgpa);
-        $remark = $this->getRemark($cgpa, $hasFailed);
-
-        $meritPosition = $this->calculateMeritPositions(
-            $sessionYear->id,
-            $student->branch_id,
-            $student->class_id,
-            $exam->id,
-            $student->id,
-            $student->section_id,
-            $student->shift_id,
+        return $this->reportService()->buildSingleReportData(
+            $student,
+            $exam,
+            $sessionYear,
+            $schedules,
+            $topMarks,
+            (int) $totalClassStudents,
+            (string) $logoSrc,
+            (string) $signatureSrc,
             $precomputedMeritMap
         );
-
-        $attendance = $this->getAttendanceForStudent($student->id, $sessionYear->id);
-        $photoSrc = $this->getPhotoBase64($student);
-
-        return [
-            'student'            => $student,
-            'exam'               => $exam,
-            'sessionYear'        => $sessionYear,
-            'subjectResults'     => $subjectResults,
-            'totalMarks'         => $totalMarks,
-            'cgpa'               => $cgpa,
-            'finalGrade'         => $finalGrade,
-            'remark'             => $remark,
-            'meritPosition'      => $meritPosition,
-            'attendance'         => $attendance,
-            'totalClassStudents' => $totalClassStudents,
-            'logoSrc'            => $logoSrc,
-            'photoSrc'           => $photoSrc,
-            'signatureSrc'       => $signatureSrc,
-        ];
     }
 
     /**
@@ -676,27 +567,15 @@ class ResultController extends Controller
      */
     protected function getClassSchedules($classId, $branchId = null)
     {
-        $schedules = ExamSchedule::where('class_id', $classId)
-            ->when($branchId, fn($q) => $q->where('branch_id', $branchId))
-            ->get()
-            ->keyBy('subject_id');
-
-        if ($schedules->isEmpty()) {
-            $schedules = ExamSchedule::where('class_id', $classId)->get()->keyBy('subject_id');
-        }
-
-        return $schedules;
+        return $this->reportService()->getClassSchedules(
+            (int) $classId,
+            $branchId !== null ? (int) $branchId : null
+        );
     }
 
     protected function getClassTopMarks($sessionYearId, $classId, $examId)
     {
-        return Mark::where('session_year_id', $sessionYearId)
-            ->where('class_id', $classId)
-            ->where('exam_id', $examId)
-            ->whereHas('subject')
-            ->groupBy('subject_id')
-            ->selectRaw('subject_id, MAX(total_mark) as top_mark')
-            ->pluck('top_mark', 'subject_id');
+        return $this->reportService()->getClassTopMarks((int) $sessionYearId, (int) $classId, (int) $examId);
     }
 
     protected function getClassCombinedTopMarks($sessionYearId, $classId, array $examIds)
@@ -714,10 +593,7 @@ class ResultController extends Controller
 
     protected function getTotalClassStudents($classId, $sessionYearId)
     {
-        return Student::where('status', 'Active')
-            ->where('class_id', $classId)
-            ->where('session_year_id', $sessionYearId)
-            ->count();
+        return $this->reportService()->getTotalClassStudents((int) $classId, (int) $sessionYearId);
     }
 
     /**
@@ -745,16 +621,7 @@ class ResultController extends Controller
      */
     protected function getGradeAndPoint($obtainedMarks, $fullMarks)
     {
-        if ($fullMarks <= 0) $fullMarks = 100.00;
-        $pct = ($obtainedMarks / $fullMarks) * 100;
-
-        if ($pct >= 80) return ['grade' => 'A+', 'point' => 5.0, 'comment' => 'Excellent'];
-        if ($pct >= 70) return ['grade' => 'A',  'point' => 4.0, 'comment' => 'Very Good'];
-        if ($pct >= 60) return ['grade' => 'A-', 'point' => 3.5, 'comment' => 'Good'];
-        if ($pct >= 50) return ['grade' => 'B',  'point' => 3.0, 'comment' => 'Average'];
-        if ($pct >= 40) return ['grade' => 'C',  'point' => 2.0, 'comment' => 'Poor'];
-        if ($pct >= 33) return ['grade' => 'D',  'point' => 1.0, 'comment' => 'Very Poor'];
-        return ['grade' => 'F', 'point' => 0.0, 'comment' => 'Fail'];
+        return $this->reportService()->getGradeAndPoint((float) $obtainedMarks, (float) $fullMarks);
     }
 
     /**
@@ -762,13 +629,7 @@ class ResultController extends Controller
      */
     private function getFinalGrade($cgpa)
     {
-        if ($cgpa >= 5.0) return 'A+';
-        if ($cgpa >= 4.0) return 'A';
-        if ($cgpa >= 3.5) return 'A-';
-        if ($cgpa >= 3.0) return 'B';
-        if ($cgpa >= 2.0) return 'C';
-        if ($cgpa >= 1.0) return 'D';
-        return 'F';
+        return $this->reportService()->getFinalGrade((float) $cgpa);
     }
 
     /**
@@ -776,13 +637,7 @@ class ResultController extends Controller
      */
     protected function getRemark($gpa, $isFailed)
     {
-        if ($isFailed || $gpa == 0) return 'Fail';
-        if ($gpa >= 5.0) return 'Excellent';
-        if ($gpa >= 4.0) return 'Very Good';
-        if ($gpa >= 3.5) return 'Good';
-        if ($gpa >= 3.0) return 'Average';
-        if ($gpa >= 2.0) return 'Poor';
-        return 'Very Poor';
+        return $this->reportService()->getRemark((float) $gpa, (bool) $isFailed);
     }
 
     /**
@@ -790,107 +645,11 @@ class ResultController extends Controller
      */
     protected function getClassMeritMap($sessionYearId, $classId, $examId)
     {
-        if (!$examId || !$classId || !$sessionYearId) {
-            return [];
-        }
-
-        $allMarks = Mark::where('session_year_id', $sessionYearId)
-            ->where('class_id', $classId)
-            ->where('exam_id', $examId)
-            ->whereHas('subject')
-            ->get();
-
-        if ($allMarks->isEmpty()) {
-            return [];
-        }
-
-        $students = Student::where('status', 'Active')
-            ->where('class_id', $classId)
-            ->where('session_year_id', $sessionYearId)
-            ->get();
-
-        $scores = [];
-        foreach ($students as $st) {
-            $stMarks = $allMarks->where('student_id', $st->id);
-            if ($stMarks->isEmpty()) continue;
-
-            $total = $stMarks->sum('total_mark');
-            $points = $stMarks->sum('grade_point');
-            $count = $stMarks->count();
-            $failed = $stMarks->contains(fn($m) => $m->letter_grade === 'F' || $m->letter_grade === 'Fail');
-
-            $gpa = (!$failed && $count > 0) ? ($points / $count) : 0.00;
-
-            $scores[] = [
-                'student_id' => $st->id,
-                'section_id' => $st->section_id,
-                'shift_id'   => $st->shift_id,
-                'failed'     => $failed,
-                'gpa'        => $gpa,
-                'total'      => $total,
-            ];
-        }
-
-        // Sort descending: Passed first, then GPA first, then Total marks
-        usort($scores, function ($a, $b) {
-            $aFail = ($a['failed'] ?? false);
-            $bFail = ($b['failed'] ?? false);
-            if ($aFail !== $bFail) {
-                return $aFail ? 1 : -1;
-            }
-            if ($a['gpa'] == $b['gpa']) {
-                return $b['total'] <=> $a['total'];
-            }
-            return $b['gpa'] <=> $a['gpa'];
-        });
-
-        $merits = [];
-        $currentClassRank = 0;
-        $prevClassScore = null;
-
-        $secRanks = [];
-        $prevSecScores = [];
-
-        $shiftRanks = [];
-        $prevShiftScores = [];
-
-        foreach ($scores as $s) {
-            $secId = $s['section_id'] ?? 0;
-            $shId = $s['shift_id'] ?? 0;
-            $scoreKey = ($s['failed'] ? 'FAIL_' : 'PASS_') . ((float)$s['gpa']) . '_' . ((float)$s['total']);
-
-            // Class-wise Dense Rank
-            if ($scoreKey !== $prevClassScore) {
-                $currentClassRank++;
-                $prevClassScore = $scoreKey;
-            }
-
-            // Section-wise Dense Rank
-            if (!isset($secRanks[$secId])) {
-                $secRanks[$secId] = 1;
-                $prevSecScores[$secId] = $scoreKey;
-            } elseif ($scoreKey !== $prevSecScores[$secId]) {
-                $secRanks[$secId]++;
-                $prevSecScores[$secId] = $scoreKey;
-            }
-
-            // Shift-wise Dense Rank
-            if (!isset($shiftRanks[$shId])) {
-                $shiftRanks[$shId] = 1;
-                $prevShiftScores[$shId] = $scoreKey;
-            } elseif ($scoreKey !== $prevShiftScores[$shId]) {
-                $shiftRanks[$shId]++;
-                $prevShiftScores[$shId] = $scoreKey;
-            }
-
-            $merits[$s['student_id']] = [
-                'class_wise'   => $currentClassRank,
-                'section_wise' => $secRanks[$secId],
-                'shift_wise'   => $shiftRanks[$shId],
-            ];
-        }
-
-        return $merits;
+        return $this->reportService()->getClassMeritMap(
+            $sessionYearId ? (int) $sessionYearId : null,
+            $classId ? (int) $classId : null,
+            $examId ? (int) $examId : null
+        );
     }
 
     /**
@@ -898,12 +657,16 @@ class ResultController extends Controller
      */
     protected function calculateMeritPositions($sessionYearId, $branchId, $classId, $examId, $studentId, $sectionId, $shiftId, $precomputedMap = null)
     {
-        if ($precomputedMap !== null) {
-            return $precomputedMap[$studentId] ?? ['class_wise' => '-', 'section_wise' => '-', 'shift_wise' => '-'];
-        }
-
-        $map = $this->getClassMeritMap($sessionYearId, $classId, $examId);
-        return $map[$studentId] ?? ['class_wise' => '-', 'section_wise' => '-', 'shift_wise' => '-'];
+        return $this->reportService()->calculateMeritPositions(
+            $sessionYearId,
+            $branchId,
+            $classId,
+            $examId,
+            $studentId,
+            $sectionId,
+            $shiftId,
+            $precomputedMap
+        );
     }
 
     /**
@@ -911,11 +674,7 @@ class ResultController extends Controller
      */
     protected function getAttendanceForStudent($studentId, $sessionYearId)
     {
-        return [
-            'working_days' => '',
-            'present'      => '',
-            'absent'       => '',
-        ];
+        return $this->reportService()->getAttendanceForStudent((int) $studentId, (int) $sessionYearId);
     }
 
     /**
@@ -923,54 +682,17 @@ class ResultController extends Controller
      */
     protected function getLogoBase64()
     {
-        $logoPath = public_path('img/macs_logo.jpeg');
-        if (file_exists($logoPath)) {
-            return str_replace('\\', '/', $logoPath);
-        }
-        $fallbackPng = public_path('img/logo.png');
-        if (file_exists($fallbackPng)) {
-            return str_replace('\\', '/', $fallbackPng);
-        }
-        return '';
+        return $this->reportService()->resolveLogoPath();
     }
 
     protected function getPhotoBase64($student)
     {
-        if (!empty($student->photo)) {
-            $path = public_path($student->photo);
-            if (file_exists($path) && is_file($path)) {
-                return str_replace('\\', '/', $path);
-            }
-        }
-
-        $isFemale = isset($student->gender) && strtolower($student->gender) === 'female';
-        $thumbName = $isFemale ? 'img/girl_thumb.png' : 'img/boy_thumb.png';
-        $fallbackName = $isFemale ? 'img/girl.png' : 'img/boy.png';
-
-        if (file_exists(public_path($thumbName))) {
-            return str_replace('\\', '/', public_path($thumbName));
-        }
-        if (file_exists(public_path($fallbackName))) {
-            return str_replace('\\', '/', public_path($fallbackName));
-        }
-        $defaultThumb = public_path('img/boy_thumb.png');
-        if (file_exists($defaultThumb)) {
-            return str_replace('\\', '/', $defaultThumb);
-        }
-        $default = public_path('img/boy.png');
-        if (file_exists($default)) {
-            return str_replace('\\', '/', $default);
-        }
-        return '';
+        return $this->reportService()->resolveStudentPhotoPath($student);
     }
 
     protected function getSignatureBase64()
     {
-        $path = public_path('img/signature.png');
-        if (file_exists($path)) {
-            return str_replace('\\', '/', $path);
-        }
-        return '';
+        return $this->reportService()->resolveSignaturePath();
     }
 
     // Tabulation sheet search page
@@ -1416,14 +1138,7 @@ class ResultController extends Controller
      */
     public static function getFontPaths(): array
     {
-        return [
-            'fontInterRegular'   => str_replace('\\', '/', public_path('fonts/Inter-Regular.ttf')),
-            'fontInterSemiBold'  => str_replace('\\', '/', public_path('fonts/Inter-SemiBold.ttf')),
-            'fontInterBold'      => str_replace('\\', '/', public_path('fonts/Inter-Bold.ttf')),
-            'fontInterExtraBold' => str_replace('\\', '/', public_path('fonts/Inter-ExtraBold.ttf')),
-            'fontNotoRegular'    => str_replace('\\', '/', public_path('fonts/NotoSerifBengali-Regular.ttf')),
-            'fontNotoBold'       => str_replace('\\', '/', public_path('fonts/NotoSerifBengali-Bold.ttf')),
-        ];
+        return AcademicProgressReportService::getFontPaths();
     }
 
     /**
@@ -1431,166 +1146,6 @@ class ResultController extends Controller
      */
     public static function formatSubjectName(?string $name, bool $short = false): string
     {
-        if (empty($name)) return '';
-
-        // Normalize spaces and Unicode
-        $trimmed = trim(preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', $name)));
-        // Decomposed to precomposed Bengali characters (য + ় -> য়, ড + ় -> ড়, ঢ + ় -> ঢ়)
-        $trimmed = strtr($trimmed, [
-            "\xe0\xa6\xaf\xe0\xa6\xbc" => "\xe0\xa7\x9f",
-            "\xe0\xa6\xa1\xe0\xa6\xbc" => "\xe0\xa7\x9c",
-            "\xe0\xa6\xa2\xe0\xa6\xbc" => "\xe0\xa7\x9d",
-            "\xe0\xa7\x87\xe0\xa6\xbe" => "\xe0\xa7\x8b",
-            "\xe0\xa7\x87\xe0\xa7\x97" => "\xe0\xa7\x8c",
-        ]);
-
-        if ($short) {
-            $shortMap = [
-                'বাংলা' => 'Bangla',
-                'বাংলা ১ম পত্র' => 'Bangla 1st Paper',
-                'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
-                'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
-                'ইংরেজি' => 'English',
-                'ইংরেজী' => 'English',
-                'ইংরেজি ১ম পত্র' => 'English 1st Paper',
-                'ইংরেজী ১ম পত্র' => 'English 1st Paper',
-                'ইংরেজি ২য় পত্র' => 'English 2nd Paper',
-                'ইংরেজী ২য় পত্র' => 'English 2nd Paper',
-                'গণিত' => 'Mathematics',
-                'সাধারণ গণিত' => 'Mathematics',
-                'আরবী / ধর্মশিক্ষা' => 'Arabic / Islamic',
-                'আরবি / ধর্মশিক্ষা' => 'Arabic / Islamic',
-                'আরবী / ধর্ম শিক্ষা' => 'Arabic / Islamic',
-                'আরবি / ধর্ম শিক্ষা' => 'Arabic / Islamic',
-                'আরবী' => 'Arabic',
-                'আরবি' => 'Arabic',
-                'ধর্মশিক্ষা' => 'Religious Studies',
-                'ধর্ম শিক্ষা' => 'Religious Studies',
-                'ধর্ম ও নৈতিক শিক্ষা' => 'Religious Studies',
-                'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic Studies',
-                'ইসলাম শিক্ষা' => 'Islamic Studies',
-                'হিন্দু ধর্ম ও নৈতিক শিক্ষা' => 'Hindu Studies',
-                'হিন্দু ধর্ম' => 'Hindu Studies',
-                'হিন্দু শিক্ষা' => 'Hindu Studies',
-                'ইসলাম / হিন্দু শিক্ষা' => 'Islamic / Hindu',
-                'ড্রইং' => 'Drawing',
-                'সাধারণ জ্ঞান' => 'General Knowledge',
-                'সমাজ' => 'Social Studies',
-                'সামাজিক বিজ্ঞান' => 'Social Science',
-                'বিজ্ঞান' => 'General Science',
-                'সাধারণ বিজ্ঞান' => 'General Science',
-                'বাংলাদেশ ও বিশ্বপরিচয়' => 'BGS',
-                'বাংলাদেশ ও বিশ্বপরিচয়' => 'BGS',
-                'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'BGS / Science',
-                'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'BGS / Science',
-                'শারীরিক শিক্ষা ও স্বাস্থ্য' => 'Physical Ed.',
-                'শারীরিক শিক্ষা' => 'Physical Ed.',
-                'চারু ও কারুকলা' => 'Arts & Crafts',
-                'কর্ম ও জীবনমুখী শিক্ষা' => 'Work & Life',
-                'গার্হস্থ্য বিজ্ঞান' => 'Home Science',
-                'তথ্য ও যোগাযোগ প্রযুক্তি' => 'ICT',
-                'কৃষি শিক্ষা' => 'Agriculture',
-                'জীববিজ্ঞান / ভূগোল' => 'Biology / Geography',
-                'জীব বিজ্ঞান / ভূগোল' => 'Biology / Geography',
-                'জীববিজ্ঞান' => 'Biology',
-                'জীব বিজ্ঞান' => 'Biology',
-                'ভূগোল' => 'Geography',
-                'রসায়ন / অর্থনীতি' => 'Chemistry / Econ',
-                'রসায়ন / অর্থনীতি' => 'Chemistry / Econ',
-                'পদার্থ / ইতিহাস' => 'Physics / History',
-                'উচ্চতর গণিত / কৃষি শিক্ষা' => 'Higher Math / Agri',
-                'উচ্চতর গণিত' => 'Higher Math',
-                'S.B.A' => 'S.B.A',
-            ];
-
-            if (isset($shortMap[$trimmed])) {
-                return $shortMap[$trimmed];
-            }
-
-            // Sort keys by string length descending to match longer compound phrases before substrings
-            uksort($shortMap, fn($a, $b) => mb_strlen($b) - mb_strlen($a));
-
-            foreach ($shortMap as $bn => $en) {
-                if (mb_strpos($trimmed, $bn) !== false) {
-                    return $en;
-                }
-            }
-
-            return $trimmed;
-        }
-
-        $map = [
-            'বাংলা' => 'Bangla',
-            'বাংলা ১ম পত্র' => 'Bangla 1st Paper',
-            'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
-            'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
-            'ইংরেজি' => 'English',
-            'ইংরেজী' => 'English',
-            'ইংরেজি ১ম পত্র' => 'English 1st Paper',
-            'ইংরেজী ১ম পত্র' => 'English 1st Paper',
-            'ইংরেজি ২য় পত্র' => 'English 2nd Paper',
-            'ইংরেজী ২য় পত্র' => 'English 2nd Paper',
-            'গণিত' => 'Mathematics',
-            'সাধারণ গণিত' => 'Mathematics',
-            'আরবী / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
-            'আরবি / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
-            'আরবী / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
-            'আরবি / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
-            'আরবী' => 'Arabic',
-            'আরবি' => 'Arabic',
-            'ধর্মশিক্ষা' => 'Religious Studies',
-            'ধর্ম শিক্ষা' => 'Religious Studies',
-            'ধর্ম ও নৈতিক শিক্ষা' => 'Religious & Moral Studies',
-            'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic & Moral Studies',
-            'ইসলাম শিক্ষা' => 'Islamic Studies',
-            'হিন্দু ধর্ম ও নৈতিক শিক্ষা' => 'Hindu & Moral Studies',
-            'হিন্দু ধর্ম' => 'Hindu Studies',
-            'হিন্দু শিক্ষা' => 'Hindu Studies',
-            'ইসলাম / হিন্দু শিক্ষা' => 'Islamic / Hindu Studies',
-            'ড্রইং' => 'Drawing',
-            'সাধারণ জ্ঞান' => 'General Knowledge',
-            'সমাজ' => 'Social Studies',
-            'সামাজিক বিজ্ঞান' => 'Social Science',
-            'বিজ্ঞান' => 'General Science',
-            'সাধারণ বিজ্ঞান' => 'General Science',
-            'বাংলাদেশ ও বিশ্বপরিচয়' => 'Bangladesh & Global Studies',
-            'বাংলাদেশ ও বিশ্বপরিচয়' => 'Bangladesh & Global Studies',
-            'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'Bangladesh & Global Studies',
-            'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'Bangladesh & Global Studies',
-            'শারীরিক শিক্ষা ও স্বাস্থ্য' => 'Physical Education & Health',
-            'শারীরিক শিক্ষা' => 'Physical Education',
-            'চারু ও কারুকলা' => 'Arts & Crafts',
-            'কর্ম ও জীবনমুখী শিক্ষা' => 'Work & Life Studies',
-            'গার্হস্থ্য বিজ্ঞান' => 'Home Science',
-            'তথ্য ও যোগাযোগ প্রযুক্তি' => 'Information & Communication Tech (ICT)',
-            'কৃষি শিক্ষা' => 'Agriculture Studies',
-            'জীববিজ্ঞান / ভূগোল' => 'Biology / Geography',
-            'জীব বিজ্ঞান / ভূগোল' => 'Biology / Geography',
-            'জীববিজ্ঞান' => 'Biology',
-            'জীব বিজ্ঞান' => 'Biology',
-            'ভূগোল' => 'Geography',
-            'রসায়ন / অর্থনীতি' => 'Chemistry / Economics',
-            'রসায়ন / অর্থনীতি' => 'Chemistry / Economics',
-            'পদার্থ / ইতিহাস' => 'Physics / History',
-            'উচ্চতর গণিত / কৃষি শিক্ষা' => 'Higher Math / Agriculture',
-            'উচ্চতর গণিত' => 'Higher Mathematics',
-            'S.B.A' => 'S.B.A',
-        ];
-
-        if (isset($map[$trimmed])) {
-            return $map[$trimmed];
-        }
-
-        // Sort keys by string length descending to match longer compound phrases before substrings
-        uksort($map, fn($a, $b) => mb_strlen($b) - mb_strlen($a));
-
-        // Partial match check
-        foreach ($map as $bn => $en) {
-            if (mb_strpos($trimmed, $bn) !== false) {
-                return $en;
-            }
-        }
-
-        return $trimmed;
+        return AcademicProgressReportService::formatSubjectName($name, $short);
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -44,10 +45,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $isWebsiteApi = static fn (Request $request): bool => $request->is('api/v1/website')
             || $request->is('api/v1/website/*');
 
-        $isStudentPortalApi = static fn (Request $request): bool => $request->is('api/v1/website/student')
-            || $request->is('api/v1/website/student/*');
+        $isPrivateWebsiteApi = static fn (Request $request): bool => $request->is('api/v1/website/student')
+            || $request->is('api/v1/website/student/*')
+            || $request->is('api/v1/website/results')
+            || $request->is('api/v1/website/results/*');
 
-        $privateNoStoreHeaders = static fn (Request $request): array => $isStudentPortalApi($request)
+        $privateNoStoreHeaders = static fn (Request $request): array => $isPrivateWebsiteApi($request)
             ? [
                 'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
                 'Pragma'                 => 'no-cache',
@@ -61,45 +64,45 @@ return Application::configure(basePath: dirname(__DIR__))
             || $request->is('ajax/*')
             || $request->is('api/*');
 
-        $exceptions->render(function (AuthenticationException $e, Request $request) use ($isWebsiteApi) {
+        $exceptions->render(function (AuthenticationException $e, Request $request) use ($isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Unauthorized request.',
                     'code'  => 'WEBSITE_API_UNAUTHORIZED',
-                ], 401);
+                ], 401, $privateNoStoreHeaders($request));
             }
 
             return null;
         });
 
-        $exceptions->render(function (NotFoundHttpException $e, Request $request) use ($isWebsiteApi) {
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) use ($isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Resource not found.',
                     'code'  => 'WEBSITE_API_NOT_FOUND',
-                ], 404);
+                ], 404, $privateNoStoreHeaders($request));
             }
 
             return null;
         });
 
-        $exceptions->render(function (MethodNotAllowedHttpException $e, Request $request) use ($isWebsiteApi) {
+        $exceptions->render(function (MethodNotAllowedHttpException $e, Request $request) use ($isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Method not allowed.',
                     'code'  => 'WEBSITE_API_METHOD_NOT_ALLOWED',
-                ], 405);
+                ], 405, $privateNoStoreHeaders($request));
             }
 
             return null;
         });
 
-        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($isWebsiteApi) {
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Too many requests.',
                     'code'  => 'WEBSITE_API_RATE_LIMITED',
-                ], 429);
+                ], 429, $privateNoStoreHeaders($request));
             }
 
             return null;
@@ -117,12 +120,12 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
-        $exceptions->render(function (AuthorizationException $e, Request $request) use ($isAjaxOrJson, $isWebsiteApi) {
+        $exceptions->render(function (AuthorizationException $e, Request $request) use ($isAjaxOrJson, $isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Forbidden.',
                     'code'  => 'WEBSITE_API_FORBIDDEN',
-                ], 403);
+                ], 403, $privateNoStoreHeaders($request));
             }
 
             if ($isAjaxOrJson($request)) {
@@ -136,12 +139,12 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
-        $exceptions->render(function (AccessDeniedHttpException $e, Request $request) use ($isAjaxOrJson, $isWebsiteApi) {
+        $exceptions->render(function (AccessDeniedHttpException $e, Request $request) use ($isAjaxOrJson, $isWebsiteApi, $privateNoStoreHeaders) {
             if ($isWebsiteApi($request)) {
                 return response()->json([
                     'error' => 'Forbidden.',
                     'code'  => 'WEBSITE_API_FORBIDDEN',
-                ], 403);
+                ], 403, $privateNoStoreHeaders($request));
             }
 
             if ($isAjaxOrJson($request)) {
@@ -157,6 +160,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Masked catch-all for `/api/v1/website/*` — never leak SQL, file paths, route names, or stack traces
         $exceptions->render(function (Throwable $e, Request $request) use ($isWebsiteApi, $privateNoStoreHeaders) {
+            if ($e instanceof HttpResponseException) {
+                return $e->getResponse();
+            }
+
             if (!$isWebsiteApi($request)) {
                 return null;
             }

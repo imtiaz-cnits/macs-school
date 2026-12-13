@@ -1,0 +1,882 @@
+<?php
+
+namespace App\Services\Results;
+
+use App\Models\Classes;
+use App\Models\Exam;
+use App\Models\ExamSchedule;
+use App\Models\Mark;
+use App\Models\Section;
+use App\Models\SessionYear;
+use App\Models\Student;
+use App\Models\Subject;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Barryvdh\DomPDF\PDF as DomPdfInstance;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Stateless, strictly read-only service powering both the ERP `/results/generate`
+ * Academic Progress Report PDF and the isolated Public Result Search PDF API.
+ */
+class AcademicProgressReportService
+{
+    /**
+     * Build a complete single-student Academic Progress Report payload for a given
+     * student, exam, and session year — safely supporting historical/promoted/inactive records.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function buildSingleStudentReport(
+        Student $student,
+        Exam $exam,
+        SessionYear $sessionYear,
+        ?int $historicalClassId = null,
+        ?int $historicalSectionId = null,
+        ?string $historicalRollNumber = null
+    ): ?array {
+        $displayStudent = clone $student;
+        $displayStudent->loadMissing(['schoolClass', 'branch', 'section', 'shift', 'sessionYear']);
+
+        $effectiveClassId = $historicalClassId ?? (int) $displayStudent->class_id;
+
+        if ($historicalClassId !== null && (int) $displayStudent->class_id !== $historicalClassId) {
+            $historicalClass = Classes::withoutGlobalScope('custom_order')->find($historicalClassId);
+            if ($historicalClass instanceof Classes) {
+                $displayStudent->class_id = $historicalClassId;
+                $displayStudent->setRelation('schoolClass', $historicalClass);
+            }
+        }
+
+        if ($historicalSectionId !== null && (int) ($displayStudent->section_id ?? 0) !== $historicalSectionId) {
+            $historicalSection = Section::find($historicalSectionId);
+            if ($historicalSection instanceof Section) {
+                $displayStudent->section_id = $historicalSectionId;
+                $displayStudent->setRelation('section', $historicalSection);
+            }
+        }
+
+        if ($historicalRollNumber !== null && trim($historicalRollNumber) !== '') {
+            $displayStudent->roll_number = trim($historicalRollNumber);
+        }
+
+        $branchId = $displayStudent->branch_id ? (int) $displayStudent->branch_id : null;
+        $schedules = $this->getClassSchedules($effectiveClassId, $branchId);
+        $topMarks = $this->getClassTopMarks((int) $sessionYear->id, $effectiveClassId, (int) $exam->id);
+        $totalClassStudents = $this->getTotalClassStudents($effectiveClassId, (int) $sessionYear->id, (int) $exam->id);
+        $meritMap = $this->getClassMeritMap((int) $sessionYear->id, $effectiveClassId, (int) $exam->id, true);
+
+        return $this->buildSingleReportData(
+            $displayStudent,
+            $exam,
+            $sessionYear,
+            $schedules,
+            $topMarks,
+            $totalClassStudents,
+            $this->resolveLogoPath(),
+            $this->resolveSignaturePath(),
+            $meritMap,
+            $historicalClassId
+        );
+    }
+
+    /**
+     * Build single student report data package (exact parity with ERP `/results/generate`).
+     *
+     * @param  mixed  $schedules
+     * @param  mixed  $topMarks
+     * @param  mixed  $precomputedMeritMap
+     * @return array<string, mixed>|null
+     */
+    public function buildSingleReportData(
+        Student $student,
+        Exam $exam,
+        SessionYear $sessionYear,
+        $schedules,
+        $topMarks,
+        int $totalClassStudents,
+        string $logoSrc,
+        string $signatureSrc,
+        $precomputedMeritMap = null,
+        ?int $classIdOverride = null
+    ): ?array {
+        $effectiveClassId = $classIdOverride ?? (int) $student->class_id;
+
+        $marks = Mark::with('subject')
+            ->where('student_id', $student->id)
+            ->where('exam_id', $exam->id)
+            ->where('session_year_id', $sessionYear->id)
+            ->when($classIdOverride !== null, static fn ($q) => $q->where('class_id', $classIdOverride))
+            ->whereHas('subject')
+            ->get();
+
+        if ($marks->isEmpty()) {
+            return null;
+        }
+
+        $subjectResults = [];
+        $totalMarks = 0.0;
+        $totalGradePoints = 0.0;
+        $hasFailed = false;
+
+        foreach ($marks as $mark) {
+            $subId = $mark->subject_id;
+            $fullMarks = isset($schedules[$subId]) ? (float) $schedules[$subId]->full_marks : 100.00;
+            if ($fullMarks <= 0) {
+                $fullMarks = 100.00;
+            }
+
+            $total = (float) $mark->total_mark;
+            $gradeInfo = $this->getGradeAndPoint($total, $fullMarks);
+
+            if ($gradeInfo['grade'] === 'F') {
+                $hasFailed = true;
+            }
+
+            $subjectResults[] = [
+                'subject_name' => self::formatSubjectName($mark->subject->subject_name),
+                'subject_code' => $mark->subject->subject_code ?? '',
+                'full_marks'   => (int) $fullMarks,
+                'ct_mark'      => (float) $mark->ct_mark,
+                'mcq_mark'     => (float) $mark->mcq_mark,
+                'written_mark' => (float) $mark->written_mark,
+                'total_mark'   => $total,
+                'letter_grade' => $gradeInfo['grade'],
+                'grade_point'  => $gradeInfo['point'],
+                'top_mark'     => (float) ($topMarks[$subId] ?? $total),
+            ];
+
+            $totalMarks += $total;
+            $totalGradePoints += $gradeInfo['point'];
+        }
+
+        // Ensure S.B.A is present in the report if not already entered in student's marks
+        $existingSubIds = $marks->pluck('subject_id')->toArray();
+        $sbaSubject = null;
+        $sbaSchedule = null;
+
+        if (isset($schedules)) {
+            foreach ($schedules as $sSubId => $sch) {
+                $schSub = $sch->subject ?? Subject::find($sSubId);
+                if ($schSub && stripos((string) $schSub->subject_name, 'S.B.A') !== false) {
+                    $sbaSubject = $schSub;
+                    $sbaSchedule = $sch;
+                    break;
+                }
+            }
+        }
+
+        if (!$sbaSubject) {
+            $sbaSubject = Subject::where('class_id', $effectiveClassId)
+                ->where('subject_name', 'like', '%S.B.A%')
+                ->first();
+        }
+
+        if ($sbaSubject && !in_array($sbaSubject->id, $existingSubIds, true)) {
+            $fullMarks = $sbaSchedule && $sbaSchedule->full_marks > 0 ? (float) $sbaSchedule->full_marks : 100.00;
+            $subjectResults[] = [
+                'subject_name' => self::formatSubjectName($sbaSubject->subject_name),
+                'subject_code' => $sbaSubject->subject_code ?? '',
+                'full_marks'   => (int) $fullMarks,
+                'ct_mark'      => 0.0,
+                'mcq_mark'     => 0.0,
+                'written_mark' => 0.0,
+                'total_mark'   => 0.0,
+                'letter_grade' => '-',
+                'grade_point'  => 0.0,
+                'top_mark'     => (float) ($topMarks[$sbaSubject->id] ?? 0.0),
+            ];
+        }
+
+        $gradedSubjects = array_filter($subjectResults, static fn (array $r): bool => $r['letter_grade'] !== '-');
+        $subjectCount = count($gradedSubjects);
+        $cgpa = (!$hasFailed && $subjectCount > 0) ? round($totalGradePoints / $subjectCount, 2) : 0.00;
+        $finalGrade = $hasFailed ? 'F' : $this->getFinalGrade($cgpa);
+        $remark = $this->getRemark($cgpa, $hasFailed);
+
+        $meritPosition = $this->calculateMeritPositions(
+            (int) $sessionYear->id,
+            $student->branch_id,
+            $effectiveClassId,
+            (int) $exam->id,
+            (int) $student->id,
+            $student->section_id,
+            $student->shift_id,
+            $precomputedMeritMap
+        );
+
+        $attendance = $this->getAttendanceForStudent((int) $student->id, (int) $sessionYear->id);
+        $photoSrc = $this->resolveStudentPhotoPath($student);
+
+        return [
+            'student'            => $student,
+            'exam'               => $exam,
+            'sessionYear'        => $sessionYear,
+            'subjectResults'     => $subjectResults,
+            'totalMarks'         => $totalMarks,
+            'cgpa'               => $cgpa,
+            'finalGrade'         => $finalGrade,
+            'remark'             => $remark,
+            'meritPosition'      => $meritPosition,
+            'attendance'         => $attendance,
+            'totalClassStudents' => $totalClassStudents,
+            'logoSrc'            => $logoSrc,
+            'photoSrc'           => $photoSrc,
+            'signatureSrc'       => $signatureSrc,
+        ];
+    }
+
+    /**
+     * Render one or more single-exam report packages using the exact ERP A4 Portrait template.
+     *
+     * @param  list<array<string, mixed>>  $reports
+     */
+    public function renderSingleReportPdf(array $reports): DomPdfInstance
+    {
+        $data = array_merge([
+            'reports' => $reports,
+        ], self::getFontPaths());
+
+        return Pdf::setPaper('a4', 'portrait')
+            ->loadView('pages.results.marksheet_single_pdf', $data);
+    }
+
+    /**
+     * Render a single-student report package directly to raw PDF binary bytes.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    public function renderSingleReportPdfBinary(array $report): string
+    {
+        return $this->renderSingleReportPdf([$report])->output();
+    }
+
+    public function getClassSchedules(int $classId, ?int $branchId = null): Collection
+    {
+        $schedules = ExamSchedule::where('class_id', $classId)
+            ->when($branchId, static fn ($q) => $q->where('branch_id', $branchId))
+            ->get()
+            ->keyBy('subject_id');
+
+        if ($schedules->isEmpty()) {
+            $schedules = ExamSchedule::where('class_id', $classId)->get()->keyBy('subject_id');
+        }
+
+        return $schedules;
+    }
+
+    public function getClassTopMarks(int $sessionYearId, int $classId, int $examId): Collection
+    {
+        return Mark::where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->where('exam_id', $examId)
+            ->whereHas('subject')
+            ->groupBy('subject_id')
+            ->selectRaw('subject_id, MAX(total_mark) as top_mark')
+            ->pluck('top_mark', 'subject_id');
+    }
+
+    public function getTotalClassStudents(int $classId, int $sessionYearId, ?int $examId = null): int
+    {
+        $activeCount = Student::where('status', 'Active')
+            ->where('class_id', $classId)
+            ->where('session_year_id', $sessionYearId)
+            ->count();
+
+        if ($activeCount > 0 || $examId === null) {
+            return $activeCount;
+        }
+
+        // Post-promotion historical cohort fallback: count distinct marked students in that exam/class
+        return (int) Mark::where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->where('exam_id', $examId)
+            ->distinct('student_id')
+            ->count('student_id');
+    }
+
+    /**
+     * @return array{grade: string, point: float, comment: string}
+     */
+    public function getGradeAndPoint(float $obtainedMarks, float $fullMarks): array
+    {
+        if ($fullMarks <= 0) {
+            $fullMarks = 100.00;
+        }
+        $pct = ($obtainedMarks / $fullMarks) * 100;
+
+        if ($pct >= 80) {
+            return ['grade' => 'A+', 'point' => 5.0, 'comment' => 'Excellent'];
+        }
+        if ($pct >= 70) {
+            return ['grade' => 'A',  'point' => 4.0, 'comment' => 'Very Good'];
+        }
+        if ($pct >= 60) {
+            return ['grade' => 'A-', 'point' => 3.5, 'comment' => 'Good'];
+        }
+        if ($pct >= 50) {
+            return ['grade' => 'B',  'point' => 3.0, 'comment' => 'Average'];
+        }
+        if ($pct >= 40) {
+            return ['grade' => 'C',  'point' => 2.0, 'comment' => 'Poor'];
+        }
+        if ($pct >= 33) {
+            return ['grade' => 'D',  'point' => 1.0, 'comment' => 'Very Poor'];
+        }
+
+        return ['grade' => 'F', 'point' => 0.0, 'comment' => 'Fail'];
+    }
+
+    public function getFinalGrade(float $cgpa): string
+    {
+        if ($cgpa >= 5.0) {
+            return 'A+';
+        }
+        if ($cgpa >= 4.0) {
+            return 'A';
+        }
+        if ($cgpa >= 3.5) {
+            return 'A-';
+        }
+        if ($cgpa >= 3.0) {
+            return 'B';
+        }
+        if ($cgpa >= 2.0) {
+            return 'C';
+        }
+        if ($cgpa >= 1.0) {
+            return 'D';
+        }
+
+        return 'F';
+    }
+
+    public function getRemark(float $gpa, bool $isFailed): string
+    {
+        if ($isFailed || $gpa == 0) {
+            return 'Fail';
+        }
+        if ($gpa >= 5.0) {
+            return 'Excellent';
+        }
+        if ($gpa >= 4.0) {
+            return 'Very Good';
+        }
+        if ($gpa >= 3.5) {
+            return 'Good';
+        }
+        if ($gpa >= 3.0) {
+            return 'Average';
+        }
+        if ($gpa >= 2.0) {
+            return 'Poor';
+        }
+
+        return 'Very Poor';
+    }
+
+    /**
+     * Precompute Section-wise, Shift-wise, and Class-wise dense merit ranks for a class.
+     *
+     * @return array<int, array{class_wise: int, section_wise: int, shift_wise: int}>
+     */
+    public function getClassMeritMap(
+        ?int $sessionYearId,
+        ?int $classId,
+        ?int $examId,
+        bool $fallbackToMarkedCohort = false
+    ): array {
+        if (!$examId || !$classId || !$sessionYearId) {
+            return [];
+        }
+
+        $allMarks = Mark::where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->where('exam_id', $examId)
+            ->whereHas('subject')
+            ->get();
+
+        if ($allMarks->isEmpty()) {
+            return [];
+        }
+
+        $students = Student::where('status', 'Active')
+            ->where('class_id', $classId)
+            ->where('session_year_id', $sessionYearId)
+            ->get();
+
+        $usingMarkedFallback = false;
+        if ($students->isEmpty() && $fallbackToMarkedCohort) {
+            $markedStudentIds = $allMarks->pluck('student_id')->unique()->values();
+            $students = Student::whereIn('id', $markedStudentIds)->get();
+            $usingMarkedFallback = true;
+        }
+
+        $marksByStudent = $allMarks->groupBy('student_id');
+        $scores = [];
+
+        foreach ($students as $st) {
+            $stMarks = $marksByStudent->get($st->id);
+            if (!$stMarks || $stMarks->isEmpty()) {
+                continue;
+            }
+
+            $total = $stMarks->sum('total_mark');
+            $points = $stMarks->sum('grade_point');
+            $count = $stMarks->count();
+            $failed = $stMarks->contains(static fn ($m): bool => $m->letter_grade === 'F' || $m->letter_grade === 'Fail');
+
+            $gpa = (!$failed && $count > 0) ? ($points / $count) : 0.00;
+            $firstMarkSectionId = $stMarks->first()?->section_id;
+
+            $scores[] = [
+                'student_id' => $st->id,
+                'section_id' => $usingMarkedFallback ? ($firstMarkSectionId ?? $st->section_id) : $st->section_id,
+                'shift_id'   => $st->shift_id,
+                'failed'     => $failed,
+                'gpa'        => $gpa,
+                'total'      => $total,
+            ];
+        }
+
+        usort($scores, static function (array $a, array $b): int {
+            $aFail = ($a['failed'] ?? false);
+            $bFail = ($b['failed'] ?? false);
+            if ($aFail !== $bFail) {
+                return $aFail ? 1 : -1;
+            }
+            if ($a['gpa'] == $b['gpa']) {
+                return $b['total'] <=> $a['total'];
+            }
+
+            return $b['gpa'] <=> $a['gpa'];
+        });
+
+        $merits = [];
+        $currentClassRank = 0;
+        $prevClassScore = null;
+
+        $secRanks = [];
+        $prevSecScores = [];
+
+        $shiftRanks = [];
+        $prevShiftScores = [];
+
+        foreach ($scores as $s) {
+            $secId = $s['section_id'] ?? 0;
+            $shId = $s['shift_id'] ?? 0;
+            $scoreKey = ($s['failed'] ? 'FAIL_' : 'PASS_') . ((float) $s['gpa']) . '_' . ((float) $s['total']);
+
+            if ($scoreKey !== $prevClassScore) {
+                $currentClassRank++;
+                $prevClassScore = $scoreKey;
+            }
+
+            if (!isset($secRanks[$secId])) {
+                $secRanks[$secId] = 1;
+                $prevSecScores[$secId] = $scoreKey;
+            } elseif ($scoreKey !== $prevSecScores[$secId]) {
+                $secRanks[$secId]++;
+                $prevSecScores[$secId] = $scoreKey;
+            }
+
+            if (!isset($shiftRanks[$shId])) {
+                $shiftRanks[$shId] = 1;
+                $prevShiftScores[$shId] = $scoreKey;
+            } elseif ($scoreKey !== $prevShiftScores[$shId]) {
+                $shiftRanks[$shId]++;
+                $prevShiftScores[$shId] = $scoreKey;
+            }
+
+            $merits[$s['student_id']] = [
+                'class_wise'   => $currentClassRank,
+                'section_wise' => $secRanks[$secId],
+                'shift_wise'   => $shiftRanks[$shId],
+            ];
+        }
+
+        return $merits;
+    }
+
+    /**
+     * @param  mixed  $precomputedMap
+     * @return array{class_wise: int|string, section_wise: int|string, shift_wise: int|string}
+     */
+    public function calculateMeritPositions(
+        $sessionYearId,
+        $branchId,
+        $classId,
+        $examId,
+        $studentId,
+        $sectionId,
+        $shiftId,
+        $precomputedMap = null,
+        bool $fallbackToMarkedCohort = false
+    ): array {
+        if ($precomputedMap !== null) {
+            return $precomputedMap[$studentId] ?? ['class_wise' => '-', 'section_wise' => '-', 'shift_wise' => '-'];
+        }
+
+        $map = $this->getClassMeritMap(
+            $sessionYearId ? (int) $sessionYearId : null,
+            $classId ? (int) $classId : null,
+            $examId ? (int) $examId : null,
+            $fallbackToMarkedCohort
+        );
+
+        return $map[$studentId] ?? ['class_wise' => '-', 'section_wise' => '-', 'shift_wise' => '-'];
+    }
+
+    /**
+     * @return array{working_days: string, present: string, absent: string}
+     */
+    public function getAttendanceForStudent(int $studentId, int $sessionYearId): array
+    {
+        return [
+            'working_days' => '',
+            'present'      => '',
+            'absent'       => '',
+        ];
+    }
+
+    public function resolveLogoPath(): string
+    {
+        $logoPath = public_path('img/macs_logo.jpeg');
+        if (file_exists($logoPath)) {
+            return str_replace('\\', '/', $logoPath);
+        }
+        $fallbackPng = public_path('img/logo.png');
+        if (file_exists($fallbackPng)) {
+            return str_replace('\\', '/', $fallbackPng);
+        }
+
+        return '';
+    }
+
+    public function resolveSignaturePath(): string
+    {
+        $path = public_path('img/signature.png');
+        if (file_exists($path)) {
+            return str_replace('\\', '/', $path);
+        }
+
+        return '';
+    }
+
+    /**
+     * Safely resolve a student's local photo path for DomPDF rendering:
+     * 1) Uploaded `student_photos/...` on `public` disk (strict traversal + MIME + magic-byte check)
+     * 2) Safe static file under `public/` (e.g. `img/boy.png`)
+     * 3) Gender-aware fallback to `public/img/{girl|boy}_thumb.png` -> `{girl|boy}.png` -> `boy.png`
+     */
+    public function resolveStudentPhotoPath(Student $student): string
+    {
+        $rawPhoto = $student->getRawOriginal('photo');
+        if (is_string($rawPhoto)) {
+            $trimmed = trim($rawPhoto);
+
+            if ($this->isSafeRelativePhotoPath($trimmed)) {
+                // Case A: Uploaded student photo stored on `public` disk (`storage/app/public/student_photos/...`)
+                if (str_starts_with($trimmed, 'student_photos/')) {
+                    $disk = Storage::disk('public');
+                    if ($disk->exists($trimmed)) {
+                        $absolute = $disk->path($trimmed);
+                        if ($this->isValidatedLocalImageInsideRoot($absolute, base_path())) {
+                            return str_replace('\\', '/', $absolute);
+                        }
+                    }
+                }
+
+                // Case B: Direct public asset path — prefer lightweight thumbnails for default avatars (24 KB vs 1.8 MB)
+                $optimizedPublicPath = match (strtolower($trimmed)) {
+                    'img/boy.png'  => 'img/boy_thumb.png',
+                    'img/girl.png' => 'img/girl_thumb.png',
+                    default        => $trimmed,
+                };
+                foreach (array_unique([$optimizedPublicPath, $trimmed]) as $publicRel) {
+                    $publicCandidate = public_path($publicRel);
+                    if ($this->isValidatedLocalImageInsideRoot($publicCandidate, public_path())) {
+                        return str_replace('\\', '/', $publicCandidate);
+                    }
+                }
+            }
+        }
+
+        $isFemale = isset($student->gender) && strtolower((string) $student->gender) === 'female';
+        $thumbName = $isFemale ? 'img/girl_thumb.png' : 'img/boy_thumb.png';
+        $fallbackName = $isFemale ? 'img/girl.png' : 'img/boy.png';
+
+        foreach ([$thumbName, $fallbackName, 'img/boy_thumb.png', 'img/boy.png'] as $fallback) {
+            $candidate = public_path($fallback);
+            if (file_exists($candidate) && is_file($candidate)) {
+                return str_replace('\\', '/', $candidate);
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Helper to return absolute TrueType font paths formatted for DomPDF CSS.
+     *
+     * @return array<string, string>
+     */
+    public static function getFontPaths(): array
+    {
+        return [
+            'fontInterRegular'   => str_replace('\\', '/', public_path('fonts/Inter-Regular.ttf')),
+            'fontInterSemiBold'  => str_replace('\\', '/', public_path('fonts/Inter-SemiBold.ttf')),
+            'fontInterBold'      => str_replace('\\', '/', public_path('fonts/Inter-Bold.ttf')),
+            'fontInterExtraBold' => str_replace('\\', '/', public_path('fonts/Inter-ExtraBold.ttf')),
+            'fontNotoRegular'    => str_replace('\\', '/', public_path('fonts/NotoSerifBengali-Regular.ttf')),
+            'fontNotoBold'       => str_replace('\\', '/', public_path('fonts/NotoSerifBengali-Bold.ttf')),
+        ];
+    }
+
+    /**
+     * Map database Bengali subject names to clean English titles for marksheet and tabulation rendering.
+     */
+    public static function formatSubjectName(?string $name, bool $short = false): string
+    {
+        if (empty($name)) {
+            return '';
+        }
+
+        $trimmed = trim((string) preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', $name)));
+        $trimmed = strtr($trimmed, [
+            "\xe0\xa6\xaf\xe0\xa6\xbc" => "\xe0\xa7\x9f",
+            "\xe0\xa6\xa1\xe0\xa6\xbc" => "\xe0\xa7\x9c",
+            "\xe0\xa6\xa2\xe0\xa6\xbc" => "\xe0\xa7\x9d",
+            "\xe0\xa7\x87\xe0\xa6\xbe" => "\xe0\xa7\x8b",
+            "\xe0\xa7\x87\xe0\xa7\x97" => "\xe0\xa7\x8c",
+        ]);
+
+        if ($short) {
+            $shortMap = [
+                'বাংলা' => 'Bangla',
+                'বাংলা ১ম পত্র' => 'Bangla 1st Paper',
+                'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
+                'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
+                'ইংরেজি' => 'English',
+                'ইংরেজী' => 'English',
+                'ইংরেজি ১ম পত্র' => 'English 1st Paper',
+                'ইংরেজী ১ম পত্র' => 'English 1st Paper',
+                'ইংরেজি ২য় পত্র' => 'English 2nd Paper',
+                'ইংরেজী ২য় পত্র' => 'English 2nd Paper',
+                'গণিত' => 'Mathematics',
+                'সাধারণ গণিত' => 'Mathematics',
+                'আরবী / ধর্মশিক্ষা' => 'Arabic / Islamic',
+                'আরবি / ধর্মশিক্ষা' => 'Arabic / Islamic',
+                'আরবী / ধর্ম শিক্ষা' => 'Arabic / Islamic',
+                'আরবি / ধর্ম শিক্ষা' => 'Arabic / Islamic',
+                'আরবী' => 'Arabic',
+                'আরবি' => 'Arabic',
+                'ধর্মশিক্ষা' => 'Religious Studies',
+                'ধর্ম শিক্ষা' => 'Religious Studies',
+                'ধর্ম ও নৈতিক শিক্ষা' => 'Religious Studies',
+                'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic Studies',
+                'ইসলাম শিক্ষা' => 'Islamic Studies',
+                'হিন্দু ধর্ম ও নৈতিক শিক্ষা' => 'Hindu Studies',
+                'হিন্দু ধর্ম' => 'Hindu Studies',
+                'হিন্দু শিক্ষা' => 'Hindu Studies',
+                'ইসলাম / হিন্দু শিক্ষা' => 'Islamic / Hindu',
+                'ড্রইং' => 'Drawing',
+                'সাধারণ জ্ঞান' => 'General Knowledge',
+                'সমাজ' => 'Social Studies',
+                'সামাজিক বিজ্ঞান' => 'Social Science',
+                'বিজ্ঞান' => 'General Science',
+                'সাধারণ বিজ্ঞান' => 'General Science',
+                'বাংলাদেশ ও বিশ্বপরিচয়' => 'BGS',
+                'বাংলাদেশ ও বিশ্বপরিচয়' => 'BGS',
+                'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'BGS / Science',
+                'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'BGS / Science',
+                'শারীরিক শিক্ষা ও স্বাস্থ্য' => 'Physical Ed.',
+                'শারীরিক শিক্ষা' => 'Physical Ed.',
+                'চারু ও কারুকলা' => 'Arts & Crafts',
+                'কর্ম ও জীবনমুখী শিক্ষা' => 'Work & Life',
+                'গার্হস্থ্য বিজ্ঞান' => 'Home Science',
+                'তথ্য ও যোগাযোগ প্রযুক্তি' => 'ICT',
+                'কৃষি শিক্ষা' => 'Agriculture',
+                'জীববিজ্ঞান / ভূগোল' => 'Biology / Geography',
+                'জীব বিজ্ঞান / ভূগোল' => 'Biology / Geography',
+                'জীববিজ্ঞান' => 'Biology',
+                'জীব বিজ্ঞান' => 'Biology',
+                'ভূগোল' => 'Geography',
+                'রসায়ন / অর্থনীতি' => 'Chemistry / Econ',
+                'রসায়ন / অর্থনীতি' => 'Chemistry / Econ',
+                'পদার্থ / ইতিহাস' => 'Physics / History',
+                'উচ্চতর গণিত / কৃষি শিক্ষা' => 'Higher Math / Agri',
+                'উচ্চতর গণিত' => 'Higher Math',
+                'S.B.A' => 'S.B.A',
+            ];
+
+            if (isset($shortMap[$trimmed])) {
+                return $shortMap[$trimmed];
+            }
+
+            uksort($shortMap, static fn (string $a, string $b): int => mb_strlen($b) - mb_strlen($a));
+
+            foreach ($shortMap as $bn => $en) {
+                if (mb_strpos($trimmed, $bn) !== false) {
+                    return $en;
+                }
+            }
+
+            return $trimmed;
+        }
+
+        $map = [
+            'বাংলা' => 'Bangla',
+            'বাংলা ১ম পত্র' => 'Bangla 1st Paper',
+            'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
+            'বাংলা ২য় পত্র' => 'Bangla 2nd Paper',
+            'ইংরেজি' => 'English',
+            'ইংরেজী' => 'English',
+            'ইংরেজি ১ম পত্র' => 'English 1st Paper',
+            'ইংরেজী ১ম পত্র' => 'English 1st Paper',
+            'ইংরেজি ২য় পত্র' => 'English 2nd Paper',
+            'ইংরেজী ২য় পত্র' => 'English 2nd Paper',
+            'গণিত' => 'Mathematics',
+            'সাধারণ গণিত' => 'Mathematics',
+            'আরবী / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবি / ধর্মশিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবী / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবি / ধর্ম শিক্ষা' => 'Arabic & Islamic Studies',
+            'আরবী' => 'Arabic',
+            'আরবি' => 'Arabic',
+            'ধর্মশিক্ষা' => 'Religious Studies',
+            'ধর্ম শিক্ষা' => 'Religious Studies',
+            'ধর্ম ও নৈতিক শিক্ষা' => 'Religious & Moral Studies',
+            'ইসলাম ও নৈতিক শিক্ষা' => 'Islamic & Moral Studies',
+            'ইসলাম শিক্ষা' => 'Islamic Studies',
+            'হিন্দু ধর্ম ও নৈতিক শিক্ষা' => 'Hindu & Moral Studies',
+            'হিন্দু ধর্ম' => 'Hindu Studies',
+            'হিন্দু শিক্ষা' => 'Hindu Studies',
+            'ইসলাম / হিন্দু শিক্ষা' => 'Islamic / Hindu Studies',
+            'ড্রইং' => 'Drawing',
+            'সাধারণ জ্ঞান' => 'General Knowledge',
+            'সমাজ' => 'Social Studies',
+            'সামাজিক বিজ্ঞান' => 'Social Science',
+            'বিজ্ঞান' => 'General Science',
+            'সাধারণ বিজ্ঞান' => 'General Science',
+            'বাংলাদেশ ও বিশ্বপরিচয়' => 'Bangladesh & Global Studies',
+            'বাংলাদেশ ও বিশ্বপরিচয়' => 'Bangladesh & Global Studies',
+            'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'Bangladesh & Global Studies',
+            'বাংলাদেশ ও বিশ্বপরিচয় / সাধারণ বিজ্ঞান' => 'Bangladesh & Global Studies',
+            'শারীরিক শিক্ষা ও স্বাস্থ্য' => 'Physical Education & Health',
+            'শারীরিক শিক্ষা' => 'Physical Education',
+            'চারু ও কারুকলা' => 'Arts & Crafts',
+            'কর্ম ও জীবনমুখী শিক্ষা' => 'Work & Life Studies',
+            'গার্হস্থ্য বিজ্ঞান' => 'Home Science',
+            'তথ্য ও যোগাযোগ প্রযুক্তি' => 'Information & Communication Tech (ICT)',
+            'কৃষি শিক্ষা' => 'Agriculture Studies',
+            'জীববিজ্ঞান / ভূগোল' => 'Biology / Geography',
+            'জীব বিজ্ঞান / ভূগোল' => 'Biology / Geography',
+            'জীববিজ্ঞান' => 'Biology',
+            'জীব বিজ্ঞান' => 'Biology',
+            'ভূগোল' => 'Geography',
+            'রসায়ন / অর্থনীতি' => 'Chemistry / Economics',
+            'রসায়ন / অর্থনীতি' => 'Chemistry / Economics',
+            'পদার্থ / ইতিহাস' => 'Physics / History',
+            'উচ্চতর গণিত / কৃষি শিক্ষা' => 'Higher Math / Agriculture',
+            'উচ্চতর গণিত' => 'Higher Mathematics',
+            'S.B.A' => 'S.B.A',
+        ];
+
+        if (isset($map[$trimmed])) {
+            return $map[$trimmed];
+        }
+
+        uksort($map, static fn (string $a, string $b): int => mb_strlen($b) - mb_strlen($a));
+
+        foreach ($map as $bn => $en) {
+            if (mb_strpos($trimmed, $bn) !== false) {
+                return $en;
+            }
+        }
+
+        return $trimmed;
+    }
+
+    private function isSafeRelativePhotoPath(string $path): bool
+    {
+        if (
+            $path === ''
+            || str_contains($path, "\0")
+            || str_contains($path, '\\')
+            || str_contains($path, '..')
+            || str_starts_with($path, '/')
+            || preg_match('/^[A-Za-z0-9._\/-]+$/', $path) !== 1
+        ) {
+            return false;
+        }
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isValidatedLocalImageInsideRoot(string $absolutePath, string $allowedRoot): bool
+    {
+        if (!is_file($absolutePath) || !is_readable($absolutePath)) {
+            return false;
+        }
+
+        $realFile = realpath($absolutePath);
+        $realRoot = realpath($allowedRoot);
+        if ($realFile === false || $realRoot === false) {
+            return false;
+        }
+
+        $normFile = strtolower(str_replace('\\', '/', $realFile));
+        $normRoot = rtrim(strtolower(str_replace('\\', '/', $realRoot)), '/') . '/';
+        if (!str_starts_with($normFile, $normRoot)) {
+            return false;
+        }
+
+        return $this->detectValidatedImageMime($realFile) !== null;
+    }
+
+    /**
+     * Verify BOTH binary magic bytes AND finfo MIME type for JPEG/PNG/WebP (rejects SVG/HTML/XML).
+     */
+    private function detectValidatedImageMime(string $absolutePath): ?string
+    {
+        $handle = @fopen($absolutePath, 'rb');
+        if ($handle === false) {
+            return null;
+        }
+
+        $header = fread($handle, 16);
+        fclose($handle);
+
+        if (!is_string($header) || strlen($header) < 12) {
+            return null;
+        }
+
+        $magicMime = null;
+        if (str_starts_with($header, "\xFF\xD8\xFF")) {
+            $magicMime = 'image/jpeg';
+        } elseif (str_starts_with($header, "\x89PNG\r\n\x1A\n")) {
+            $magicMime = 'image/png';
+        } elseif (str_starts_with($header, 'RIFF') && substr($header, 8, 4) === 'WEBP') {
+            $magicMime = 'image/webp';
+        }
+
+        if ($magicMime === null) {
+            return null;
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detected = $finfo->file($absolutePath);
+        if (!is_string($detected) || !in_array($detected, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            return null;
+        }
+
+        return $detected === $magicMime ? $magicMime : null;
+    }
+}

@@ -8,6 +8,7 @@ use App\Models\Exam;
 use App\Models\SessionYear;
 use App\Models\User;
 use App\Services\Website\WebResultPublishService;
+use App\Services\Website\WebsiteRevalidationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -16,6 +17,7 @@ class WebResultPublishController extends Controller
 {
     public function __construct(
         private readonly WebResultPublishService $publishService,
+        private readonly WebsiteRevalidationService $revalidationService,
     ) {
     }
 
@@ -87,6 +89,8 @@ class WebResultPublishController extends Controller
             $request->boolean('confirm_incomplete')
         );
 
+        $this->revalidationService->revalidateAfterCommit(['results-filters'], 'expire', ['/']);
+
         return redirect()
             ->route('website.results.index', $this->buildRedirectParams($request, $exam))
             ->with('success', "Published \"{$exam->name}\" results for Class {$class->class_name} to the Student Portal.");
@@ -112,6 +116,8 @@ class WebResultPublishController extends Controller
             $actor,
             isset($validated['publish_note']) ? (string) $validated['publish_note'] : null
         );
+
+        $this->revalidationService->revalidateAfterCommit(['results-filters'], 'expire', ['/']);
 
         return redirect()
             ->route('website.results.index', $this->buildRedirectParams($request, $exam))
@@ -146,6 +152,8 @@ class WebResultPublishController extends Controller
                 ->route('website.results.index', $redirectParams)
                 ->with('warning', "No unpublished ready classes were found for \"{$exam->name}\".{$skippedNote}");
         }
+
+        $this->revalidationService->revalidateAfterCommit(['results-filters'], 'expire', ['/']);
 
         $classesText = implode(', ', $result['classNames']);
 

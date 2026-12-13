@@ -58,6 +58,7 @@
         'website.notices.view', 'website.notices.manage',
         'website.events.view', 'website.events.manage',
         'website.results.view', 'website.results.manage',
+        'website.admissions.view', 'website.admissions.manage',
         'website.cache.revalidate',
     ]);
 
@@ -597,6 +598,11 @@
                         <span>Published Results</span>
                     </a>
                     @endif
+                    @if($canAny(['website.admissions.view', 'website.admissions.manage']))
+                    <a href="{{ route('website.admissions.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
+                        <span>Online Admissions</span>
+                    </a>
+                    @endif
                 </div>
             </div>
             @endif
@@ -1065,6 +1071,12 @@
             <a href="{{ route('website.results.index') }}" class="sidebar-link {{ request()->routeIs('website.results.*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path stroke-linecap="round" stroke-linejoin="round" d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
                 <span class="sidebar-text">Published Results</span>
+            </a>
+            @endif
+            @if($canAny(['website.admissions.view', 'website.admissions.manage']))
+            <a href="{{ route('website.admissions.index') }}" class="sidebar-link {{ request()->routeIs('website.admissions.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 11l2 2 4-4"/></svg>
+                <span class="sidebar-text">Online Admissions</span>
             </a>
             @endif
         </div>

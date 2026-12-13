@@ -49,4 +49,26 @@ return [
         // 'portal_published' (default, fail-closed via web_published_results) | 'published_only' (exams.status = 'published') | 'marks_present' (legacy)
         'results_visibility'      => env('WEBSITE_STUDENT_RESULTS_VISIBILITY', 'portal_published'),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Public Dynamic Result Search & Official Progress Report PDF
+    |--------------------------------------------------------------------------
+    */
+    'public_results' => [
+        'rate_limit_per_minute'     => (int) env('WEBSITE_PUBLIC_RESULTS_RATE_PER_MIN', 10),
+        'rate_limit_per_hour'       => (int) env('WEBSITE_PUBLIC_RESULTS_RATE_PER_HOUR', 40),
+        'include_inactive_students' => (bool) env('WEBSITE_PUBLIC_RESULTS_INCLUDE_INACTIVE', true),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Isolated Public Online Admission Applications
+    |--------------------------------------------------------------------------
+    */
+    'admissions' => [
+        'private_disk'           => 'local',
+        'rate_limit_per_10_min'  => (int) env('WEBSITE_ADMISSIONS_RATE_PER_10_MIN', 5),
+        'rate_limit_per_day'     => (int) env('WEBSITE_ADMISSIONS_RATE_PER_DAY', 15),
+    ],
 ];

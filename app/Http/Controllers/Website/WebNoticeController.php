@@ -337,17 +337,18 @@ class WebNoticeController extends Controller
     public function revalidateCache(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'scope' => ['nullable', Rule::in(['all', 'notices', 'events'])],
+            'scope' => ['nullable', Rule::in(['all', 'notices', 'events', 'results'])],
         ]);
 
         $scope = (string) ($validated['scope'] ?? 'all');
         $tags = match ($scope) {
             'notices' => ['notices', 'ticker'],
             'events'  => ['events'],
-            default   => ['notices', 'ticker', 'events'],
+            'results' => ['results-filters'],
+            default   => ['notices', 'ticker', 'events', 'results-filters'],
         };
 
-        $paths = ['/', '/notices'];
+        $paths = $scope === 'results' ? ['/'] : ['/', '/notices'];
         $result = $this->revalidationService->revalidate($tags, 'expire', $paths);
 
         $this->activityLogger->logAction(

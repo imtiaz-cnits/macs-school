@@ -19,4 +19,16 @@ Route::prefix('v1/website/student')
     ->middleware(['website.api'])
     ->group(base_path('routes/student_portal_api.php'));
 
+// Isolated Public Dynamic Result Search & Official PDF API (`/api/v1/website/results/*`)
+// `website.api` runs BEFORE per-client-IP PDF throttles so X-Forwarded-Client-IP is HMAC-verified.
+Route::prefix('v1/website/results')
+    ->middleware(['website.api'])
+    ->group(base_path('routes/public_results_api.php'));
+
+// Isolated Public Online Admission Submission API (`/api/v1/website/admissions/*`)
+// `website.api` runs BEFORE per-client-IP anti-spam throttle.
+Route::prefix('v1/website/admissions')
+    ->middleware(['website.api'])
+    ->group(base_path('routes/public_admissions_api.php'));
+
 

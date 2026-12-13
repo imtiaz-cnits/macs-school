@@ -218,6 +218,8 @@ return [
         ['slug' => 'website.cache.revalidate', 'name' => 'Trigger Public Website Cache Sync', 'module' => 'Website Management', 'submenu' => 'Website Sync',      'action' => 'Revalidate', 'sort_order' => 1440, 'default_roles' => ['admin', 'principal']],
         ['slug' => 'website.results.view',     'name' => 'View Published Portal Results',     'module' => 'Website Management', 'submenu' => 'Published Results', 'action' => 'View',       'sort_order' => 1450, 'default_roles' => ['admin', 'principal', 'office-assistant']],
         ['slug' => 'website.results.manage',   'name' => 'Publish & Unpublish Portal Results','module' => 'Website Management', 'submenu' => 'Published Results', 'action' => 'Manage',     'sort_order' => 1460, 'default_roles' => ['admin', 'principal']],
+        ['slug' => 'website.admissions.view',  'name' => 'View Online Admission Applications','module' => 'Website Management', 'submenu' => 'Online Admissions', 'action' => 'View',       'sort_order' => 1470, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.admissions.manage','name' => 'Review & Manage Online Admissions', 'module' => 'Website Management', 'submenu' => 'Online Admissions', 'action' => 'Manage',     'sort_order' => 1480, 'default_roles' => ['admin', 'principal', 'office-assistant']],
     ],
 
     /*

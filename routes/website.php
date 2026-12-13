@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Website\WebAdmissionController;
 use App\Http\Controllers\Website\WebEventController;
 use App\Http\Controllers\Website\WebNoticeController;
 use App\Http\Controllers\Website\WebResultPublishController;
@@ -60,6 +61,30 @@ Route::middleware('macs.permission:website.results.manage')->group(function (): 
     Route::post('/results/publish', [WebResultPublishController::class, 'publish'])->name('results.publish');
     Route::post('/results/unpublish', [WebResultPublishController::class, 'unpublish'])->name('results.unpublish');
     Route::post('/results/bulk-publish', [WebResultPublishController::class, 'bulkPublish'])->name('results.bulk-publish');
+});
+
+// Website Online Admission Applications (Isolated `web_admission_applications`)
+Route::get('/admissions', [WebAdmissionController::class, 'index'])
+    ->middleware('macs.permission:website.admissions.view|website.admissions.manage')
+    ->name('admissions.index');
+
+Route::get('/admissions/{webAdmission}/photo', [WebAdmissionController::class, 'previewPhoto'])
+    ->whereNumber('webAdmission')
+    ->middleware('macs.permission:website.admissions.view|website.admissions.manage')
+    ->name('admissions.photo');
+
+Route::get('/admissions/{webAdmission}/document', [WebAdmissionController::class, 'downloadDocument'])
+    ->whereNumber('webAdmission')
+    ->middleware('macs.permission:website.admissions.view|website.admissions.manage')
+    ->name('admissions.document');
+
+Route::middleware('macs.permission:website.admissions.manage')->group(function (): void {
+    Route::patch('/admissions/{webAdmission}/status', [WebAdmissionController::class, 'updateStatus'])
+        ->whereNumber('webAdmission')
+        ->name('admissions.update_status');
+    Route::delete('/admissions/{webAdmission}', [WebAdmissionController::class, 'destroy'])
+        ->whereNumber('webAdmission')
+        ->name('admissions.destroy');
 });
 
 // Manual Public Website Cache Revalidation Trigger

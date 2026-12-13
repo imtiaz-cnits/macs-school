@@ -97,6 +97,66 @@ class AppServiceProvider extends ServiceProvider
             });
         });
 
+        // Dedicated per-client-IP anti-scraping rate limiter for Public Result PDF generation
+        // Runs AFTER `website.api` HMAC verification so X-Forwarded-Client-IP is trusted from Next.js BFF only.
+        RateLimiter::for('website-public-result-pdf', static function (Request $request): array {
+            /** @var StudentPortalAuthService $authService */
+            $authService = app(StudentPortalAuthService::class);
+            $ipHash = $authService->hashValue($authService->extractClientIp($request));
+
+            $perMinute = max(1, (int) config('website.public_results.rate_limit_per_minute', 10));
+            $perHour = max($perMinute, (int) config('website.public_results.rate_limit_per_hour', 40));
+
+            $responder = static function (Request $req, array $headers) {
+                $retryAfter = (int) ($headers['Retry-After'] ?? 60);
+
+                return response()->json([
+                    'error'             => 'Too many result lookups. Please try again shortly.',
+                    'code'              => 'PUBLIC_RESULT_RATE_LIMITED',
+                    'retryAfterSeconds' => max(1, $retryAfter),
+                ], 429, array_merge($headers, [
+                    'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
+                    'Pragma'                 => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]));
+            };
+
+            return [
+                Limit::perMinute($perMinute)->by("wprp:min:{$ipHash}")->response($responder),
+                Limit::perHour($perHour)->by("wprp:hr:{$ipHash}")->response($responder),
+            ];
+        });
+
+        // Dedicated per-client-IP anti-spam rate limiter for Public Online Admission submissions
+        // Runs AFTER `website.api` HMAC verification so X-Forwarded-Client-IP is trusted from Next.js BFF only.
+        RateLimiter::for('website-public-admission-submit', static function (Request $request): array {
+            /** @var StudentPortalAuthService $authService */
+            $authService = app(StudentPortalAuthService::class);
+            $ipHash = $authService->hashValue($authService->extractClientIp($request));
+
+            $per10Min = max(1, (int) config('website.admissions.rate_limit_per_10_min', 5));
+            $perDay = max($per10Min, (int) config('website.admissions.rate_limit_per_day', 15));
+
+            $responder = static function (Request $req, array $headers) {
+                $retryAfter = (int) ($headers['Retry-After'] ?? 600);
+
+                return response()->json([
+                    'error'             => 'Too many admission applications submitted. Please try again later.',
+                    'code'              => 'ADMISSION_RATE_LIMITED',
+                    'retryAfterSeconds' => max(1, $retryAfter),
+                ], 429, array_merge($headers, [
+                    'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
+                    'Pragma'                 => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]));
+            };
+
+            return [
+                Limit::perMinutes(10, $per10Min)->by("wpa:10m:{$ipHash}")->response($responder),
+                Limit::perDay($perDay)->by("wpa:day:{$ipHash}")->response($responder),
+            ];
+        });
+
         // Super Admin unrestricted Gate bypass (always blocked if suspended)
         Gate::before(static function ($user, string $ability): ?bool {
             if ($user instanceof User && $user->isSuperAdmin() && $user->suspended_at === null) {
