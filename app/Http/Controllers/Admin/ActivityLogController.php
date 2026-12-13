@@ -34,6 +34,7 @@ class ActivityLogController extends Controller
         'Academic',
         'SMS',
         'Inventory',
+        'Website',
         'System',
     ];
 

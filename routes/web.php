@@ -845,3 +845,11 @@ Route::prefix('admin')->middleware(['auth'])->group(function () {
         Route::get('/{id}', [ActivityLogController::class, 'show'])->whereNumber('id')->name('show');
     });
 });
+
+// =======================================================
+// Isolated Public Website Management Module (`/website/*`)
+// =======================================================
+Route::middleware(['auth'])
+    ->prefix('website')
+    ->name('website.')
+    ->group(base_path('routes/website.php'));

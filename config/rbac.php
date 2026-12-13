@@ -209,6 +209,15 @@ return [
         ['slug' => 'admin.users.delete',  'name' => 'Delete Lower-Tier Users',               'module' => 'Administration', 'submenu' => 'Users',            'action' => 'Delete',  'sort_order' => 1330, 'default_roles' => []],
         ['slug' => 'admin.roles.view',    'name' => 'View Roles & Permission Matrix',        'module' => 'Administration', 'submenu' => 'Roles & Access',   'action' => 'View',    'sort_order' => 1340, 'default_roles' => ['admin', 'principal']],
         ['slug' => 'admin.roles.manage',  'name' => 'Manage Role Permissions Matrix',        'module' => 'Administration', 'submenu' => 'Roles & Access',   'action' => 'Manage',  'sort_order' => 1350, 'default_roles' => ['admin', 'principal']],
+
+        // 10. Website Management (Isolated Public Website CMS)
+        ['slug' => 'website.notices.view',     'name' => 'View Website Notices',              'module' => 'Website Management', 'submenu' => 'Notices',           'action' => 'View',       'sort_order' => 1400, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.notices.manage',   'name' => 'Manage & Publish Website Notices',  'module' => 'Website Management', 'submenu' => 'Notices',           'action' => 'Manage',     'sort_order' => 1410, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.events.view',      'name' => 'View Website News & Events',        'module' => 'Website Management', 'submenu' => 'News & Events',     'action' => 'View',       'sort_order' => 1420, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.events.manage',    'name' => 'Manage & Publish News & Events',    'module' => 'Website Management', 'submenu' => 'News & Events',     'action' => 'Manage',     'sort_order' => 1430, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.cache.revalidate', 'name' => 'Trigger Public Website Cache Sync', 'module' => 'Website Management', 'submenu' => 'Website Sync',      'action' => 'Revalidate', 'sort_order' => 1440, 'default_roles' => ['admin', 'principal']],
+        ['slug' => 'website.results.view',     'name' => 'View Published Portal Results',     'module' => 'Website Management', 'submenu' => 'Published Results', 'action' => 'View',       'sort_order' => 1450, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.results.manage',   'name' => 'Publish & Unpublish Portal Results','module' => 'Website Management', 'submenu' => 'Published Results', 'action' => 'Manage',     'sort_order' => 1460, 'default_roles' => ['admin', 'principal']],
     ],
 
     /*

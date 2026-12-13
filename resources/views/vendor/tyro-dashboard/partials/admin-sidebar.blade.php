@@ -54,6 +54,13 @@
 
     $canAdminMenu = $canAny(['admin.users.view', 'admin.users.manage', 'admin.roles.view', 'admin.roles.manage']);
 
+    $canWebsiteMenu = $canAny([
+        'website.notices.view', 'website.notices.manage',
+        'website.events.view', 'website.events.manage',
+        'website.results.view', 'website.results.manage',
+        'website.cache.revalidate',
+    ]);
+
     // Determine the initial drill-down view based on the current active route
     $initialView = 'main';
     if ($canStudentsMenu && request()->routeIs('students.*', 'student.*', 'id-cards.*', 'attendance.*')) {
@@ -70,6 +77,8 @@
         $initialView = 'fees';
     } elseif ($canAdminMenu && request()->routeIs('tyro-dashboard.users.*', 'tyro-dashboard.roles.*', 'tyro-dashboard.privileges.*', 'tyro-dashboard.dashboard.*', 'tyro-dashboard.profile*', 'admin.activity_logs.*')) {
         $initialView = 'admin';
+    } elseif ($canWebsiteMenu && request()->routeIs('website.*')) {
+        $initialView = 'website';
     } elseif (request()->is('*resources*')) {
         $initialView = 'resources';
     }
@@ -552,6 +561,45 @@
                 </div>
             </div>
             @endif
+
+            {{-- Separated Public Website Management Block --}}
+            @if($canWebsiteMenu)
+            <div class="my-2.5 mx-3 border-t border-gray-200/80 dark:border-white/[0.08]"></div>
+            <div class="sidebar-section-heading px-4 pb-1 text-[9.5px] font-black tracking-widest text-gray-400 dark:text-gray-500 uppercase">
+                Public Website
+            </div>
+            <div class="relative group/trigger">
+                <button type="button" @click="currentView = 'website'" class="flex items-center justify-between sidebar-link border-none bg-transparent group !w-[calc(100%-16px)] !mx-2">
+                    <span class="flex items-center gap-2.5">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                        <span class="sidebar-text">Website Management</span>
+                    </span>
+                    <span class="w-5 h-5 rounded-[5px] flex items-center justify-center bg-gray-100/70 dark:bg-white/[0.04] border border-gray-200/50 dark:border-white/[0.05] transition-all group-hover:bg-gray-200/80 dark:group-hover:bg-white/[0.15] group-hover:border-gray-300 dark:group-hover:border-white/[0.18] shrink-0">
+                        <svg class="w-2.5 h-2.5 text-gray-400 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+                    </span>
+                </button>
+                <div class="sidebar-popup-menu absolute left-[62px] top-0 ml-2 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-2 min-w-[200px] z-[9999] pointer-events-auto text-left hidden">
+                    <div class="px-4 py-1.5 border-b border-gray-100 dark:border-white/[0.05] text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1.5">
+                        Website Management
+                    </div>
+                    @if($canAny(['website.notices.view', 'website.notices.manage']))
+                    <a href="{{ route('website.notices.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
+                        <span>Notices</span>
+                    </a>
+                    @endif
+                    @if($canAny(['website.events.view', 'website.events.manage']))
+                    <a href="{{ route('website.events.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
+                        <span>News &amp; Events</span>
+                    </a>
+                    @endif
+                    @if($canAny(['website.results.view', 'website.results.manage']))
+                    <a href="{{ route('website.results.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
+                        <span>Published Results</span>
+                    </a>
+                    @endif
+                </div>
+            </div>
+            @endif
         </div>
 
         <!-- ==============================================
@@ -988,6 +1036,37 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                 <span class="sidebar-text">Settings</span>
             </a>
+        </div>
+        @endif
+
+        {{-- WEBSITE MANAGEMENT VIEW --}}
+        @if($canWebsiteMenu)
+        <div x-show="currentView === 'website'" style="display: {{ $initialView === 'website' ? 'block' : 'none' }};" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-x-2" x-transition:enter-end="opacity-100 translate-x-0" class="px-2">
+            <!-- Back Button -->
+            <button type="button" @click="currentView = 'main'" class="sidebar-back-btn border-none bg-transparent">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+                <span>Website Management</span>
+            </button>
+
+            <!-- Menu links (Website Management) -->
+            @if($canAny(['website.notices.view', 'website.notices.manage']))
+            <a href="{{ route('website.notices.index') }}" class="sidebar-link {{ request()->routeIs('website.notices.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/><line x1="7" y1="17" x2="12" y2="17"/></svg>
+                <span class="sidebar-text">Notices</span>
+            </a>
+            @endif
+            @if($canAny(['website.events.view', 'website.events.manage']))
+            <a href="{{ route('website.events.index') }}" class="sidebar-link {{ request()->routeIs('website.events.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span class="sidebar-text">News &amp; Events</span>
+            </a>
+            @endif
+            @if($canAny(['website.results.view', 'website.results.manage']))
+            <a href="{{ route('website.results.index') }}" class="sidebar-link {{ request()->routeIs('website.results.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path stroke-linecap="round" stroke-linejoin="round" d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
+                <span class="sidebar-text">Published Results</span>
+            </a>
+            @endif
         </div>
         @endif
 

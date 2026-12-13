@@ -9,15 +9,19 @@ use App\Models\User;
 use App\Services\AccessControlService;
 use App\Services\ActivityLogger;
 use App\Services\FeeReceiptService;
+use App\Services\Website\StudentPortalAuthService;
 use HasinHayder\Tyro\Models\Role;
 use HasinHayder\Tyro\Models\RolePrivilege;
 use HasinHayder\Tyro\Models\UserRole;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -39,6 +43,60 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Named rate limiter for isolated public Website API read endpoints
+        RateLimiter::for('website-api-read', static function (Request $request): Limit {
+            return Limit::perMinute(120)->by((string) ($request->ip() ?: 'unknown'));
+        });
+
+        // Dedicated rate limiters for isolated Student Portal endpoints (runs AFTER `website.api` HMAC verification)
+        RateLimiter::for('website-student-auth', static function (Request $request): array {
+            /** @var StudentPortalAuthService $authService */
+            $authService = app(StudentPortalAuthService::class);
+            $ipHash = $authService->hashValue($authService->extractClientIp($request));
+
+            $responder = static function (Request $req, array $headers) {
+                $retryAfter = (int) ($headers['Retry-After'] ?? 60);
+
+                return response()->json([
+                    'error'             => 'Too many login attempts. Please try again later.',
+                    'code'              => 'STUDENT_AUTH_RATE_LIMITED',
+                    'retryAfterSeconds' => max(1, $retryAfter),
+                ], 429, array_merge($headers, [
+                    'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
+                    'Pragma'                 => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]));
+            };
+
+            return [
+                Limit::perMinute(5)->by("wsa:min:{$ipHash}")->response($responder),
+                Limit::perHour(20)->by("wsa:hr:{$ipHash}")->response($responder),
+            ];
+        });
+
+        RateLimiter::for('website-student-portal-read', static function (Request $request): Limit {
+            /** @var StudentPortalAuthService $authService */
+            $authService = app(StudentPortalAuthService::class);
+            $token = trim((string) $request->header('X-MACS-Student-Token', ''));
+            $key = preg_match('/^[a-f0-9]{64}$/', $token) === 1
+                ? 'wspr:tok:' . hash('sha256', $token)
+                : 'wspr:ip:' . $authService->hashValue($authService->extractClientIp($request));
+
+            return Limit::perMinute(60)->by($key)->response(static function (Request $req, array $headers) {
+                $retryAfter = (int) ($headers['Retry-After'] ?? 60);
+
+                return response()->json([
+                    'error'             => 'Too many requests. Please slow down.',
+                    'code'              => 'STUDENT_PORTAL_RATE_LIMITED',
+                    'retryAfterSeconds' => max(1, $retryAfter),
+                ], 429, array_merge($headers, [
+                    'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
+                    'Pragma'                 => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]));
+            });
+        });
+
         // Super Admin unrestricted Gate bypass (always blocked if suspended)
         Gate::before(static function ($user, string $ability): ?bool {
             if ($user instanceof User && $user->isSuperAdmin() && $user->suspended_at === null) {
