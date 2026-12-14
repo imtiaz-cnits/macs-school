@@ -31,4 +31,10 @@ Route::prefix('v1/website/admissions')
     ->middleware(['website.api'])
     ->group(base_path('routes/public_admissions_api.php'));
 
+// Isolated Public Website Contact Inquiry API (`/api/v1/website/contact/*`)
+// `website.api` runs BEFORE per-client-IP anti-spam throttle.
+Route::prefix('v1/website/contact')
+    ->middleware(['website.api'])
+    ->group(base_path('routes/public_contact_api.php'));
+
 

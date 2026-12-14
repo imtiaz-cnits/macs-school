@@ -157,6 +157,35 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Dedicated per-client-IP anti-spam rate limiter for Public Contact Inquiry submissions
+        RateLimiter::for('website-public-contact-submit', static function (Request $request): array {
+            /** @var StudentPortalAuthService $authService */
+            $authService = app(StudentPortalAuthService::class);
+            $ipHash = $authService->hashValue($authService->extractClientIp($request));
+
+            $per10Min = max(1, (int) config('website.contact.rate_limit_per_10_min', 5));
+            $perDay = max($per10Min, (int) config('website.contact.rate_limit_per_day', 20));
+
+            $responder = static function (Request $req, array $headers) {
+                $retryAfter = (int) ($headers['Retry-After'] ?? 600);
+
+                return response()->json([
+                    'error'             => 'Too many contact messages submitted. Please try again later.',
+                    'code'              => 'CONTACT_RATE_LIMITED',
+                    'retryAfterSeconds' => max(1, $retryAfter),
+                ], 429, array_merge($headers, [
+                    'Cache-Control'          => 'private, no-store, no-cache, must-revalidate',
+                    'Pragma'                 => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]));
+            };
+
+            return [
+                Limit::perMinutes(10, $per10Min)->by("wpc:10m:{$ipHash}")->response($responder),
+                Limit::perDay($perDay)->by("wpc:day:{$ipHash}")->response($responder),
+            ];
+        });
+
         // Super Admin unrestricted Gate bypass (always blocked if suspended)
         Gate::before(static function ($user, string $ability): ?bool {
             if ($user instanceof User && $user->isSuperAdmin() && $user->suspended_at === null) {

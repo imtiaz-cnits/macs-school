@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Website\WebAdmissionController;
+use App\Http\Controllers\Website\WebContactMessageController;
 use App\Http\Controllers\Website\WebEventController;
 use App\Http\Controllers\Website\WebNoticeController;
 use App\Http\Controllers\Website\WebResultPublishController;
@@ -85,6 +86,20 @@ Route::middleware('macs.permission:website.admissions.manage')->group(function (
     Route::delete('/admissions/{webAdmission}', [WebAdmissionController::class, 'destroy'])
         ->whereNumber('webAdmission')
         ->name('admissions.destroy');
+});
+
+// Website Contact Inquiry Inbox (Isolated `web_contact_messages`)
+Route::get('/contact-messages', [WebContactMessageController::class, 'index'])
+    ->middleware('macs.permission:website.contact.view|website.contact.manage')
+    ->name('contact_messages.index');
+
+Route::middleware('macs.permission:website.contact.manage')->group(function (): void {
+    Route::patch('/contact-messages/{webContactMessage}/status', [WebContactMessageController::class, 'updateStatus'])
+        ->whereNumber('webContactMessage')
+        ->name('contact_messages.update_status');
+    Route::delete('/contact-messages/{webContactMessage}', [WebContactMessageController::class, 'destroy'])
+        ->whereNumber('webContactMessage')
+        ->name('contact_messages.destroy');
 });
 
 // Manual Public Website Cache Revalidation Trigger

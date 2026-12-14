@@ -71,4 +71,14 @@ return [
         'rate_limit_per_10_min'  => (int) env('WEBSITE_ADMISSIONS_RATE_PER_10_MIN', 5),
         'rate_limit_per_day'     => (int) env('WEBSITE_ADMISSIONS_RATE_PER_DAY', 15),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Isolated Public Website Contact Messages
+    |--------------------------------------------------------------------------
+    */
+    'contact' => [
+        'rate_limit_per_10_min'  => (int) env('WEBSITE_CONTACT_RATE_PER_10_MIN', 5),
+        'rate_limit_per_day'     => (int) env('WEBSITE_CONTACT_RATE_PER_DAY', 20),
+    ],
 ];

@@ -52,7 +52,6 @@ class WebAdmissionApplication extends Model
         'class-7'  => ['en' => 'Class 7',  'bn' => 'সপ্তম শ্রেণি (৭ম)'],
         'class-8'  => ['en' => 'Class 8',  'bn' => 'অষ্টম শ্রেণি (৮ম)'],
         'class-9'  => ['en' => 'Class 9',  'bn' => 'নবম শ্রেণি (৯ম)'],
-        'class-10' => ['en' => 'Class 10', 'bn' => 'দশম শ্রেণি (১০ম)'],
     ];
 
     /** @var array<string, array{en: string, bn: string}> */

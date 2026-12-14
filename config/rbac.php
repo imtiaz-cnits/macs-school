@@ -220,6 +220,8 @@ return [
         ['slug' => 'website.results.manage',   'name' => 'Publish & Unpublish Portal Results','module' => 'Website Management', 'submenu' => 'Published Results', 'action' => 'Manage',     'sort_order' => 1460, 'default_roles' => ['admin', 'principal']],
         ['slug' => 'website.admissions.view',  'name' => 'View Online Admission Applications','module' => 'Website Management', 'submenu' => 'Online Admissions', 'action' => 'View',       'sort_order' => 1470, 'default_roles' => ['admin', 'principal', 'office-assistant']],
         ['slug' => 'website.admissions.manage','name' => 'Review & Manage Online Admissions', 'module' => 'Website Management', 'submenu' => 'Online Admissions', 'action' => 'Manage',     'sort_order' => 1480, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.contact.view',     'name' => 'View Website Contact Messages',     'module' => 'Website Management', 'submenu' => 'Contact Messages',  'action' => 'View',       'sort_order' => 1490, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'website.contact.manage',   'name' => 'Review & Manage Contact Messages',  'module' => 'Website Management', 'submenu' => 'Contact Messages',  'action' => 'Manage',     'sort_order' => 1500, 'default_roles' => ['admin', 'principal', 'office-assistant']],
     ],
 
     /*

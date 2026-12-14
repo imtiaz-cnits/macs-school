@@ -59,6 +59,7 @@
         'website.events.view', 'website.events.manage',
         'website.results.view', 'website.results.manage',
         'website.admissions.view', 'website.admissions.manage',
+        'website.contact.view', 'website.contact.manage',
         'website.cache.revalidate',
     ]);
 
@@ -603,6 +604,11 @@
                         <span>Online Admissions</span>
                     </a>
                     @endif
+                    @if($canAny(['website.contact.view', 'website.contact.manage']))
+                    <a href="{{ route('website.contact_messages.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
+                        <span>Contact Messages</span>
+                    </a>
+                    @endif
                 </div>
             </div>
             @endif
@@ -1077,6 +1083,12 @@
             <a href="{{ route('website.admissions.index') }}" class="sidebar-link {{ request()->routeIs('website.admissions.*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 11l2 2 4-4"/></svg>
                 <span class="sidebar-text">Online Admissions</span>
+            </a>
+            @endif
+            @if($canAny(['website.contact.view', 'website.contact.manage']))
+            <a href="{{ route('website.contact_messages.index') }}" class="sidebar-link {{ request()->routeIs('website.contact_messages.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                <span class="sidebar-text">Contact Messages</span>
             </a>
             @endif
         </div>
