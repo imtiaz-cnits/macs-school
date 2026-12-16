@@ -176,21 +176,21 @@
             white-space: nowrap;
         }
 
-        /* Side-by-Side Equal-Height Student Metadata Box + Enlarged Photo Frame */
+        /* Side-by-Side Equal-Height Student Metadata Box + Flush Edge-to-Edge Photo Frame */
         .profile-layout-table {
             width: 100%;
             border-collapse: separate;
             border-spacing: 0;
-            margin-bottom: 3px;
+            margin-bottom: 6px;
             table-layout: fixed;
         }
         .info-card-cell {
-            width: 87.5%;
+            width: 87.2%;
             background-color: #F8FAFC;
             border: 1.2px solid #CBD5E1;
             border-radius: 5px;
-            padding: 3px 8px;
-            height: 88px;
+            padding: 2px 9px;
+            height: 90px;
             vertical-align: middle;
             box-sizing: border-box;
         }
@@ -201,15 +201,25 @@
             background: transparent;
         }
         .photo-frame-cell {
-            width: 11%;
-            height: 88px;
+            width: 11.3%;
+            height: 94px;
             border: 1.2px solid #008ED6;
             border-radius: 5px;
             background-color: #ffffff;
-            padding: 2px;
+            padding: 0;
+            overflow: hidden;
+            line-height: 0;
+            font-size: 0;
             text-align: center;
-            vertical-align: middle;
+            vertical-align: top;
             box-sizing: border-box;
+        }
+        .photo-fill-wrap {
+            position: relative;
+            width: 100%;
+            height: 94px;
+            margin: 0;
+            padding: 0;
         }
         .info-table {
             width: 100%;
@@ -218,8 +228,9 @@
         .info-table td {
             border: none;
             border-bottom: 1px dashed #E2E8F0;
-            padding: 3px 2px;
-            font-size: 8.2px;
+            padding: 2.2px 2px;
+            font-size: 9.3px;
+            line-height: 1.15;
             vertical-align: middle;
         }
         .info-table tr:last-child td {
@@ -228,19 +239,19 @@
         .info-label {
             font-weight: 700;
             color: #475569;
-            width: 17%;
+            width: 18%;
             white-space: nowrap;
-            font-size: 7.5px;
+            font-size: 8.4px;
             text-transform: uppercase;
             letter-spacing: 0.15px;
         }
         .info-val {
             font-weight: 700;
             color: #0F172A;
-            width: 33%;
+            width: 32%;
         }
         .info-name {
-            font-size: 8.8px;
+            font-size: 9.9px;
             font-weight: 800;
             color: #002C53;
             text-transform: uppercase;
@@ -248,7 +259,7 @@
         .info-id {
             font-weight: 800;
             color: #008ED6;
-            font-size: 8.3px;
+            font-size: 9.4px;
         }
         .roll-pill {
             display: inline-block;
@@ -256,40 +267,27 @@
             border: 1px solid #A7F3D0;
             color: #009A49;
             font-weight: 800;
-            font-size: 8.2px;
-            padding: 0.5px 6px;
+            font-size: 9.2px;
+            padding: 0.5px 7px;
             border-radius: 4px;
         }
         .student-photo-img {
-            max-width: 72px;
-            max-height: 86px;
-            width: auto;
-            height: auto;
-            display: inline-block;
-            vertical-align: middle;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100.5px;
+            display: block;
+            margin: 0;
+            padding: 0;
         }
         .photo-placeholder-text {
-            font-size: 8px;
+            font-size: 8.5px;
+            line-height: 94px;
             font-weight: 700;
             color: #94A3B8;
             text-transform: uppercase;
-        }
-
-        /* Clean Single-Line Allowance Bar */
-        .allowance-bar {
-            width: 100%;
-            margin-bottom: 3px;
-            text-align: left;
-            line-height: 1.15;
-        }
-        .allowance-text {
-            font-size: 8.1px;
-            font-weight: 600;
-            font-style: italic;
-            color: #1E293B;
-        }
-        .allowance-text-dense {
-            font-size: 7.6px;
+            display: block;
         }
 
         /* Structured Routine Table */
@@ -308,14 +306,14 @@
             width: 100%;
             border-collapse: collapse;
             margin: 0;
-            font-size: 8px;
+            font-size: 9px;
         }
         .routine-table th {
             background-color: #EFF6FF;
             border: 1px solid #CBD5E1;
-            padding: 2.2px 4px;
+            padding: 2.6px 4px;
             color: #002C53;
-            font-size: 7.1px;
+            font-size: 7.8px;
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 0.3px;
@@ -323,10 +321,10 @@
         }
         .routine-table td {
             border: 1px solid #CBD5E1;
-            padding: 2.2px 4px;
+            padding: 2.6px 4px;
             color: #1E293B;
             font-weight: 600;
-            line-height: 1.15;
+            line-height: 1.18;
             vertical-align: middle;
         }
         .routine-table tbody tr:nth-child(even) td {
@@ -343,7 +341,7 @@
             padding-left: 5px !important;
         }
         .routine-time-override {
-            font-size: 6.7px;
+            font-size: 7.3px;
             font-weight: 700;
             color: #0369A1;
             white-space: nowrap;
@@ -351,15 +349,15 @@
 
         /* Dense Routine Tuning (11-13 Subjects e.g. Class Six, Seven, Eight, Nine) */
         .routine-table-dense {
-            font-size: 7.2px;
+            font-size: 8.2px;
         }
         .routine-table-dense th {
-            padding: 1.4px 3px;
-            font-size: 6.7px;
+            padding: 1.8px 3px;
+            font-size: 7.4px;
         }
         .routine-table-dense td {
-            padding: 1.3px 3px;
-            line-height: 1.08;
+            padding: 1.6px 3px;
+            line-height: 1.12;
         }
 
         .no-routine-box {
@@ -442,11 +440,6 @@
     if ($branchLabel !== '' && !str_ends_with(strtolower($branchLabel), 'branch')) {
         $branchLabel .= ' Branch';
     }
-
-    $examNameClean = str_ireplace('Exam', 'Examination', (string) ($exam->name ?? 'Examination'));
-    if (strpos($examNameClean, '-') === false) {
-        $examNameClean = preg_replace('/\s+(\d{4})$/', ' - $1', $examNameClean);
-    }
 @endphp
 
 @foreach($students as $index => $student)
@@ -516,23 +509,10 @@
                         </table>
                     </td>
                     <td class="profile-gap-cell"></td>
-                    <td class="photo-frame-cell">
-                        @if($photoSrc !== '')
-                            <img src="{{ $photoSrc }}" class="student-photo-img" alt="Student Photo" />
-                        @else
-                            <span class="photo-placeholder-text">Photo</span>
-                        @endif
-                    </td>
+                    <td class="photo-frame-cell"><div class="photo-fill-wrap">@if($photoSrc !== '')<img src="{{ $photoSrc }}" class="student-photo-img" alt="Student Photo" />@else<span class="photo-placeholder-text">Photo</span>@endif</div></td>
                 </tr>
             </tbody>
         </table>
-
-        <!-- Clean Single-Line Allowance Statement -->
-        <div class="allowance-bar">
-            <span class="allowance-text {{ $isDenseRoutine ? 'allowance-text-dense' : '' }}">
-                The above student is permitted to sit for the {{ $examNameClean }}.
-            </span>
-        </div>
 
         <!-- Structured Exam Routine Schedule -->
         @if($routineCount > 0)

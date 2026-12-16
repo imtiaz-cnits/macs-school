@@ -430,6 +430,9 @@ class AdmitCardGeneratorTest extends TestCase
         ], AcademicProgressReportService::getFontPaths()))->render();
 
         $this->assertStringNotContainsString('data:image/', $html, 'Admit Card PDF must use local filesystem paths rather than in-loop Base64 data URIs.');
+        $this->assertStringNotContainsString('permitted to sit', $html, 'Removed allowance statement must not appear in Admit Card PDF.');
+        $this->assertMatchesRegularExpression('/\.photo-frame-cell\s*\{[^}]*padding:\s*0;/s', $html, 'Photo frame cell must have zero inner padding.');
+        $this->assertMatchesRegularExpression('/\.student-photo-img\s*\{[^}]*width:\s*100%;/s', $html, 'Student photo image must fill 100% width edge-to-edge.');
         $this->assertStringContainsString('student_photos/test_student.jpg', $html);
         $this->assertStringContainsString('img/girl_thumb.png', $html);
         $this->assertStringContainsString('img/boy_thumb.png', $html);
@@ -508,6 +511,7 @@ class AdmitCardGeneratorTest extends TestCase
             $this->assertCount(2, $pages, "{$scenario['label']} (4 students) must paginate strictly to 2 pages (3 cards on page 1, 1 on page 2).");
 
             $page1Text = $pages[1]['text'];
+            $this->assertStringNotContainsString('permitted to sit', $page1Text);
             $this->assertStringContainsString('DATE', $page1Text);
             $this->assertStringContainsString('SUBJECT', $page1Text);
             $this->assertStringContainsString('Exam Time: 09:00 AM - 11:00 AM', $page1Text);
@@ -522,11 +526,11 @@ class AdmitCardGeneratorTest extends TestCase
             // Card 1 geometry (top card on Page 1, y > 560): verify header Exam Time + strict vertical separation
             $card1 = $pages[1]['card1'];
             $this->assertNotNull($card1['exam_time_y'], "{$scenario['label']} Card 1 Exam Time pill not found in CPDF.");
-            $this->assertNotNull($card1['allowance_y'], "{$scenario['label']} Card 1 allowance statement not found in CPDF.");
+            $this->assertNotNull($card1['student_name_y'], "{$scenario['label']} Card 1 Student Name row not found in CPDF.");
             $this->assertGreaterThan(
-                $card1['allowance_y'] + 75.0,
+                $card1['student_name_y'] + 15.0,
                 $card1['exam_time_y'],
-                "{$scenario['label']} Exam Time pill (y={$card1['exam_time_y']}) must sit in the top-right header well above the allowance bar (y={$card1['allowance_y']})."
+                "{$scenario['label']} Exam Time pill (y={$card1['exam_time_y']}) must sit in the top-right header above the Student Info card (y={$card1['student_name_y']})."
             );
             $this->assertNotNull($card1['lowest_routine_y'], "{$scenario['label']} Card 1 routine dates not found in CPDF.");
             $this->assertNotNull($card1['instruction_y'], "{$scenario['label']} Card 1 instruction line not found in CPDF.");
@@ -581,7 +585,7 @@ class AdmitCardGeneratorTest extends TestCase
             $tokens = [];
             $card1 = [
                 'exam_time_y'      => null,
-                'allowance_y'      => null,
+                'student_name_y'   => null,
                 'lowest_routine_y' => null,
                 'instruction_y'    => null,
                 'signature_y'      => null,
@@ -598,8 +602,8 @@ class AdmitCardGeneratorTest extends TestCase
                         if (str_contains($line, 'Exam Time:')) {
                             $card1['exam_time_y'] = $y;
                         }
-                        if (str_contains($line, 'permitted to sit')) {
-                            $card1['allowance_y'] = $y;
+                        if (str_contains($line, 'STUDENT NAME:')) {
+                            $card1['student_name_y'] = $y;
                         }
                         if (str_contains($line, 'Instructions:')) {
                             $card1['instruction_y'] = $y;
