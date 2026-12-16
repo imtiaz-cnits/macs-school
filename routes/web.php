@@ -451,6 +451,7 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('macs.permission:tabulation.view')->group(function () {
         Route::get('/tabulation', [ResultController::class, 'tabulationIndex'])->name('results.tabulation');
         Route::post('/tabulation/generate', [ResultController::class, 'tabulationGenerate'])->name('results.tabulation.generate');
+        Route::post('/tabulation/combined/generate', [ResultController::class, 'tabulationCombinedGenerate'])->name('results.tabulation.combined.generate');
     });
 
     // Certificates

@@ -12,7 +12,9 @@ use App\Models\Section;
 use App\Models\ExamSchedule;
 use App\Models\Attendance;
 use App\Services\Results\AcademicProgressReportService;
+use App\Services\Results\CombinedTabulationService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use PDF; // DomPDF
 
 class ResultController extends Controller
@@ -1104,6 +1106,96 @@ class ResultController extends Controller
         $pdf = PDF::loadView('pages.results.tabulation_pdf', $data)->setPaper('a4', 'landscape');
         $sectionSuffix = !empty($selectedSection) ? '_' . str_replace(' ', '_', $selectedSection->section_name) : '';
         return $pdf->stream('Tabulation_Sheet_' . str_replace(' ', '_', $schoolClass->class_name) . $sectionSuffix . '.pdf');
+    }
+
+    /**
+     * Combined Multi-Term (N >= 2) Tabulation Sheet PDF generation logic (Strictly Additive).
+     */
+    public function tabulationCombinedGenerate(Request $request, CombinedTabulationService $combinedTabulationService)
+    {
+        ini_set('memory_limit', '512M');
+        ini_set('max_execution_time', '300');
+
+        $validated = $request->validate([
+            'session_year_id' => ['required', 'integer', 'exists:session_years,id'],
+            'branch_id'       => ['required', 'integer', 'exists:branches,id'],
+            'class_id'        => ['required', 'integer', 'exists:classes,id'],
+            'section_id'      => ['nullable'],
+            'exam_ids'        => ['required', 'array', 'min:2'],
+            'exam_ids.*'      => ['required', 'integer', 'distinct', 'exists:exams,id'],
+            'sort_by'         => ['nullable', 'in:roll,merit'],
+        ]);
+
+        $sessionYear = SessionYear::findOrFail((int) $validated['session_year_id']);
+        $branch = Branch::findOrFail((int) $validated['branch_id']);
+        $schoolClass = Classes::findOrFail((int) $validated['class_id']);
+
+        $requestedExamIds = array_values(array_map('intval', $validated['exam_ids']));
+        $selectedExams = Exam::whereIn('id', $requestedExamIds)
+            ->where('session_year_id', $sessionYear->id)
+            ->get();
+
+        if ($selectedExams->count() !== count($requestedExamIds)) {
+            throw ValidationException::withMessages([
+                'exam_ids' => ['All selected exams must belong to the chosen academic session.'],
+            ]);
+        }
+
+        $selectedSection = null;
+        if ($request->filled('section_id') && $request->input('section_id') !== 'all') {
+            $rawSectionId = (string) $request->input('section_id');
+            if (!ctype_digit($rawSectionId)) {
+                throw ValidationException::withMessages([
+                    'section_id' => ['Invalid section selected.'],
+                ]);
+            }
+
+            $selectedSection = Section::find((int) $rawSectionId);
+            if (!$selectedSection) {
+                throw ValidationException::withMessages([
+                    'section_id' => ['The selected section does not exist.'],
+                ]);
+            }
+        }
+
+        $sortBy = (string) ($validated['sort_by'] ?? 'roll');
+
+        $payload = $combinedTabulationService->buildTabulationData(
+            $sessionYear,
+            $branch,
+            $schoolClass,
+            $selectedExams,
+            $selectedSection,
+            $sortBy
+        );
+
+        if (empty($payload['has_students'])) {
+            $msg = $selectedSection
+                ? 'No students found for this class and ' . $selectedSection->section_name . '.'
+                : 'No students found for this class in the selected session and branch.';
+
+            return back()->withErrors(['error' => $msg]);
+        }
+
+        if (empty($payload['has_subjects'])) {
+            return back()->withErrors(['error' => 'No applicable subjects found for this class across the selected exams.']);
+        }
+
+        $data = array_merge($payload, [
+            'logoSrc'      => $this->getLogoBase64(),
+            'signatureSrc' => $this->getSignatureBase64(),
+        ], self::getFontPaths());
+
+        $pdf = PDF::loadView('pages.results.tabulation_combined_pdf', $data)->setPaper('a4', 'landscape');
+        $sectionSuffix = !empty($selectedSection) ? '_' . str_replace(' ', '_', $selectedSection->section_name) : '';
+        $filename = 'Combined_Tabulation_'
+            . str_replace(' ', '_', $schoolClass->class_name)
+            . $sectionSuffix
+            . '_'
+            . str_replace(' ', '_', (string) ($sessionYear->session_name ?? date('Y')))
+            . '.pdf';
+
+        return $pdf->stream($filename);
     }
 
     /**
