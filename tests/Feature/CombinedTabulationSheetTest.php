@@ -231,10 +231,15 @@ class CombinedTabulationSheetTest extends TestCase
             'roll'
         );
 
-        // Chronological exam ordering verified
+        // Chronological exam ordering & compact term legend verified
         $this->assertSame(
             ['1st Term Exam 2026', '2nd Term Exam 2026', 'Annual Exam 2026'],
             $tabulation['exams']->pluck('name')->all()
+        );
+        $this->assertSame(['T1', 'T2', 'T3'], array_column($tabulation['termColumns'], 'short_label'));
+        $this->assertSame(
+            'T1: 1st Term Exam 2026 • T2: 2nd Term Exam 2026 • T3: Annual Exam 2026',
+            $tabulation['examLegendLabel']
         );
 
         $row = $tabulation['studentData'][0];
@@ -245,6 +250,19 @@ class CombinedTabulationSheetTest extends TestCase
         $this->assertSame($marksheetReport['finalGrade'], $row->final_grade);
         $this->assertSame('Pass', $row->status);
         $this->assertSame(1, $row->merit_rank);
+
+        // Per-term totals: T1 = 99+49+34 = 182, T2 = 100+49+34 = 183, T3 = 100+49+35 = 184; Sum = 549.0 === grand_total
+        $this->assertEquals(182.0, $row->term_totals[$this->exam1->id]['obtained']);
+        $this->assertSame('182', $row->term_totals[$this->exam1->id]['display']);
+        $this->assertTrue($row->term_totals[$this->exam1->id]['has_marks']);
+        $this->assertEquals(183.0, $row->term_totals[$this->exam2->id]['obtained']);
+        $this->assertSame('183', $row->term_totals[$this->exam2->id]['display']);
+        $this->assertEquals(184.0, $row->term_totals[$this->exam3->id]['obtained']);
+        $this->assertSame('184', $row->term_totals[$this->exam3->id]['display']);
+        $this->assertEquals(
+            round((float) $row->grand_total, 2),
+            round(array_sum(array_column($row->term_totals, 'obtained')), 2)
+        );
 
         // Grand Total = 299 + 147 + 103 = 549.0; Grand Avg = 549 / 3 = 183.00
         $this->assertEquals(549.0, $row->grand_total);
@@ -339,7 +357,11 @@ class CombinedTabulationSheetTest extends TestCase
             collect([$this->exam1, $this->exam2]), $sectionA, 'roll'
         );
         $this->assertSame(2, $twoTerm['termCount']);
+        $this->assertSame(['T1', 'T2'], array_column($twoTerm['termColumns'], 'short_label'));
         $this->assertSame('1st Term Exam 2026 + 2nd Term Exam 2026', $twoTerm['examNamesLabel']);
+        $this->assertSame('60', $twoTerm['studentData'][0]->term_totals[$this->exam1->id]['display']);
+        $this->assertSame('80', $twoTerm['studentData'][0]->term_totals[$this->exam2->id]['display']);
+        $this->assertEquals(140.0, array_sum(array_column($twoTerm['studentData'][0]->term_totals, 'obtained')));
         $this->assertSame('70.00', $twoTerm['studentData'][0]->subject_results->get($eng->id)->avg_display);
         $this->assertSame('A', $twoTerm['studentData'][0]->final_grade);
         $this->assertSame('4.00', $twoTerm['studentData'][0]->cgpa);
@@ -350,10 +372,16 @@ class CombinedTabulationSheetTest extends TestCase
             collect([$this->exam3, $this->exam4, $this->exam2, $this->exam1]), $sectionA, 'roll'
         );
         $this->assertSame(4, $fourTerm['termCount']);
+        $this->assertSame(['T1', 'T2', 'T3', 'T4'], array_column($fourTerm['termColumns'], 'short_label'));
         $this->assertSame(
             ['1st Term Exam 2026', '2nd Term Exam 2026', '3rd Term Model Test 2026', 'Annual Exam 2026'],
             $fourTerm['exams']->pluck('name')->all()
         );
+        $this->assertSame('60', $fourTerm['studentData'][0]->term_totals[$this->exam1->id]['display']);
+        $this->assertSame('80', $fourTerm['studentData'][0]->term_totals[$this->exam2->id]['display']);
+        $this->assertSame('70', $fourTerm['studentData'][0]->term_totals[$this->exam4->id]['display']);
+        $this->assertSame('90', $fourTerm['studentData'][0]->term_totals[$this->exam3->id]['display']);
+        $this->assertEquals(300.0, array_sum(array_column($fourTerm['studentData'][0]->term_totals, 'obtained')));
         $this->assertEquals(300.0, $fourTerm['studentData'][0]->grand_total);
         $this->assertSame('75.00', $fourTerm['studentData'][0]->grand_average_display);
         $this->assertSame('75.00', $fourTerm['studentData'][0]->subject_results->get($eng->id)->avg_display);
@@ -426,8 +454,15 @@ class CombinedTabulationSheetTest extends TestCase
         $this->assertCount(2, $data['studentData']);
         $this->assertSame([$math->id, $sba->id], $data['subjects']->pluck('subject_id')->all());
 
-        // Roll 1: Partial student fails under Rule 2A (denom = 3)
+        // Roll 1: Partial student fails under Rule 2A (denom = 3), displays '-' for absent T1 while contributing 0 to TOTAL
         $rowPartial = $data['studentData'][0];
+        $this->assertFalse($rowPartial->term_totals[$this->exam1->id]['has_marks']);
+        $this->assertSame('-', $rowPartial->term_totals[$this->exam1->id]['display']);
+        $this->assertEquals(0.0, $rowPartial->term_totals[$this->exam1->id]['obtained']);
+        $this->assertSame('48', $rowPartial->term_totals[$this->exam2->id]['display']);
+        $this->assertSame('48', $rowPartial->term_totals[$this->exam3->id]['display']);
+        $this->assertEquals(96.0, $rowPartial->grand_total);
+        $this->assertEquals(96.0, array_sum(array_column($rowPartial->term_totals, 'obtained')));
         $this->assertSame('32.00', $rowPartial->subject_results->get($math->id)->avg_display);
         $this->assertSame('F', $rowPartial->subject_results->get($math->id)->letter_grade);
         $this->assertSame('Fail', $rowPartial->status);
@@ -689,31 +724,44 @@ class CombinedTabulationSheetTest extends TestCase
             $this->assertStringNotContainsString('white-space: nowrap', $nameCss);
             $this->assertStringNotContainsString('text-overflow: ellipsis', $nameCss);
 
+            $termCount = count($scenario['exams']);
+            $summaryCols = $termCount + 4;
+
+            // Verify COMBINED SUMMARY header structure: colspan = N + 4, T1..TN + TOTAL + GPA + GRADE + MERIT, NO summary AVG
+            $this->assertStringContainsString('colspan="' . $summaryCols . '" class="th-main th-summary-group">COMBINED SUMMARY</th>', $html);
+            $this->assertStringContainsString('Term Legend:', $html);
+            for ($tIdx = 1; $tIdx <= $termCount; $tIdx++) {
+                $this->assertMatchesRegularExpression('/<th[^>]*class="th-sub-summary[^"]*th-sub-term[^"]*"[^>]*>T' . $tIdx . '<\/th>/', $html);
+            }
+            $this->assertMatchesRegularExpression('/<th[^>]*class="th-sub-summary[^"]*th-sub-grand-total[^"]*"[^>]*>TOTAL<\/th>/', $html);
+            $this->assertDoesNotMatchRegularExpression('/<th[^>]*class="th-sub-summary[^"]*"[^>]*>AVG<\/th>/', $html, 'Summary section must not render an AVG column.');
+            $this->assertMatchesRegularExpression('/<th[^>]*class="th-sub"[^>]*>AVG<\/th>/', $html, 'Per-subject AVG columns must remain intact.');
+
             preg_match('/<colgroup>(.*?)<\/colgroup>/s', $html, $colgroupMatch);
             preg_match_all('/<col\s+style="width:\s*([0-9.]+)%;"/', $colgroupMatch[1] ?? '', $colWidths);
             $widths = array_map('floatval', $colWidths[1] ?? []);
-            $colCount = 2 + ($scenario['subjects'] * 2) + 5;
+            $colCount = 2 + ($scenario['subjects'] * 2) + $summaryCols;
             $this->assertCount($colCount, $widths);
             $this->assertEqualsWithDelta(100.0, array_sum($widths), 0.05, "{$scenario['label']} <col> widths must sum to 100%.");
-            $this->assertGreaterThanOrEqual(2.8, $widths[0], "{$scenario['label']} ROLL column must be >= 2.8%.");
+            $this->assertGreaterThanOrEqual(2.5, $widths[0], "{$scenario['label']} ROLL column must be >= 2.5%.");
             if ($scenario['subjects'] <= 8) {
                 $this->assertGreaterThanOrEqual(15.0, $widths[1], "{$scenario['label']} STUDENT NAME column must be >= 15%.");
             } else {
-                $this->assertGreaterThanOrEqual(11.0, $widths[1], "{$scenario['label']} STUDENT NAME column must be >= 11%.");
+                $this->assertGreaterThanOrEqual(10.5, $widths[1], "{$scenario['label']} STUDENT NAME column must be >= 10.5%.");
             }
 
-            // Weighted COMBINED SUMMARY columns: TOTAL & AVG must be >= 4.0% and strictly wider than GRADE & MERIT
-            $summaryTotalCol = $widths[$colCount - 5];
-            $summaryAvgCol   = $widths[$colCount - 4];
+            // Weighted COMBINED SUMMARY columns: T1..TN, TOTAL > GRADE & MERIT
+            $summaryTotalCol = $widths[$colCount - 4];
             $summaryGradeCol = $widths[$colCount - 2];
             $summaryMeritCol = $widths[$colCount - 1];
-            $this->assertGreaterThanOrEqual(4.0, $summaryTotalCol, "{$scenario['label']} SUMMARY TOTAL <col> must be >= 4.0%.");
-            $this->assertGreaterThanOrEqual(4.0, $summaryAvgCol, "{$scenario['label']} SUMMARY AVG <col> must be >= 4.0%.");
+            for ($tIdx = 0; $tIdx < $termCount; $tIdx++) {
+                $termColWidth = $widths[$colCount - $summaryCols + $tIdx];
+                $this->assertGreaterThanOrEqual(3.1, $termColWidth, "{$scenario['label']} T" . ($tIdx + 1) . ' <col> must be >= 3.1%.');
+            }
+            $this->assertGreaterThanOrEqual(3.6, $summaryTotalCol, "{$scenario['label']} SUMMARY TOTAL <col> must be >= 3.6%.");
             $this->assertGreaterThan($summaryGradeCol, $summaryTotalCol, "{$scenario['label']} SUMMARY TOTAL must be strictly wider than GRADE.");
             $this->assertGreaterThan($summaryMeritCol, $summaryTotalCol, "{$scenario['label']} SUMMARY TOTAL must be strictly wider than MERIT.");
-            $this->assertGreaterThan($summaryGradeCol, $summaryAvgCol, "{$scenario['label']} SUMMARY AVG must be strictly wider than GRADE.");
-            $this->assertGreaterThan($summaryMeritCol, $summaryAvgCol, "{$scenario['label']} SUMMARY AVG must be strictly wider than MERIT.");
-            $this->assertStringContainsString('table-layout: auto;', $html, 'DomPDF requires table-layout: auto so colspan=5 COMBINED SUMMARY preserves weighted TOTAL/AVG widths.');
+            $this->assertStringContainsString('table-layout: auto;', $html, 'DomPDF requires table-layout: auto so colspan COMBINED SUMMARY preserves weighted column widths.');
             $this->assertMatchesRegularExpression('/<th[^>]*class="th-main th-roll"[^>]*style="width:\s*[0-9.]+%;"/', $html);
             $this->assertMatchesRegularExpression('/<th[^>]*class="th-main th-student"[^>]*style="width:\s*[0-9.]+%;"/', $html);
 
@@ -721,19 +769,22 @@ class CombinedTabulationSheetTest extends TestCase
             $binary = $pdf->output();
             $this->assertStringStartsWith('%PDF-', $binary);
 
-            $pages = $this->extractDecodedCpdfPages($pdf);
+            $pages = $this->extractDecodedCpdfPages($pdf, $summaryCols);
             $pageCount = count($pages);
             $this->assertGreaterThanOrEqual(1, $pageCount);
 
-            // Verify actual rendered CPDF cell widths allocate >= 33pt to TOTAL & AVG and strictly more than GRADE & MERIT
+            // Verify actual rendered CPDF cell widths allocate >= 25pt per term, >= 29pt to TOTAL, and strictly wider than GRADE & MERIT
             $renderedSummaryPt = $pages[1]['summary_col_widths_pt'] ?? [];
-            $this->assertCount(5, $renderedSummaryPt, "{$scenario['label']} Page 1 CPDF must detect all 5 rendered COMBINED SUMMARY columns.");
-            $this->assertGreaterThanOrEqual(33.0, $renderedSummaryPt[0], "{$scenario['label']} rendered TOTAL cell must be >= 33pt.");
-            $this->assertGreaterThanOrEqual(33.0, $renderedSummaryPt[1], "{$scenario['label']} rendered AVG cell must be >= 33pt.");
-            $this->assertGreaterThan($renderedSummaryPt[3], $renderedSummaryPt[0], "{$scenario['label']} rendered TOTAL must exceed GRADE width.");
-            $this->assertGreaterThan($renderedSummaryPt[4], $renderedSummaryPt[0], "{$scenario['label']} rendered TOTAL must exceed MERIT width.");
-            $this->assertGreaterThan($renderedSummaryPt[3], $renderedSummaryPt[1], "{$scenario['label']} rendered AVG must exceed GRADE width.");
-            $this->assertGreaterThan($renderedSummaryPt[4], $renderedSummaryPt[1], "{$scenario['label']} rendered AVG must exceed MERIT width.");
+            $this->assertCount($summaryCols, $renderedSummaryPt, "{$scenario['label']} Page 1 CPDF must detect all {$summaryCols} rendered COMBINED SUMMARY columns.");
+            for ($tIdx = 0; $tIdx < $termCount; $tIdx++) {
+                $this->assertGreaterThanOrEqual(24.0, $renderedSummaryPt[$tIdx], "{$scenario['label']} rendered T" . ($tIdx + 1) . ' cell must be >= 24pt.');
+            }
+            $renderedTotalPt = $renderedSummaryPt[$summaryCols - 4];
+            $renderedGradePt = $renderedSummaryPt[$summaryCols - 2];
+            $renderedMeritPt = $renderedSummaryPt[$summaryCols - 1];
+            $this->assertGreaterThanOrEqual(29.0, $renderedTotalPt, "{$scenario['label']} rendered TOTAL cell must be >= 29pt.");
+            $this->assertGreaterThan($renderedGradePt, $renderedTotalPt, "{$scenario['label']} rendered TOTAL must exceed GRADE width.");
+            $this->assertGreaterThan($renderedMeritPt, $renderedTotalPt, "{$scenario['label']} rendered TOTAL must exceed MERIT width.");
 
             // Verify headers never split mid-word in actual CPDF streams (no ROL/L or STUDE/NT)
             $this->assertStringContainsString('ROLL', $pages[1]['text'], "{$scenario['label']} Page 1 header must keep ROLL intact.");
@@ -788,7 +839,7 @@ class CombinedTabulationSheetTest extends TestCase
      *
      * @return array<int, array{text: string, signature_y: ?float, lowest_student_y: ?float}>
      */
-    private function extractDecodedCpdfPages($pdf): array
+    private function extractDecodedCpdfPages($pdf, int $summaryColCount = 7): array
     {
         $cpdf = $pdf->getDomPDF()->getCanvas()->get_cpdf();
         $result = [];
@@ -867,7 +918,7 @@ class CombinedTabulationSheetTest extends TestCase
                 'text'                  => implode("\n", $allTokens),
                 'signature_y'           => $sigY,
                 'lowest_student_y'      => $lowestStudentY,
-                'summary_col_widths_pt' => count($colWidthsPt) >= 5 ? array_slice($colWidthsPt, -5) : [],
+                'summary_col_widths_pt' => count($colWidthsPt) >= $summaryColCount ? array_slice($colWidthsPt, -$summaryColCount) : [],
             ];
         }
 

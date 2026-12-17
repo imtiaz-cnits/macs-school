@@ -48,6 +48,15 @@ class CombinedTabulationService
         $orderedExams = $this->orderExamsChronologically($exams);
         $examIds = $orderedExams->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all();
         $termCount = count($examIds);
+        $termColumns = $orderedExams->values()->map(static fn (Exam $exam, int $idx): array => [
+            'id'          => (int) $exam->id,
+            'short_label' => 'T' . ($idx + 1),
+            'name'        => (string) $exam->name,
+        ])->all();
+        $examLegendLabel = implode(' • ', array_map(
+            static fn (array $col): string => $col['short_label'] . ': ' . $col['name'],
+            $termColumns
+        ));
 
         // Query 1: Active students in the requested cohort
         $students = Student::with('section')
@@ -67,7 +76,9 @@ class CombinedTabulationService
                 'schoolClass'      => $class,
                 'section'          => $section,
                 'exams'            => $orderedExams,
+                'termColumns'      => $termColumns,
                 'examNamesLabel'   => $orderedExams->pluck('name')->implode(' + '),
+                'examLegendLabel'  => $examLegendLabel,
                 'termCount'        => $termCount,
                 'subjects'         => collect(),
                 'subjectChunks'    => collect(),
@@ -180,7 +191,9 @@ class CombinedTabulationService
                 'schoolClass'      => $class,
                 'section'          => $section,
                 'exams'            => $orderedExams,
+                'termColumns'      => $termColumns,
                 'examNamesLabel'   => $orderedExams->pluck('name')->implode(' + '),
+                'examLegendLabel'  => $examLegendLabel,
                 'termCount'        => $termCount,
                 'subjects'         => collect(),
                 'subjectChunks'    => collect(),
@@ -210,6 +223,13 @@ class CombinedTabulationService
             $totalGradePoints = 0.0;
             $gradedSubjectCount = 0;
             $isFailed = false;
+            $termObtainedSums = [];
+            $termHasMarks = [];
+
+            foreach ($examIds as $exId) {
+                $termObtainedSums[$exId] = 0.0;
+                $termHasMarks[$exId] = false;
+            }
 
             foreach ($subjects as $subMeta) {
                 $subId = (int) $subMeta->subject_id;
@@ -249,6 +269,8 @@ class CombinedTabulationService
                         $val = (float) $markRow->total_mark;
                         $termMarks[$exId] = $val;
                         $sumObtained += $val;
+                        $termObtainedSums[$exId] += $val;
+                        $termHasMarks[$exId] = true;
                     } else {
                         $termMarks[$exId] = null;
                     }
@@ -312,10 +334,22 @@ class CombinedTabulationService
                 $passedCount++;
             }
 
+            $termTotals = [];
+            foreach ($examIds as $exId) {
+                $termSum = $termObtainedSums[$exId];
+                $hasTerm = $termHasMarks[$exId];
+                $termTotals[$exId] = [
+                    'obtained'  => round($termSum, 2),
+                    'has_marks' => $hasTerm,
+                    'display'   => $hasTerm ? $this->formatCleanNumber($termSum) : '-',
+                ];
+            }
+
             $studentData[] = (object) [
                 'student'                  => $student,
                 'subject_results'          => collect($subjectResults),
                 'graded_subject_count'     => $gradedSubjectCount,
+                'term_totals'              => $termTotals,
                 'grand_total'              => round($grandTotal, 2),
                 'grand_total_raw'          => $grandTotal,
                 'grand_average'            => round($grandAverage, 2),
@@ -404,38 +438,48 @@ class CombinedTabulationService
             });
         }
 
-        // Balanced horizontal subject chunking (2 sub-cols per subject: AVG + LG -> up to 14 subjects fit in 1 A4 Landscape width)
+        // Balanced horizontal subject chunking:
+        // For <= 3 terms, up to 14 subjects fit cleanly on 1 A4 Landscape width;
+        // For 4+ terms, cap at 11 subjects per part so 12+ subject sheets remain crisp & overflow-free.
         $totalSubjects = $subjects->count();
-        if ($totalSubjects <= 14) {
+        $maxSubjectsPerPart = $termCount >= 4 ? 11 : 14;
+        if ($totalSubjects <= $maxSubjectsPerPart) {
             $subjectChunks = collect([$subjects]);
         } else {
-            $partCount = (int) ceil($totalSubjects / 14);
+            $partCount = (int) ceil($totalSubjects / $maxSubjectsPerPart);
             $chunkSize = (int) ceil($totalSubjects / $partCount);
             $subjectChunks = $subjects->chunk($chunkSize)->values();
         }
 
         return [
-            'has_students'   => true,
-            'has_subjects'   => true,
-            'sessionYear'    => $session,
-            'branch'         => $branch,
-            'schoolClass'    => $class,
-            'section'        => $section,
-            'exams'          => $orderedExams,
-            'examNamesLabel' => $orderedExams->pluck('name')->implode(' + '),
-            'termCount'      => $termCount,
-            'subjects'       => $subjects,
-            'subjectChunks'  => $subjectChunks,
-            'totalSubjects'  => $totalSubjects,
-            'studentData'    => $studentData,
-            'sortBy'         => $sortBy,
-            'summaryStats'   => [
+            'has_students'    => true,
+            'has_subjects'    => true,
+            'sessionYear'     => $session,
+            'branch'          => $branch,
+            'schoolClass'     => $class,
+            'section'         => $section,
+            'exams'           => $orderedExams,
+            'termColumns'     => $termColumns,
+            'examNamesLabel'  => $orderedExams->pluck('name')->implode(' + '),
+            'examLegendLabel' => $examLegendLabel,
+            'termCount'       => $termCount,
+            'subjects'        => $subjects,
+            'subjectChunks'   => $subjectChunks,
+            'totalSubjects'   => $totalSubjects,
+            'studentData'     => $studentData,
+            'sortBy'          => $sortBy,
+            'summaryStats'    => [
                 'total_students' => count($studentData),
                 'passed'         => $passedCount,
                 'failed'         => $failedCount,
                 'no_marks'       => $noMarksCount,
             ],
         ];
+    }
+
+    protected function formatCleanNumber(float $val): string
+    {
+        return rtrim(rtrim(number_format($val, 2, '.', ''), '0'), '.');
     }
 
     /**

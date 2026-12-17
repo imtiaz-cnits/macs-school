@@ -249,9 +249,17 @@
             padding: 1.6px 0.8px;
         }
         .th-sub-summary-dense {
-            font-size: 5.6px;
+            font-size: 5.4px;
             letter-spacing: -0.15px;
-            padding: 1.6px 0.5px;
+            padding: 1.6px 0.4px;
+        }
+        .th-sub-term {
+            background-color: #0D9488;
+            border-color: #0F766E;
+        }
+        .th-sub-grand-total {
+            background-color: #047857;
+            border-color: #065F46;
         }
 
         /* Comfortable Body Rows */
@@ -333,25 +341,27 @@
 
         /* Summary Column Cells */
         .td-summary {
-            font-size: 8.4px;
+            font-size: 8.2px;
             font-weight: 700;
             text-align: center;
-            padding: 2.4px 1.5px !important;
+            padding: 2.4px 1px !important;
             white-space: nowrap;
         }
         .td-summary-medium {
-            font-size: 7.8px;
+            font-size: 7.5px;
         }
         .td-summary-dense {
-            font-size: 7.1px;
+            font-size: 6.9px;
+            padding: 2.4px 0.6px !important;
+        }
+        .td-term-total {
+            font-weight: 700;
+            color: #334155;
         }
         .td-grand-total {
             font-weight: 800;
             color: #0F1E2C;
-        }
-        .td-grand-avg {
-            font-weight: 800;
-            color: #0284C7;
+            background-color: #F0FDF4 !important;
         }
         .rank-badge {
             display: inline-block;
@@ -477,6 +487,18 @@
     $stats = $summaryStats ?? ['total_students' => count($studentData ?? []), 'passed' => 0, 'failed' => 0, 'no_marks' => 0];
     $sortLabel = ($sortBy ?? 'roll') === 'merit' ? 'Merit Wise' : 'Roll Wise';
 
+    $termCols = $termColumns ?? collect($exams ?? [])->values()->map(static fn ($e, $idx): array => [
+        'id'          => (int) $e->id,
+        'short_label' => 'T' . ($idx + 1),
+        'name'        => (string) $e->name,
+    ])->all();
+    $activeTermCount = max(1, count($termCols));
+    $summaryColCount = $activeTermCount + 4;
+    $resolvedLegendLabel = $examLegendLabel ?? implode(' • ', array_map(
+        static fn (array $c): string => $c['short_label'] . ': ' . $c['name'],
+        $termCols
+    ));
+
     $gradeCssClass = static function (?string $lg): string {
         return match ($lg) {
             'A+'    => 'grade-aplus',
@@ -512,38 +534,45 @@
         $thSummaryDensityClass = $densityTier === 'dense' ? 'th-sub-summary-dense' : ($densityTier === 'medium' ? 'th-sub-summary-medium' : '');
         $rankBadgeDensityClass = $densityTier === 'dense' ? 'rank-badge-dense' : ($densityTier === 'medium' ? 'rank-badge-medium' : '');
 
-        // Dynamic subject-count-aware column widths totaling strictly 100.000%
-        // Weighted COMBINED SUMMARY columns give TOTAL & AVG ample width for 6-7 char values (e.g. 2376.5 / 1250.00)
+        // Dynamic subject-count AND term-count aware column widths totaling strictly 100.000%
+        // Summary columns: T1..TN | TOTAL | GPA | GRADE | MERIT (N + 4 columns)
         if ($densityTier === 'standard') {
-            $rollWidthPct    = 3.4;
-            $nameWidthPct    = 17.4;
-            $summaryTotalPct = $isLastPart ? 4.5 : 0.0;
-            $summaryAvgPct   = $isLastPart ? 4.5 : 0.0;
-            $summaryGpaPct   = $isLastPart ? 3.0 : 0.0;
-            $summaryGradePct = $isLastPart ? 2.8 : 0.0;
-            $summaryMeritPct = $isLastPart ? 3.0 : 0.0;
+            $rollWidthPct    = 3.2;
+            $nameWidthPct    = $activeTermCount >= 4 ? 15.2 : 16.0;
+            $summaryTermPct  = $isLastPart ? ($activeTermCount >= 4 ? 3.8 : 4.0) : 0.0;
+            $summaryTotalPct = $isLastPart ? 4.4 : 0.0;
+            $summaryGpaPct   = $isLastPart ? 2.8 : 0.0;
+            $summaryGradePct = $isLastPart ? 2.7 : 0.0;
+            $summaryMeritPct = $isLastPart ? 2.8 : 0.0;
             $avgSplitRatio   = 0.625;
         } elseif ($densityTier === 'medium') {
-            $rollWidthPct    = 3.0;
-            $nameWidthPct    = 13.6;
-            $summaryTotalPct = $isLastPart ? 4.4 : 0.0;
-            $summaryAvgPct   = $isLastPart ? 4.4 : 0.0;
-            $summaryGpaPct   = $isLastPart ? 2.7 : 0.0;
-            $summaryGradePct = $isLastPart ? 2.5 : 0.0;
-            $summaryMeritPct = $isLastPart ? 2.6 : 0.0;
+            $rollWidthPct    = 2.8;
+            $nameWidthPct    = $activeTermCount >= 4 ? 12.2 : 12.8;
+            $summaryTermPct  = $isLastPart ? ($activeTermCount >= 4 ? 3.3 : 3.5) : 0.0;
+            $summaryTotalPct = $isLastPart ? 4.0 : 0.0;
+            $summaryGpaPct   = $isLastPart ? 2.5 : 0.0;
+            $summaryGradePct = $isLastPart ? 2.3 : 0.0;
+            $summaryMeritPct = $isLastPart ? 2.4 : 0.0;
             $avgSplitRatio   = 0.635;
         } else {
-            $rollWidthPct    = 2.9;
-            $nameWidthPct    = 11.5;
-            $summaryTotalPct = $isLastPart ? 4.3 : 0.0;
-            $summaryAvgPct   = $isLastPart ? 4.3 : 0.0;
-            $summaryGpaPct   = $isLastPart ? 2.5 : 0.0;
-            $summaryGradePct = $isLastPart ? 2.4 : 0.0;
-            $summaryMeritPct = $isLastPart ? 2.5 : 0.0;
+            $rollWidthPct    = 2.6;
+            $nameWidthPct    = 10.6;
+            $summaryTermPct  = $isLastPart ? 3.2 : 0.0;
+            $summaryTotalPct = $isLastPart ? 3.8 : 0.0;
+            $summaryGpaPct   = $isLastPart ? 2.4 : 0.0;
+            $summaryGradePct = $isLastPart ? 2.2 : 0.0;
+            $summaryMeritPct = $isLastPart ? 2.3 : 0.0;
             $avgSplitRatio   = 0.640;
         }
 
-        $summaryGroupPct = round($summaryTotalPct + $summaryAvgPct + $summaryGpaPct + $summaryGradePct + $summaryMeritPct, 3);
+        // Guard extreme 5+ term selections so term columns scale cleanly without starving subjects
+        if ($isLastPart && $activeTermCount > 4) {
+            $summaryTermPct = round(max(2.6, min($summaryTermPct, 14.5 / $activeTermCount)), 3);
+        }
+
+        $summaryGroupPct = $isLastPart
+            ? round(($activeTermCount * $summaryTermPct) + $summaryTotalPct + $summaryGpaPct + $summaryGradePct + $summaryMeritPct, 3)
+            : 0.0;
         $remainingPct    = max(20.0, 100.0 - ($rollWidthPct + $nameWidthPct + $summaryGroupPct));
         $perSubjectPct   = $remainingPct / $chunkCount;
         $subAvgPct       = round($perSubjectPct * $avgSplitRatio, 3);
@@ -591,7 +620,7 @@
                             &bull; Session: {{ $sessionYear->session_name ?? date('Y') }} &bull; {{ $termCount }} Terms &bull; Sort: {{ $sortLabel }}
                         </div>
                         <div class="exam-list-line">
-                            <strong>Exams:</strong> {{ $examNamesLabel }} &bull; Subject Marks: Average across {{ $termCount }} Terms (Combined % Grading)
+                            <strong>Term Legend:</strong> {{ $resolvedLegendLabel }} &bull; Subject Marks: Average across {{ $activeTermCount }} Terms (Combined % Grading)
                         </div>
                     </td>
 
@@ -616,8 +645,10 @@
                     <col style="width: {{ $subLgPct }}%;" />
                 @endforeach
                 @if($isLastPart)
+                    @foreach($termCols as $termCol)
+                        <col style="width: {{ $summaryTermPct }}%;" />
+                    @endforeach
                     <col style="width: {{ $summaryTotalPct }}%;" />
-                    <col style="width: {{ $summaryAvgPct }}%;" />
                     <col style="width: {{ $summaryGpaPct }}%;" />
                     <col style="width: {{ $summaryGradePct }}%;" />
                     <col style="width: {{ $summaryMeritPct }}%;" />
@@ -635,7 +666,7 @@
                     @endforeach
 
                     @if($isLastPart)
-                        <th colspan="5" class="th-main th-summary-group">COMBINED SUMMARY</th>
+                        <th colspan="{{ $summaryColCount }}" class="th-main th-summary-group">COMBINED SUMMARY</th>
                     @endif
                 </tr>
                 <tr>
@@ -645,8 +676,10 @@
                     @endforeach
 
                     @if($isLastPart)
-                        <th class="th-sub-summary {{ $thSummaryDensityClass }}" style="width: {{ $summaryTotalPct }}%;">TOTAL</th>
-                        <th class="th-sub-summary {{ $thSummaryDensityClass }}" style="width: {{ $summaryAvgPct }}%;">AVG</th>
+                        @foreach($termCols as $termCol)
+                            <th class="th-sub-summary th-sub-term {{ $thSummaryDensityClass }}" style="width: {{ $summaryTermPct }}%;">{{ $termCol['short_label'] }}</th>
+                        @endforeach
+                        <th class="th-sub-summary th-sub-grand-total {{ $thSummaryDensityClass }}" style="width: {{ $summaryTotalPct }}%;">TOTAL</th>
                         <th class="th-sub-summary {{ $thSummaryDensityClass }}" style="width: {{ $summaryGpaPct }}%;">GPA</th>
                         <th class="th-sub-summary {{ $thSummaryDensityClass }}" style="width: {{ $summaryGradePct }}%;">GRADE</th>
                         <th class="th-sub-summary {{ $thSummaryDensityClass }}" style="width: {{ $summaryMeritPct }}%;">MERIT</th>
@@ -679,11 +712,17 @@
                         @endforeach
 
                         @if($isLastPart)
+                            @foreach($termCols as $termCol)
+                                @php
+                                    $termInfo = ($data->term_totals ?? [])[$termCol['id']] ?? ['has_marks' => false, 'display' => '-'];
+                                    $hasTermMarks = !empty($termInfo['has_marks']);
+                                @endphp
+                                <td class="td-summary {{ $summaryDensityClass }} td-term-total {{ !$hasTermMarks ? 'td-muted' : '' }}" style="width: {{ $summaryTermPct }}%;">
+                                    {{ $termInfo['display'] }}
+                                </td>
+                            @endforeach
                             <td class="td-summary {{ $summaryDensityClass }} td-grand-total {{ $isNoMarks ? 'td-muted' : '' }}" style="width: {{ $summaryTotalPct }}%;">
                                 {{ $isNoMarks ? '-' : $formatCleanNumber((float) $data->grand_total) }}
-                            </td>
-                            <td class="td-summary {{ $summaryDensityClass }} td-grand-avg {{ $isNoMarks ? 'td-muted' : '' }}" style="width: {{ $summaryAvgPct }}%;">
-                                {{ $data->grand_average_display }}
                             </td>
                             <td class="td-summary {{ $summaryDensityClass }} {{ $isNoMarks ? 'td-muted' : ($isOverallFail ? 'mark-fail' : '') }}" style="width: {{ $summaryGpaPct }}%;">
                                 {{ $isNoMarks ? '-' : number_format((float) $data->cgpa, 2) }}
@@ -702,7 +741,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ 2 + ($chunkSubjects->count() * 2) + ($isLastPart ? 5 : 0) }}" class="no-data-cell">
+                        <td colspan="{{ 2 + ($chunkSubjects->count() * 2) + ($isLastPart ? $summaryColCount : 0) }}" class="no-data-cell">
                             No student records found for this class and selected examinations.
                         </td>
                     </tr>
