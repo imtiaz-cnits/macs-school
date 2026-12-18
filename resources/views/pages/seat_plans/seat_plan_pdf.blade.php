@@ -2,233 +2,432 @@
 <html lang="en">
 <head>
     <meta charset="utf-8" />
-    <title>Seat Plan - {{ $schoolClass->class_name }}</title>
+    <title>Seat Plan - {{ $schoolClass->class_name ?? 'Class' }}</title>
     <style>
-        /* 🚨 Import Google Font Roboto 🚨 */
-        @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap');
-        
-        /* 🚨 A4 Page Setup: একদম ব্যালেন্সড মার্জিন 🚨 */
-        @page { size: A4 portrait; margin: 30px 20px; } 
-        body { font-family: 'Roboto', sans-serif; margin: 0; padding: 0; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        
-        /* 🚨 Main Grid Layout: Fixed Table Layout 🚨 */
-        .main-grid { 
-            width: 100%; 
-            border-collapse: collapse; 
+        @if(!empty($fontInterRegular) && is_file($fontInterRegular))
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fontInterRegular }}') format('truetype');
+        }
+        @endif
+        @if(!empty($fontInterSemiBold) && is_file($fontInterSemiBold))
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 600;
+            src: url('{{ $fontInterSemiBold }}') format('truetype');
+        }
+        @endif
+        @if(!empty($fontInterBold) && is_file($fontInterBold))
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fontInterBold }}') format('truetype');
+        }
+        @endif
+        @if(!empty($fontInterExtraBold) && is_file($fontInterExtraBold))
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 800;
+            src: url('{{ $fontInterExtraBold }}') format('truetype');
+        }
+        @endif
+        @if(!empty($fontNotoRegular) && is_file($fontNotoRegular))
+        @font-face {
+            font-family: 'Noto Serif Bengali';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fontNotoRegular }}') format('truetype');
+        }
+        @endif
+        @if(!empty($fontNotoBold) && is_file($fontNotoBold))
+        @font-face {
+            font-family: 'Noto Serif Bengali';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fontNotoBold }}') format('truetype');
+        }
+        @endif
+
+        /* Balanced A4 Portrait setup: exactly 10 stickers (5 rows x 2 cols) per page */
+        @page {
+            size: A4 portrait;
+            margin: 34px 18px 22px 18px;
+        }
+
+        body {
+            font-family: 'Inter', 'Noto Serif Bengali', Helvetica, Arial, sans-serif;
+            font-size: 10px;
+            line-height: 1.25;
+            margin: 0;
+            padding: 0;
+            color: #0F172A;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        .page-sheet {
+            width: 100%;
+        }
+
+        .page-break {
+            page-break-after: always;
+        }
+
+        /* Main 2-Column Sticker Grid: 48.2% + 3.6% + 48.2% = 100.0% */
+        .main-grid {
+            width: 100%;
+            border-collapse: collapse;
             table-layout: fixed;
         }
-        .main-grid > tbody > tr { page-break-inside: avoid; }
-        
-        /* Symmetrical percentage layout: 48% + 4% + 48% = 100% */
-        .card-td { width: 48%; vertical-align: top; padding: 0; } 
-        .gap-td { width: 4%; } 
-        
-        /* Individual Card Design */
-        .seat-card { 
-            border: 2px solid #009A49; /* MACS Green accent border */
-            border-radius: 12px; 
-            padding: 12px; 
-            background: #ffffff; 
-            /* Width left empty to default to auto (fits parent cell perfectly) */
-            height: 170px; /* 192px outer height - 24px padding - 4px border */
+        .main-grid > tbody > tr {
+            page-break-inside: avoid;
+        }
+
+        .card-td {
+            width: 48.2%;
+            vertical-align: top;
+            padding: 0;
+        }
+        .gap-td {
+            width: 3.6%;
+            vertical-align: middle;
+            padding: 0;
+            text-align: center;
+        }
+        .cut-line-v {
+            width: 0;
+            height: 192px;
+            border-left: 1px dashed #CBD5E1;
+            margin: 0 auto;
+        }
+        .cut-row-td {
+            height: 12px;
+            padding: 0;
+            border: none;
+            vertical-align: middle;
+            font-size: 0;
+            line-height: 0;
+        }
+        .cut-line-h {
+            border-top: 1px dashed #CBD5E1;
+            width: 100%;
+            height: 0;
+            margin: 0;
+        }
+
+        /* Individual Seat Sticker Card (outer height = 180 + 16 pad + 4 border = 200px = 150pt) */
+        .seat-card {
+            border: 2px solid #009A49;
+            border-radius: 10px;
+            padding: 8px 12px;
+            background: #FFFFFF;
+            height: 180px;
             overflow: hidden;
         }
-        
-        /* Inner Table - Fixed Layout */
-        .card-inner-table { 
-            width: 100%; 
-            border-collapse: collapse; 
-            table-layout: fixed; 
+
+        /* Header Inner Table: strictly 18% + 62% + 20% = 100% */
+        .card-header-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
         }
-        .card-inner-table td { border: none; padding: 0; vertical-align: top; }
-        
-        /* School Logo */
-        .school-logo { 
-            width: 46px; 
-            height: 46px; 
-            border-radius: 50%; 
-            border: 1px solid #e2e8f0; 
-            padding: 2px; 
-            background: #fff; 
+        .card-header-table td {
+            border: none;
+            padding: 0;
+            vertical-align: middle;
         }
-        
-        /* Center Info */
-        .center-content { text-align: center; }
-        .school-name { 
-            color: #000; /* MACS Sky Blue */
-            font-weight: 800; 
-            font-size: 13px;  
-            text-transform: uppercase; 
-            margin-bottom: 10px; 
-            letter-spacing: 0.5px;
+
+        .school-logo {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 1px solid #CBD5E1;
+            padding: 2px;
+            background: #FFFFFF;
+            display: block;
         }
-        .badge-wrapper { text-align: center; margin-bottom: 4px; }
-        .badge { 
-            border: 1px solid #009A49; /* MACS Green accent */
-            border-radius: 12px; 
-            display: inline-block; 
-            font-size: 9px; 
-            font-weight: bold; 
-            padding: 2px 10px; 
-            color: #009A49; 
-            background-color: #edfdf1; 
-            text-transform: uppercase; 
-            letter-spacing: 0.5px;
+        .school-logo-fallback {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 1px solid #CBD5E1;
+            line-height: 44px;
+            font-size: 8px;
+            font-weight: 700;
+            text-align: center;
+            color: #64748B;
         }
-        
-        /* Details Table inside Card (Full Width) */
-        .details-table { width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed;}
-        .details-table td { padding: 2.8px 0px; text-align: left; border-bottom: 1px dashed #e2e8f0; vertical-align: top; line-height: 1.25;}
-        .details-table tr:last-child td { border-bottom: none; padding-bottom: 0; }
-        
-        .details-table .label { 
-            font-weight: 500; 
-            color: #000; 
-            font-size: 10px; 
-            text-transform: uppercase; 
+
+        .center-content {
+            text-align: center;
+            padding: 0 3px;
+        }
+        .school-name {
+            color: #002C53;
+            font-weight: 800;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            line-height: 1.15;
+            margin-bottom: 5px;
+        }
+        .badge-row {
+            text-align: center;
+            line-height: 1.1;
+        }
+        .badge {
+            border: 1px solid #009A49;
+            border-radius: 10px;
+            display: inline-block;
+            font-size: 7.8px;
+            font-weight: 800;
+            padding: 2px 8px;
+            color: #009A49;
+            background-color: #EDFDF1;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+        .room-badge {
+            border: 1px solid #008ED6;
+            border-radius: 10px;
+            display: inline-block;
+            font-size: 7.8px;
+            font-weight: 800;
+            padding: 2px 7px;
+            color: #002C53;
+            background-color: #EFF6FF;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            margin-left: 3px;
+        }
+
+        /* Prominent Roll Box */
+        .roll-box {
+            border: 2px solid #008ED6;
+            text-align: center;
+            border-radius: 6px;
+            overflow: hidden;
+            display: block;
+            width: 56px;
+            background: #FFFFFF;
+            margin-left: auto;
+            margin-right: 0;
+        }
+        .roll-title {
+            background: #008ED6;
+            color: #FFFFFF;
+            font-size: 8px;
+            font-weight: 800;
+            padding: 2.5px 0;
+            text-transform: uppercase;
+            letter-spacing: 0.9px;
+            line-height: 1.1;
+        }
+        .roll-number {
+            font-size: 17px;
+            font-weight: 800;
+            padding: 3px 0;
+            color: #009A49;
+            line-height: 1.15;
+        }
+
+        .header-divider {
+            height: 4px;
+            border-bottom: 1px solid #E2E8F0;
+            margin-bottom: 4px;
+            font-size: 0;
+            line-height: 0;
+        }
+
+        /* 4-Row Student Details Grid: strictly 62% + 38% = 100% */
+        .details-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .details-table td {
+            padding: 3.5px 2px 3.5px 0;
+            text-align: left;
+            border-bottom: 1px dashed #E2E8F0;
+            vertical-align: top;
+            font-size: 9.5px;
+            line-height: 1.25;
+        }
+        .details-table tr:last-child td {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .label {
+            font-weight: 700;
+            color: #475569;
+            font-size: 8.5px;
+            text-transform: uppercase;
             letter-spacing: 0.2px;
         }
-        .details-table .val { 
-            font-weight: 700; 
-            color: #0f172a; 
-            text-transform: uppercase; 
-            font-size: 12px; 
+        .val {
+            font-weight: 700;
+            color: #0F172A;
+            text-transform: uppercase;
+            font-size: 10px;
             word-wrap: break-word;
         }
-        .details-table .val-name {
-            color: #000 !important; /* Highlight Name in MACS Sky Blue */
-            font-weight: 800 !important;
+        .val-name {
+            color: #002C53;
+            font-weight: 800;
+            font-size: 10.5px;
         }
-        
-        /* Premium Roll Box */
-        .roll-box { 
-            border: 2px solid #008ED6; /* MACS Sky Blue border */
-            text-align: center; 
-            border-radius: 6px; 
-            overflow: hidden; 
-            display: block; 
-            width: 55px; 
-            background: #fff; 
-            box-shadow: 0 2px 4px rgba(0,0,0,0.05); 
+        .id-cell {
+            white-space: nowrap;
+            padding-left: 4px !important;
         }
-        .roll-title { 
-            background: #008ED6; /* MACS Sky Blue header banner */
-            color: #fff; 
-            font-size: 9px; 
-            font-weight: bold; 
-            padding: 3px 0; 
-            text-transform: uppercase; 
-            letter-spacing: 1px;
+        .id-line {
+            white-space: nowrap;
+            line-height: 1.25;
         }
-        .roll-number { 
-            font-size: 18px; 
-            font-weight: 900; 
-            padding: 3px 0; 
-            color: #009A49; /* MACS Green accent for roll value */
+        .val-id {
+            font-weight: 800;
+            color: #0F172A;
+            font-size: 9.5px;
+            letter-spacing: 0.1px;
+        }
+        .val-exam {
+            color: #002C53;
+            font-weight: 800;
+            font-size: 10px;
         }
     </style>
 </head>
 <body>
+@php
+    $resolvedLogo = !empty($logoSrc) ? $logoSrc : '';
+    $formattedRoomBadge = null;
+    if (!empty($roomNo)) {
+        $trimmedRoom = trim((string) $roomNo);
+        $formattedRoomBadge = (stripos($trimmedRoom, 'room') === 0 || stripos($trimmedRoom, 'hall') === 0)
+            ? $trimmedRoom
+            : 'Room: ' . $trimmedRoom;
+    }
+    $pages = $students->chunk(10);
+@endphp
 
-    @php
-        $logoPath = public_path('img/macs_logo.jpeg');
-        $logoSrc = '';
-        if(file_exists($logoPath)){
-            $logoData = base64_encode(file_get_contents($logoPath));
-            $logoSrc = 'data:image/jpeg;base64,' . $logoData;
-        } else {
-            // Fallback to logo.svg if jpeg is not found
-            $fallbackPath = public_path('img/logo.svg');
-            if(file_exists($fallbackPath)){
-                $logoData = base64_encode(file_get_contents($fallbackPath));
-                $logoSrc = 'data:image/svg+xml;base64,' . $logoData;
-            }
-        }
-    @endphp
+@foreach($pages as $pageStudents)
+    <div class="page-sheet {{ !$loop->last ? 'page-break' : '' }}">
+        <table class="main-grid">
+            <tbody>
+                @foreach($pageStudents->chunk(2) as $rowStudents)
+                    <tr>
+                        @foreach($rowStudents as $student)
+                            @php
+                                $shiftLabel = trim((string) str_ireplace([' student', ' staff'], '', (string) ($student->shift->shift_name ?? 'N/A')));
+                                if ($shiftLabel === '') {
+                                    $shiftLabel = 'N/A';
+                                }
+                            @endphp
+                            <td class="card-td">
+                                <div class="seat-card">
+                                    <!-- Top Row: Logo (18%) | School Name & Badge (62%) | Roll Box (20%) = 100% -->
+                                    <table class="card-header-table">
+                                        <tr>
+                                            <td style="width: 18%; text-align: left;">
+                                                @if($resolvedLogo !== '')
+                                                    <img src="{{ $resolvedLogo }}" class="school-logo" alt="Logo" />
+                                                @else
+                                                    <div class="school-logo-fallback">LOGO</div>
+                                                @endif
+                                            </td>
+                                            <td style="width: 62%;" class="center-content">
+                                                <div class="school-name">MACS SCHOOL &amp; COLLEGE</div>
+                                                <div class="badge-row">
+                                                    <span class="badge">Exam Seat Plan</span>
+                                                    @if($formattedRoomBadge !== null)
+                                                        <span class="room-badge">{{ $formattedRoomBadge }}</span>
+                                                    @endif
+                                                </div>
+                                            </td>
+                                            <td style="width: 20%; text-align: right;">
+                                                <div class="roll-box">
+                                                    <div class="roll-title">Roll</div>
+                                                    <div class="roll-number">{{ $student->roll_number }}</div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </table>
 
-    <table class="main-grid">
-        <tbody>
-            @foreach($students->chunk(2) as $chunk)
-            <tr>
-                @foreach($chunk as $student)
-                    <td class="card-td">
-                        <div class="seat-card">
-                            <table class="card-inner-table">
-                                <!-- Top Row (School Logo, Center Info, Roll Box) -->
-                                <tr>
-                                    <!-- Top Left: School Logo (instead of photo) -->
-                                    <td style="width: 18%; text-align: left; vertical-align: middle;">
-                                        @if($logoSrc)
-                                            <img src="{{ $logoSrc }}" class="school-logo" alt="Logo" />
-                                        @else
-                                            <div class="school-logo" style="border: 1px solid #e2e8f0; line-height: 46px; font-size: 9px; text-align: center; color: #64748b;">LOGO</div>
-                                        @endif
-                                    </td>
-                                    
-                                    <!-- Top Middle: School Name & Badge -->
-                                    <td style="width: 70%; text-align: center; vertical-align: middle; padding: 0 4px;" class="center-content">
-                                        <div class="school-name">{{ $schoolClass->school_name ?? 'MACS SCHOOL AND COLLEGE' }}</div>
-                                        <div class="badge-wrapper">
-                                            <div class="badge">Exam Seat Plan</div>
-                                        </div>
-                                    </td>
+                                    <div class="header-divider"></div>
 
-                                    <!-- Top Right: Roll Box (instead of Logo) -->
-                                    <td style="width: 18%; text-align: right; vertical-align: middle;">
-                                        <div class="roll-box" style="margin-left: auto; margin-right: 0;">
-                                            <div class="roll-title">Roll</div>
-                                            <div class="roll-number">{{ $student->roll_number }}</div> 
-                                        </div>
-                                    </td>
-                                </tr>
-                                
-                                <!-- Gap Row -->
-                                <tr>
-                                    <td colspan="3" style="height: 6px; border: none;"></td>
-                                </tr>
-                                
-                                <!-- Bottom Row: Student Information (Full Width) -->
-                                <tr>
-                                    <td colspan="3" style="width: 100%;">
-                                        <table class="details-table">
-                                            <tr>
-                                                <td style="width: 70%;"><span class="label">Name:</span> <span class="val val-name">{{ $student->student_name ?? $student->first_name }}</span></td>
-                                                <td style="width: 30%;"><span class="label">ID:</span> <span class="val">{{ $student->student_identity }}</span></td>
-                                            </tr>
-                                            <tr>
-                                                <td><span class="label">Class:</span> <span class="val">{{ $schoolClass->class_name ?? 'N/A' }}</span></td>
-                                                <td><span class="label">Shift:</span> <span class="val">{{ str_ireplace([' student', ' staff'], '', $student->shift->shift_name ?? 'N/A') }}</span></td>
-                                            </tr>
-                                            <tr>
-                                                <td><span class="label">Section:</span> <span class="val">{{ $student->section->section_name ?? 'N/A' }}</span></td>
-                                                <td><span class="label">Session:</span> <span class="val">{{ $session->session_name ?? 'N/A' }}</span></td>
-                                            </tr>
-                                            <tr>
-                                                <td colspan="2" style="border-bottom: none; padding-bottom: 0;"><span class="label">Exam:</span> <span class="val">{{ $exam->name ?? 'N/A' }}</span></td>
-                                            </tr>
-                                        </table>
-                                    </td>
-                                </tr>
-                            </table>
-                        </div>
-                    </td>
-                    
-                    @if($loop->first && $chunk->count() > 1)
-                        <td class="gap-td"></td>
+                                    <!-- 4-Row Student Information Grid: 62% | 38% = 100% -->
+                                    <table class="details-table">
+                                        <tr>
+                                            <td style="width: 62%;">
+                                                <span class="label">Name:</span>
+                                                <span class="val val-name">{{ $student->student_name ?? $student->first_name }}</span>
+                                            </td>
+                                            <td style="width: 38%;" class="id-cell">
+                                                <div class="id-line"><span class="label">ID:</span> <span class="val-id">{{ $student->student_identity }}</span></div>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                <span class="label">Class:</span>
+                                                <span class="val">{{ $schoolClass->class_name ?? 'N/A' }}</span>
+                                            </td>
+                                            <td style="padding-left: 4px;">
+                                                <span class="label">Shift:</span>
+                                                <span class="val">{{ $shiftLabel }}</span>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                <span class="label">Section:</span>
+                                                <span class="val">{{ $student->section->section_name ?? 'N/A' }}</span>
+                                            </td>
+                                            <td style="padding-left: 4px;">
+                                                <span class="label">Session:</span>
+                                                <span class="val">{{ $session->session_name ?? 'N/A' }}</span>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td colspan="2" class="exam-cell">
+                                                <span class="label">Exam:</span>
+                                                <span class="val val-exam">{{ $exam->name ?? 'N/A' }}</span>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </td>
+
+                            @if($loop->first && $rowStudents->count() > 1)
+                                <td class="gap-td">
+                                    <div class="cut-line-v"></div>
+                                </td>
+                            @endif
+                        @endforeach
+
+                        @if($rowStudents->count() === 1)
+                            <td class="gap-td">
+                                <div class="cut-line-v"></div>
+                            </td>
+                            <td class="card-td"></td>
+                        @endif
+                    </tr>
+
+                    @if(!$loop->last)
+                        <tr>
+                            <td colspan="3" class="cut-row-td">
+                                <div class="cut-line-h"></div>
+                            </td>
+                        </tr>
                     @endif
                 @endforeach
-                
-                @if($chunk->count() == 1)
-                    <td class="gap-td"></td>
-                    <td class="card-td"></td>
-                @endif
-            </tr>
-            @if(!$loop->last)
-                <tr><td colspan="3" style="height: 12px; border: none; padding: 0; line-height: 1;"></td></tr>
-            @endif
-            @endforeach
-        </tbody>
-    </table>
-
+            </tbody>
+        </table>
+    </div>
+@endforeach
 </body>
 </html>
