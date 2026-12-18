@@ -6,6 +6,7 @@ use App\Models\Student;
 use App\Services\AdmissionInvoiceService;
 use App\Services\FeeGenerationService;
 use App\Services\FinancialTransactionRunner;
+use App\Services\StudentPhotoOptimizationService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -365,7 +366,7 @@ class StudentController extends Controller
             'permanent_division'    => 'required|string|max:255',
             'permanent_post_code'   => 'nullable|string|max:255',
             
-            'photo'                 => 'nullable|image|mimes:jpeg,png,jpg|max:2048', 
+            'photo'                 => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120', 
             'document_file'         => 'nullable|mimes:pdf,jpeg,png,jpg|max:2048',   
             'card_number'           => 'nullable|string|unique:students,card_number',
             'father_name_bn'        => 'nullable|string|max:255',
@@ -393,10 +394,11 @@ class StudentController extends Controller
         }
 
         // Handle media uploads outside the deadlock retry loop so retries stay pure & idempotent.
+        $photoOptimizer = app(StudentPhotoOptimizationService::class);
         $uploadedFilesToCleanup = [];
         $photoPath = null;
         if ($request->hasFile('photo')) {
-            $photoPath = $request->file('photo')->store('student_photos', 'public');
+            $photoPath = $photoOptimizer->storeOptimizedUploadedPhoto($request->file('photo'), 'student_photos');
             $uploadedFilesToCleanup[] = $photoPath;
         } else {
             if ($request->gender === 'Male') {
@@ -957,18 +959,28 @@ class StudentController extends Controller
      */
     public function update(Request $request, $id): JsonResponse
     {
+        // Validate BEFORE touching or deleting any existing uploaded media files.
+        $request->validate([
+            'student_identity' => 'nullable|string|max:255|unique:students,student_identity,' . $id,
+            'card_number'      => 'nullable|string|unique:students,card_number,' . $id,
+            'photo'            => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
+            'document_file'    => 'nullable|mimes:pdf,jpeg,png,jpg|max:2048',
+        ]);
+
+        $photoOptimizer = app(StudentPhotoOptimizationService::class);
+        $newPhotoPath = null;
+        $newDocumentPath = null;
+
         try {
             $student = Student::findOrFail($id);
-            
-            $defaultPhotos = ['img/boy.png', 'img/girl.png', 'img/default-student.png'];
 
-            $photoPath = $student->getRawOriginal('photo'); 
-            
+            $defaultPhotos = ['img/boy.png', 'img/girl.png', 'img/default-student.png'];
+            $oldPhotoPath = $student->getRawOriginal('photo');
+            $photoPath = $oldPhotoPath;
+
             if ($request->hasFile('photo')) {
-                if ($photoPath && !in_array($photoPath, $defaultPhotos) && Storage::disk('public')->exists($photoPath)) {
-                    Storage::disk('public')->delete($photoPath);
-                }
-                $photoPath = $request->file('photo')->store('student_photos', 'public');
+                $newPhotoPath = $photoOptimizer->storeOptimizedUploadedPhoto($request->file('photo'), 'student_photos');
+                $photoPath = $newPhotoPath;
             } else {
                 if (in_array($photoPath, $defaultPhotos)) {
                     if ($request->gender === 'Male') {
@@ -981,18 +993,12 @@ class StudentController extends Controller
                 }
             }
 
-            $documentPath = $student->getRawOriginal('document_file');
+            $oldDocumentPath = $student->getRawOriginal('document_file');
+            $documentPath = $oldDocumentPath;
             if ($request->hasFile('document_file')) {
-                if ($documentPath && Storage::disk('public')->exists($documentPath)) {
-                    Storage::disk('public')->delete($documentPath);
-                }
-                $documentPath = $request->file('document_file')->store('student_documents', 'public');
+                $newDocumentPath = $request->file('document_file')->store('student_documents', 'public');
+                $documentPath = $newDocumentPath;
             }
-
-            $request->validate([
-                'student_identity' => 'nullable|string|max:255|unique:students,student_identity,' . $id,
-                'card_number'      => 'nullable|string|unique:students,card_number,' . $id,
-            ]);
 
             // Security: Status & discontinuation cannot be modified via ordinary edit form
             // Student status changes must strictly use Discontinuation, Reactivation or Toggle workflows
@@ -1006,10 +1012,10 @@ class StudentController extends Controller
                 'inactive_at',
                 'inactive_reason'
             ];
-            if (!$request->filled('student_identity') || 
-                str_contains($request->student_identity, 'YYYY') || 
-                str_contains($request->student_identity, 'MM') || 
-                str_contains($request->student_identity, 'CLASS') || 
+            if (!$request->filled('student_identity') ||
+                str_contains($request->student_identity, 'YYYY') ||
+                str_contains($request->student_identity, 'MM') ||
+                str_contains($request->student_identity, 'CLASS') ||
                 str_contains($request->student_identity, 'XXXX')) {
                 $excepts[] = 'student_identity';
             }
@@ -1020,8 +1026,23 @@ class StudentController extends Controller
 
             $student->update($data);
 
+            // Delete old replaced files strictly AFTER DB persistence succeeds
+            if ($newPhotoPath !== null && $oldPhotoPath !== $newPhotoPath) {
+                $photoOptimizer->deleteReplacedPhoto($oldPhotoPath);
+            }
+            if ($newDocumentPath !== null && $oldDocumentPath && $oldDocumentPath !== $newDocumentPath && Storage::disk('public')->exists($oldDocumentPath)) {
+                Storage::disk('public')->delete($oldDocumentPath);
+            }
+
             return response()->json(['status' => 'success', 'message' => 'Student updated successfully!'], 200);
         } catch (Exception $e) {
+            if ($newPhotoPath !== null) {
+                $photoOptimizer->deleteReplacedPhoto($newPhotoPath);
+            }
+            if ($newDocumentPath !== null && Storage::disk('public')->exists($newDocumentPath)) {
+                Storage::disk('public')->delete($newDocumentPath);
+            }
+
             Log::error("Update Error: " . $e->getMessage());
             return response()->json(['status' => 'error', 'message' => 'Update Failed!'], 500);
         }
@@ -1035,12 +1056,8 @@ class StudentController extends Controller
         try {
             $student = Student::findOrFail($id);
             
-            $defaultPhotos = ['img/boy.png', 'img/girl.png', 'img/default-student.png'];
-
             $rawPhoto = $student->getRawOriginal('photo');
-            if ($rawPhoto && !in_array($rawPhoto, $defaultPhotos) && Storage::disk('public')->exists($rawPhoto)) {
-                Storage::disk('public')->delete($rawPhoto);
-            }
+            app(StudentPhotoOptimizationService::class)->deleteReplacedPhoto($rawPhoto);
 
             $rawDoc = $student->getRawOriginal('document_file');
             if ($rawDoc && Storage::disk('public')->exists($rawDoc)) {

@@ -220,15 +220,24 @@
                 <tr>
                     @foreach($rowStudents as $student)
                         @php
-                            $photoPath = public_path('img/default-student.png');
-                            if ($student->photo) {
-                                if (str_starts_with($student->photo, 'img/')) {
-                                    $photoPath = public_path($student->photo);
-                                } else {
-                                    $photoPath = public_path('storage/' . $student->photo);
+                            if (isset($studentPhotos[$student->id]) && $studentPhotos[$student->id] !== '') {
+                                $photoPath = $studentPhotos[$student->id];
+                            } else {
+                                $isFemale = strtolower(trim((string) ($student->gender ?? ''))) === 'female';
+                                $fallbackThumb = public_path($isFemale ? 'img/girl_thumb.png' : 'img/boy_thumb.png');
+                                $photoPath = is_file($fallbackThumb) ? $fallbackThumb : public_path('img/default-student.png');
+                                $rawPhoto = trim((string) ($student->getRawOriginal('photo') ?? ''));
+                                $placeholders = ['img/boy.png', 'img/girl.png', 'img/boy_thumb.png', 'img/girl_thumb.png', 'img/default-student.png', 'student_photos/boy.png', 'student_photos/girl.png'];
+                                if ($rawPhoto !== '' && !in_array(strtolower($rawPhoto), $placeholders, true)) {
+                                    $candidate = str_starts_with($rawPhoto, 'img/')
+                                        ? public_path($rawPhoto)
+                                        : public_path('storage/' . $rawPhoto);
+                                    if (is_file($candidate)) {
+                                        $photoPath = $candidate;
+                                    }
                                 }
                             }
-                            
+
                             $dob = $student->dob ? date('d.m.Y', strtotime($student->dob)) : 'N/A';
                             $mobile = $student->father_mobile ?? $student->guardian_mobile ?? 'N/A';
                         @endphp

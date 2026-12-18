@@ -21,6 +21,15 @@ use Illuminate\Support\Facades\Storage;
  */
 class AcademicProgressReportService
 {
+    private const PLACEHOLDER_PHOTO_PATHS = [
+        'img/boy.png',
+        'img/girl.png',
+        'img/boy_thumb.png',
+        'img/girl_thumb.png',
+        'img/default-student.png',
+        'student_photos/boy.png',
+        'student_photos/girl.png',
+    ];
     /**
      * Build a complete single-student Academic Progress Report payload for a given
      * student, exam, and session year — safely supporting historical/promoted/inactive records.
@@ -98,11 +107,14 @@ class AcademicProgressReportService
         string $logoSrc,
         string $signatureSrc,
         $precomputedMeritMap = null,
-        ?int $classIdOverride = null
+        ?int $classIdOverride = null,
+        ?Collection $preloadedMarks = null,
+        ?Subject $preloadedSbaSubject = null,
+        bool $sbaSubjectResolved = false
     ): ?array {
         $effectiveClassId = $classIdOverride ?? (int) $student->class_id;
 
-        $marks = Mark::with('subject')
+        $marks = $preloadedMarks ?? Mark::with('subject')
             ->where('student_id', $student->id)
             ->where('exam_id', $exam->id)
             ->where('session_year_id', $sessionYear->id)
@@ -167,9 +179,13 @@ class AcademicProgressReportService
         }
 
         if (!$sbaSubject) {
-            $sbaSubject = Subject::where('class_id', $effectiveClassId)
-                ->where('subject_name', 'like', '%S.B.A%')
-                ->first();
+            if ($sbaSubjectResolved) {
+                $sbaSubject = $preloadedSbaSubject;
+            } else {
+                $sbaSubject = Subject::where('class_id', $effectiveClassId)
+                    ->where('subject_name', 'like', '%S.B.A%')
+                    ->first();
+            }
         }
 
         if ($sbaSubject && !in_array($sbaSubject->id, $existingSubIds, true)) {
@@ -253,13 +269,17 @@ class AcademicProgressReportService
 
     public function getClassSchedules(int $classId, ?int $branchId = null): Collection
     {
-        $schedules = ExamSchedule::where('class_id', $classId)
+        $schedules = ExamSchedule::with('subject')
+            ->where('class_id', $classId)
             ->when($branchId, static fn ($q) => $q->where('branch_id', $branchId))
             ->get()
             ->keyBy('subject_id');
 
         if ($schedules->isEmpty()) {
-            $schedules = ExamSchedule::where('class_id', $classId)->get()->keyBy('subject_id');
+            $schedules = ExamSchedule::with('subject')
+                ->where('class_id', $classId)
+                ->get()
+                ->keyBy('subject_id');
         }
 
         return $schedules;
@@ -573,9 +593,10 @@ class AcademicProgressReportService
     {
         $rawPhoto = $student->getRawOriginal('photo');
         if (is_string($rawPhoto)) {
-            $trimmed = trim($rawPhoto);
+            $trimmed = ltrim(str_replace('\\', '/', trim($rawPhoto)), '/');
+            $isPlaceholder = $trimmed === '' || in_array(strtolower($trimmed), self::PLACEHOLDER_PHOTO_PATHS, true);
 
-            if ($this->isSafeRelativePhotoPath($trimmed)) {
+            if (!$isPlaceholder && $this->isSafeRelativePhotoPath($trimmed)) {
                 // Case A: Uploaded student photo stored on `public` disk (`storage/app/public/student_photos/...`)
                 if (str_starts_with($trimmed, 'student_photos/')) {
                     $disk = Storage::disk('public');
@@ -587,22 +608,15 @@ class AcademicProgressReportService
                     }
                 }
 
-                // Case B: Direct public asset path — prefer lightweight thumbnails for default avatars (24 KB vs 1.8 MB)
-                $optimizedPublicPath = match (strtolower($trimmed)) {
-                    'img/boy.png'  => 'img/boy_thumb.png',
-                    'img/girl.png' => 'img/girl_thumb.png',
-                    default        => $trimmed,
-                };
-                foreach (array_unique([$optimizedPublicPath, $trimmed]) as $publicRel) {
-                    $publicCandidate = public_path($publicRel);
-                    if ($this->isValidatedLocalImageInsideRoot($publicCandidate, public_path())) {
-                        return str_replace('\\', '/', $publicCandidate);
-                    }
+                // Case B: Direct non-placeholder public asset path
+                $publicCandidate = public_path($trimmed);
+                if ($this->isValidatedLocalImageInsideRoot($publicCandidate, public_path())) {
+                    return str_replace('\\', '/', $publicCandidate);
                 }
             }
         }
 
-        $isFemale = isset($student->gender) && strtolower((string) $student->gender) === 'female';
+        $isFemale = isset($student->gender) && strtolower(trim((string) $student->gender)) === 'female';
         $thumbName = $isFemale ? 'img/girl_thumb.png' : 'img/boy_thumb.png';
         $fallbackName = $isFemale ? 'img/girl.png' : 'img/boy.png';
 

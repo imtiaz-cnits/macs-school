@@ -11,7 +11,10 @@ use App\Models\ExamSchedule;
 use App\Models\Branch;        
 use App\Models\SessionYear;   
 use App\Models\Section;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 
 class MarkController extends Controller
 {
@@ -86,7 +89,7 @@ class MarkController extends Controller
                             $calc = $this->calculateGradeAndPoint($mark->total_mark, $fullMarks, $passMarks);
                             $mark->letter_grade = $calc['letter_grade'];
                             $mark->grade_point = $calc['grade_point'];
-                            $mark->save();
+                            Mark::withoutActivityLogging(static fn () => $mark->save());
                         }
                     }
 
@@ -252,8 +255,8 @@ class MarkController extends Controller
         // স্টুডেন্টের সেকশন আইডি বের করা
         $student = Student::find($request->student_id);
 
-        // ডাটাবেসে সেভ বা আপডেট করা
-        $mark = Mark::updateOrCreate(
+        // ডাটাবেসে সেভ বা আপডেট করা (coalesce high-frequency cell autosaves into one batch summary audit entry)
+        $mark = Mark::withoutActivityLogging(static fn (): Mark => Mark::updateOrCreate(
             [
                 'session_year_id' => $request->session_year_id,
                 'branch_id'       => $request->branch_id,
@@ -271,7 +274,45 @@ class MarkController extends Controller
                 'letter_grade' => $gradeResult['letter_grade'],
                 'grade_point'  => $gradeResult['grade_point'],
             ]
-        );
+        ));
+
+        if ($mark->wasRecentlyCreated || $mark->wasChanged()) {
+            $actorId = (int) (Auth::id() ?? 0);
+            $batchCacheKey = sprintf(
+                'macs:marks_audit_batch:%d:%d:%d:%d:%d:%d',
+                $actorId,
+                (int) $request->session_year_id,
+                (int) $request->branch_id,
+                (int) $request->exam_id,
+                (int) $request->class_id,
+                (int) $request->subject_id
+            );
+
+            if (Cache::add($batchCacheKey, true, now()->addMinutes(15))) {
+                $examName = Exam::whereKey($request->exam_id)->value('name') ?? ('Exam #' . $request->exam_id);
+                $className = Classes::withoutGlobalScope('custom_order')->whereKey($request->class_id)->value('class_name') ?? ('Class #' . $request->class_id);
+                $subjectName = Subject::whereKey($request->subject_id)->value('subject_name') ?? ('Subject #' . $request->subject_id);
+
+                app(ActivityLogger::class)->logAction(
+                    'marks.bulk_saved',
+                    'Exams',
+                    "Entered/updated marks for {$examName} — Class {$className} ({$subjectName})",
+                    $mark,
+                    null,
+                    [
+                        'session_year_id' => (int) $request->session_year_id,
+                        'branch_id'       => (int) $request->branch_id,
+                        'exam_id'         => (int) $request->exam_id,
+                        'class_id'        => (int) $request->class_id,
+                        'subject_id'      => (int) $request->subject_id,
+                        'entry_mode'      => $entryMode,
+                        'created_count'   => $mark->wasRecentlyCreated ? 1 : 0,
+                        'updated_count'   => $mark->wasRecentlyCreated ? 0 : 1,
+                    ],
+                    ['ct_mark', 'mcq_mark', 'written_mark', 'total_mark']
+                );
+            }
+        }
 
         // সফল হলে JSON রেসপন্স রিটার্ন
         return response()->json([

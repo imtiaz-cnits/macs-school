@@ -140,6 +140,19 @@ class ResultController extends Controller
             $totalClassStudents = $students->count();
             $meritMap = $this->getClassMeritMap($request->session_year_id, $class->id, $exam->id);
 
+            $studentIds = $students->pluck('id')->all();
+            $marksByStudent = Mark::with('subject')
+                ->whereIn('student_id', $studentIds)
+                ->where('exam_id', $exam->id)
+                ->where('session_year_id', $sessionYear->id)
+                ->whereHas('subject')
+                ->get()
+                ->groupBy('student_id');
+
+            $sbaSubject = \App\Models\Subject::where('class_id', $class->id)
+                ->where('subject_name', 'like', '%S.B.A%')
+                ->first();
+
             $reports = [];
             foreach ($students as $student) {
                 $report = $this->buildSingleReportData(
@@ -151,7 +164,10 @@ class ResultController extends Controller
                     $totalClassStudents,
                     $logoSrc,
                     $signatureSrc,
-                    $meritMap
+                    $meritMap,
+                    $marksByStudent->get($student->id, collect()),
+                    $sbaSubject,
+                    true
                 );
                 if ($report) {
                     $reports[] = $report;
@@ -171,8 +187,20 @@ class ResultController extends Controller
     /**
      * Build single student report data package
      */
-    protected function buildSingleReportData($student, $exam, $sessionYear, $schedules, $topMarks, $totalClassStudents, $logoSrc, $signatureSrc, $precomputedMeritMap = null)
-    {
+    protected function buildSingleReportData(
+        $student,
+        $exam,
+        $sessionYear,
+        $schedules,
+        $topMarks,
+        $totalClassStudents,
+        $logoSrc,
+        $signatureSrc,
+        $precomputedMeritMap = null,
+        ?\Illuminate\Support\Collection $preloadedMarks = null,
+        ?\App\Models\Subject $preloadedSbaSubject = null,
+        bool $sbaSubjectResolved = false
+    ) {
         return $this->reportService()->buildSingleReportData(
             $student,
             $exam,
@@ -182,7 +210,11 @@ class ResultController extends Controller
             (int) $totalClassStudents,
             (string) $logoSrc,
             (string) $signatureSrc,
-            $precomputedMeritMap
+            $precomputedMeritMap,
+            null,
+            $preloadedMarks,
+            $preloadedSbaSubject,
+            $sbaSubjectResolved
         );
     }
 
@@ -300,6 +332,33 @@ class ResultController extends Controller
                 $exam3Id => $this->getClassMeritMap($request->session_year_id, $class->id, $exam3Id),
             ];
 
+            $studentIds = $students->pluck('id')->all();
+            $marksByStudent = Mark::with('subject')
+                ->whereIn('student_id', $studentIds)
+                ->where('session_year_id', $sessionYear->id)
+                ->whereHas('subject')
+                ->get()
+                ->groupBy('student_id');
+
+            $allSubjectIds = $marksByStudent->flatten(1)->pluck('subject_id')->unique();
+            if (isset($schedules)) {
+                foreach ($schedules as $sSubId => $sch) {
+                    if ($sch->subject && stripos((string) $sch->subject->subject_name, 'S.B.A') !== false) {
+                        $allSubjectIds->push($sSubId);
+                    }
+                }
+            }
+
+            $preloadedSubjects = \App\Models\Subject::whereIn('id', $allSubjectIds->unique()->values())
+                ->orderBy('id', 'asc')
+                ->get()
+                ->toBase()
+                ->keyBy('id');
+
+            $preloadedSbaSubject = $preloadedSubjects->first(
+                static fn ($sub): bool => stripos((string) $sub->subject_name, 'S.B.A') !== false
+            );
+
             $reports = [];
             foreach ($students as $student) {
                 $report = $this->buildCombinedReportData(
@@ -314,7 +373,11 @@ class ResultController extends Controller
                     $totalClassStudents,
                     $logoSrc,
                     $signatureSrc,
-                    $meritMaps
+                    $meritMaps,
+                    $marksByStudent->get($student->id, collect()),
+                    $preloadedSubjects,
+                    $preloadedSbaSubject,
+                    true
                 );
                 if ($report) {
                     $reports[] = $report;
@@ -338,13 +401,29 @@ class ResultController extends Controller
     /**
      * Build combined 3-term student report data package
      */
-    protected function buildCombinedReportData($student, $sessionYear, $exam1, $exam2, $exam3, $schedules, $topMarksTerm3, $combinedTopMarks, $totalClassStudents, $logoSrc, $signatureSrc, array $meritMaps = [])
-    {
+    protected function buildCombinedReportData(
+        $student,
+        $sessionYear,
+        $exam1,
+        $exam2,
+        $exam3,
+        $schedules,
+        $topMarksTerm3,
+        $combinedTopMarks,
+        $totalClassStudents,
+        $logoSrc,
+        $signatureSrc,
+        array $meritMaps = [],
+        ?\Illuminate\Support\Collection $preloadedMarks = null,
+        ?\Illuminate\Support\Collection $preloadedSubjects = null,
+        ?\App\Models\Subject $preloadedSbaSubject = null,
+        bool $sbaSubjectResolved = false
+    ) {
         $exam1Id = $exam1 ? $exam1->id : 0;
         $exam2Id = $exam2 ? $exam2->id : 0;
         $exam3Id = $exam3 ? $exam3->id : 0;
 
-        $allStudentMarks = Mark::with('subject')
+        $allStudentMarks = $preloadedMarks ?? Mark::with('subject')
             ->where('student_id', $student->id)
             ->where('session_year_id', $sessionYear->id)
             ->whereHas('subject')
@@ -362,15 +441,30 @@ class ResultController extends Controller
         // Also ensure S.B.A is present in subjects list if scheduled for class
         if (isset($schedules)) {
             foreach ($schedules as $sSubId => $sch) {
-                $schSub = $sch->subject ?? \App\Models\Subject::find($sSubId);
-                if ($schSub && stripos($schSub->subject_name, 'S.B.A') !== false) {
+                $schSub = $sch->subject
+                    ?? ($preloadedSubjects ? $preloadedSubjects->get($sSubId) : null)
+                    ?? ($sbaSubjectResolved ? null : \App\Models\Subject::find($sSubId));
+                if ($schSub && stripos((string) $schSub->subject_name, 'S.B.A') !== false) {
                     if (!$subjectIds->contains($sSubId)) {
                         $subjectIds->push($sSubId);
                     }
                 }
             }
         }
-        $subjects = \App\Models\Subject::whereIn('id', $subjectIds)->get()->keyBy('id');
+        if ($preloadedSbaSubject && !$subjectIds->contains($preloadedSbaSubject->id) && isset($schedules[$preloadedSbaSubject->id])) {
+            $subjectIds->push($preloadedSbaSubject->id);
+        }
+
+        if ($preloadedSubjects !== null) {
+            $subjects = $preloadedSubjects->only($subjectIds->all());
+            $missingIds = $subjectIds->diff($subjects->keys());
+            if ($missingIds->isNotEmpty()) {
+                $extra = \App\Models\Subject::whereIn('id', $missingIds->all())->get()->keyBy('id');
+                $subjects = $subjects->union($extra);
+            }
+        } else {
+            $subjects = \App\Models\Subject::whereIn('id', $subjectIds)->get()->keyBy('id');
+        }
 
         $combinedSubjectResults = [];
         $grandTotalMarks = 0;

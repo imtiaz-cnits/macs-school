@@ -9,6 +9,18 @@ use Illuminate\Database\Eloquent\Model;
 trait LogsUserActivity
 {
     /**
+     * Execute a callback while temporarily suppressing per-row Eloquent activity logging.
+     *
+     * @template T
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function withoutActivityLogging(callable $callback): mixed
+    {
+        return ActivityLogger::withoutLogging($callback);
+    }
+
+    /**
      * Eloquent trait boot hook (never collides with model-level `boot()` or `booted()`).
      */
     protected static function bootLogsUserActivity(): void

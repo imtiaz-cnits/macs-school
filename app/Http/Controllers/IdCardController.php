@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Student;
+use App\Services\Results\AcademicProgressReportService;
 use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -16,6 +17,9 @@ class IdCardController extends Controller
 
     public function generatePDF(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
+
         $query = Student::query();
 
         // ১. যদি সার্চ বক্সে কিছু লেখা থাকে (সিঙ্গেল বা স্পেসিফিক আইডি কার্ডের জন্য)
@@ -55,15 +59,21 @@ class IdCardController extends Controller
         }
 
         // রিলেশনশিপগুলো আগে থেকেই লোড করে নেওয়া হলো যাতে PDF দ্রুত জেনারেট হয় (N+1 Query Issue সলভড)
-        $students = $query->with(['branch', 'schoolClass', 'shift', 'sessionYear'])->get();
+        $students = $query->with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->get();
 
         // যদি এই ফিল্টারে কোনো স্টুডেন্ট না পাওয়া যায়
         if ($students->isEmpty()) {
             return back()->with('error', 'No students found matching your selected criteria!');
         }
 
+        $photoResolver = app(AcademicProgressReportService::class);
+        $studentPhotos = [];
+        foreach ($students as $student) {
+            $studentPhotos[$student->id] = $photoResolver->resolveStudentPhotoPath($student);
+        }
+
         // পিডিএফ জেনারেট করা
-        $pdf = Pdf::loadView('pages.templates.id-card', compact('students'))
+        $pdf = Pdf::loadView('pages.templates.id-card', compact('students', 'studentPhotos'))
                   ->setPaper('a4', 'portrait');
 
         return $pdf->stream('Student_ID_Cards.pdf');
