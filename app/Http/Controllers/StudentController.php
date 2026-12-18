@@ -6,6 +6,7 @@ use App\Models\Student;
 use App\Services\AdmissionInvoiceService;
 use App\Services\FeeGenerationService;
 use App\Services\FinancialTransactionRunner;
+use App\Services\StudentIdGeneratorService;
 use App\Services\StudentPhotoOptimizationService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -657,67 +658,13 @@ class StudentController extends Controller
             return trim((string) $request->input('student_identity'));
         }
 
-        $year = date('y');
-        $month = date('m');
-
-        $class = \App\Models\Classes::find($request->class_id);
-        $className = $class ? $class->class_name : 'Class';
-        $classShort = 'XX';
-        $nameLower = strtolower($className);
-        if (str_contains($nameLower, 'one') || str_contains($nameLower, '1')) $classShort = '01';
-        elseif (str_contains($nameLower, 'two') || str_contains($nameLower, '2')) $classShort = '02';
-        elseif (str_contains($nameLower, 'three') || str_contains($nameLower, '3')) $classShort = '03';
-        elseif (str_contains($nameLower, 'four') || str_contains($nameLower, '4')) $classShort = '04';
-        elseif (str_contains($nameLower, 'five') || str_contains($nameLower, '5')) $classShort = '05';
-        elseif (str_contains($nameLower, 'six') || str_contains($nameLower, '6')) $classShort = '06';
-        elseif (str_contains($nameLower, 'seven') || str_contains($nameLower, '7')) $classShort = '07';
-        elseif (str_contains($nameLower, 'eight') || str_contains($nameLower, '8')) $classShort = '08';
-        elseif (str_contains($nameLower, 'nine') || str_contains($nameLower, '9')) $classShort = '09';
-        elseif (str_contains($nameLower, 'ten') || str_contains($nameLower, '10')) $classShort = '10';
-        elseif (str_contains($nameLower, 'nursery')) $classShort = '0N';
-        elseif (str_contains($nameLower, 'play')) $classShort = '0P';
-        elseif (str_contains($nameLower, 'baby')) $classShort = '0B';
-        else {
-            $words = explode(' ', preg_replace('/[^a-zA-Z0-9\s]/', '', $className));
-            if (count($words) === 1) {
-                $classShort = strtoupper(substr($words[0], 0, 2));
-            } else {
-                $classShort = '';
-                foreach ($words as $w) {
-                    if (!empty($w)) $classShort .= $w[0];
-                }
-                $classShort = strtoupper(substr($classShort, 0, 2));
-            }
-        }
-
-        $prefix = "{$year}{$month}{$classShort}";
-
-        // Lock existing prefix rows deterministically in ID ASC order and derive highest trailing serial
-        // so identity generation never collides or regresses after historical deletions.
-        $existingPrefixIds = Student::where('student_identity', 'like', $prefix . '%')
-            ->orderBy('id', 'asc')
-            ->lockForUpdate()
-            ->pluck('student_identity');
-
-        $maxPrefixSerial = 0;
-        $escapedPrefix = preg_quote($prefix, '/');
-        foreach ($existingPrefixIds as $existingId) {
-            if (preg_match('/^' . $escapedPrefix . '(\d+)$/', (string) $existingId, $matches)) {
-                $serialVal = (int) $matches[1];
-                if ($serialVal > $maxPrefixSerial) {
-                    $maxPrefixSerial = $serialVal;
-                }
-            }
-        }
-
-        $nextSerial = max(539, Student::count() + 1, $maxPrefixSerial + 1) + max(0, $collisionOffset);
-        do {
-            $paddedSerial = str_pad((string) $nextSerial, 5, '0', STR_PAD_LEFT);
-            $studentIdentity = "{$prefix}{$paddedSerial}";
-            $nextSerial++;
-        } while (Student::where('student_identity', $studentIdentity)->lockForUpdate()->exists());
-
-        return $studentIdentity;
+        return app(StudentIdGeneratorService::class)->allocateNextIdentity(
+            (int) $request->branch_id,
+            (int) $request->class_id,
+            null,
+            null,
+            $collisionOffset
+        );
     }
 
     /**
@@ -2331,11 +2278,18 @@ public function detectStudentInfo(Request $request)
     }
 
     /**
-     * Get the next serial number for student identity
+     * Get the next serial number for student identity (branch-scoped when branch_id is provided).
      */
-    public function getNextSerial(): JsonResponse
+    public function getNextSerial(Request $request): JsonResponse
     {
-        $nextSerial = max(539, Student::count() + 1);
-        return response()->json(['status' => 'success', 'nextSerial' => $nextSerial], 200);
+        $branchId = $request->filled('branch_id') && is_numeric($request->query('branch_id'))
+            ? (int) $request->query('branch_id')
+            : null;
+
+        $preview = app(StudentIdGeneratorService::class)->previewNextSerial($branchId);
+
+        return response()->json(array_merge([
+            'status' => 'success',
+        ], $preview), 200);
     }
 }

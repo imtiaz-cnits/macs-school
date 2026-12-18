@@ -14,6 +14,9 @@
 @endpush
 
 @section('content')
+@php
+    $suggestedNextRange = app(\App\Services\StudentIdGeneratorService::class)->suggestNextBranchRange();
+@endphp
 <div class="w-full min-h-screen">
     
     <!-- Header Section -->
@@ -41,17 +44,16 @@
                     <tr class="!bg-transparent">
                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-center w-20">SL</th>
                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em]">Branch Name</th>
+                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em]">ID Serial Range</th>
                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right w-48">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="tableList">
-                    <tr>
-                        <td colspan="3" class="py-12">
-                            <div class="flex flex-col items-center gap-3 animate-pulse justify-center">
-                                <div class="h-4 w-24 bg-gray-200 dark:bg-gray-800 rounded-md"></div>
-                                <span class="text-xs text-gray-455 dark:text-gray-500 font-bold uppercase tracking-widest">Loading Branches...</span>
-                            </div>
-                        </td>
+                    <tr class="animate-pulse">
+                        <td class="py-4 px-4 text-center"><div class="h-4 w-8 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                        <td class="py-4 px-4"><div class="h-4 w-44 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                        <td class="py-4 px-4"><div class="h-4 w-32 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                        <td class="py-4 px-4"><div class="h-4 w-20 ml-auto bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                     </tr>
                 </tbody>
             </table>
@@ -68,9 +70,22 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
         </div>
-        <div class="p-6">
-            <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Branch Name <span class="text-red-500 ml-0.5">*</span></label>
-            <input type="text" id="BranchName" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-250 px-3 placeholder-gray-400" placeholder="e.g. Main Branch">
+        <div class="p-6 space-y-4">
+            <div>
+                <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Branch Name <span class="text-red-500 ml-0.5">*</span></label>
+                <input type="text" id="BranchName" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-200 px-3 placeholder-gray-400" placeholder="e.g. Main Branch">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">ID Range Start</label>
+                    <input type="number" id="BranchIdStart" min="1" max="99999" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-mono font-semibold text-gray-700 dark:text-gray-200 px-3 placeholder-gray-400" placeholder="e.g. 10001">
+                </div>
+                <div>
+                    <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">ID Range End</label>
+                    <input type="number" id="BranchIdEnd" min="1" max="99999" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-mono font-semibold text-gray-700 dark:text-gray-200 px-3 placeholder-gray-400" placeholder="e.g. 14999">
+                </div>
+            </div>
+            <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400">Auto-suggested non-overlapping 5-digit Student ID serial block (1–99999).</p>
         </div>
         <div class="px-6 py-4 bg-gray-50 dark:bg-themeDark/50 flex justify-end gap-3 border-t border-gray-100 dark:border-white/[0.05]">
             <button onclick="window.closeModal('createModal')" class="h-11 px-6 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-750 text-gray-655 dark:text-gray-300 text-xs font-black rounded-xl uppercase tracking-wider transition-all">Cancel</button>
@@ -88,10 +103,23 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
         </div>
-        <div class="p-6">
+        <div class="p-6 space-y-4">
             <input type="hidden" id="updateID">
-            <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Branch Name <span class="text-red-500 ml-0.5">*</span></label>
-            <input type="text" id="BranchNameUpdate" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-250 px-3">
+            <div>
+                <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">Branch Name <span class="text-red-500 ml-0.5">*</span></label>
+                <input type="text" id="BranchNameUpdate" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-semibold text-gray-700 dark:text-gray-200 px-3">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">ID Range Start</label>
+                    <input type="number" id="BranchIdStartUpdate" min="1" max="99999" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-mono font-semibold text-gray-700 dark:text-gray-200 px-3" placeholder="Optional">
+                </div>
+                <div>
+                    <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-2 block">ID Range End</label>
+                    <input type="number" id="BranchIdEndUpdate" min="1" max="99999" class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-sm font-mono font-semibold text-gray-700 dark:text-gray-200 px-3" placeholder="Optional">
+                </div>
+            </div>
+            <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400">Non-overlapping 5-digit Student ID serial block (1–99999).</p>
         </div>
         <div class="px-6 py-4 bg-gray-50 dark:bg-themeDark/50 flex justify-end gap-3 border-t border-gray-100 dark:border-white/[0.05]">
             <button onclick="window.closeModal('updateModal')" class="h-11 px-6 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-750 text-gray-655 dark:text-gray-300 text-xs font-black rounded-xl uppercase tracking-wider transition-all">Cancel</button>
@@ -104,10 +132,45 @@
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
 <script>
+    window.suggestedNextRange = @json($suggestedNextRange);
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function formatSerialRange(start, end) {
+        if (start === null || start === undefined || start === '' || end === null || end === undefined || end === '') {
+            return '<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-themeDark text-gray-500 dark:text-gray-400 text-[11px] font-bold">Unconfigured</span>';
+        }
+        const s = String(start).padStart(5, '0');
+        const e = String(end).padStart(5, '0');
+        return `<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-blue-300 font-mono font-black text-xs">${s} &ndash; ${e}</span>`;
+    }
+
+    function extractApiError(error, fallback) {
+        const errors = error?.response?.data?.errors;
+        if (errors && typeof errors === 'object') {
+            const firstKey = Object.keys(errors)[0];
+            if (firstKey && Array.isArray(errors[firstKey]) && errors[firstKey][0]) {
+                return errors[firstKey][0];
+            }
+        }
+        return error?.response?.data?.message || fallback;
+    }
+
     window.openModal = function(id) {
         document.getElementById(id).classList.remove('hidden');
         document.getElementById(id).classList.add('modal-active');
-        if(id === 'createModal') document.getElementById('BranchName').value = '';
+        if (id === 'createModal') {
+            document.getElementById('BranchName').value = '';
+            document.getElementById('BranchIdStart').value = window.suggestedNextRange?.start ?? '';
+            document.getElementById('BranchIdEnd').value = window.suggestedNextRange?.end ?? '';
+        }
     };
 
     window.closeModal = function(id) {
@@ -131,9 +194,12 @@
             let res = await axios.get("/ajax/branches", getAuthHeaders());
             list.innerHTML = ''; 
             let data = res.data.branchData || res.data.data || res.data;
+            if (res.data.suggestedNextRange) {
+                window.suggestedNextRange = res.data.suggestedNextRange;
+            }
 
             if (!data || data.length === 0) {
-                list.innerHTML = `<tr><td colspan="3" class="py-12 text-center text-gray-500 font-bold uppercase tracking-wider">No branches found. Add a new branch.</td></tr>`;
+                list.innerHTML = `<tr><td colspan="4" class="py-12 text-center text-gray-500 font-bold uppercase tracking-wider">No branches found. Add a new branch.</td></tr>`;
                 return;
             }
 
@@ -141,7 +207,8 @@
                 let row = `
                     <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors border-b border-gray-100 dark:border-white/[0.04]">
                         <td class="py-4 px-4 text-center font-mono font-black text-gray-555 dark:text-gray-400 text-sm">${index + 1}</td>
-                        <td class="py-4 px-4 text-sm font-bold text-gray-900 dark:text-gray-100">${item.branch_name}</td>
+                        <td class="py-4 px-4 text-sm font-bold text-gray-900 dark:text-gray-100">${escapeHtml(item.branch_name)}</td>
+                        <td class="py-4 px-4">${formatSerialRange(item.student_id_start, item.student_id_end)}</td>
                         <td class="py-4 px-4">
                             <div class="flex items-center justify-end gap-2.5">
                                 <!-- Edit Button -->
@@ -157,18 +224,25 @@
                     </tr>`;
                 list.innerHTML += row;
             });
-        } catch (e) { list.innerHTML = `<tr><td colspan="3" class="py-12 text-center text-red-500">Error loading data.</td></tr>`; }
+        } catch (e) { list.innerHTML = `<tr><td colspan="4" class="py-12 text-center text-red-500">Error loading data.</td></tr>`; }
     };
 
     window.SaveData = async function() {
-        let name = document.getElementById('BranchName').value;
-        if(!name) return showAlert("Branch Name is required!", "Field Required");
+        let name = document.getElementById('BranchName').value.trim();
+        let start = document.getElementById('BranchIdStart').value.trim();
+        let end = document.getElementById('BranchIdEnd').value.trim();
+        if (!name) return showAlert("Branch Name is required!", "Field Required");
         try {
-            let res = await axios.post("/ajax/branches", {branch_name: name}, getAuthHeaders());
-            if(res.status === 200 || res.status === 201) {
-                window.closeModal('createModal'); window.fetchList();
+            let res = await axios.post("/ajax/branches", {
+                branch_name: name,
+                student_id_start: start === '' ? null : parseInt(start, 10),
+                student_id_end: end === '' ? null : parseInt(end, 10),
+            }, getAuthHeaders());
+            if (res.status === 200 || res.status === 201) {
+                window.closeModal('createModal');
+                window.fetchList();
             }
-        } catch (e) { showAlert("Failed to save the branch.", "Save Failed"); }
+        } catch (e) { showAlert(extractApiError(e, "Failed to save the branch."), "Save Failed"); }
     };
 
     window.FillUpdateForm = async function(id) {
@@ -176,18 +250,30 @@
             let res = await axios.get("/ajax/branches/" + id, getAuthHeaders());
             let data = res.data.data || res.data.rows;
             document.getElementById('updateID').value = id;
-            document.getElementById('BranchNameUpdate').value = data.branch_name;
+            document.getElementById('BranchNameUpdate').value = data.branch_name || '';
+            document.getElementById('BranchIdStartUpdate').value = data.student_id_start ?? '';
+            document.getElementById('BranchIdEndUpdate').value = data.student_id_end ?? '';
             window.openModal('updateModal');
         } catch (e) { showAlert("Failed to fetch branch data.", "Error"); }
     };
 
     window.UpdateData = async function() {
         let id = document.getElementById('updateID').value;
-        let name = document.getElementById('BranchNameUpdate').value;
+        let name = document.getElementById('BranchNameUpdate').value.trim();
+        let start = document.getElementById('BranchIdStartUpdate').value.trim();
+        let end = document.getElementById('BranchIdEndUpdate').value.trim();
+        if (!name) return showAlert("Branch Name is required!", "Field Required");
         try {
-            let res = await axios.put("/ajax/branches/" + id, {branch_name: name}, getAuthHeaders());
-            if(res.status === 200) { window.closeModal('updateModal'); window.fetchList(); }
-        } catch (e) { showAlert("Failed to update branch details.", "Update Failed"); }
+            let res = await axios.put("/ajax/branches/" + id, {
+                branch_name: name,
+                student_id_start: start === '' ? null : parseInt(start, 10),
+                student_id_end: end === '' ? null : parseInt(end, 10),
+            }, getAuthHeaders());
+            if (res.status === 200) {
+                window.closeModal('updateModal');
+                window.fetchList();
+            }
+        } catch (e) { showAlert(extractApiError(e, "Failed to update branch details."), "Update Failed"); }
     };
 
     window.DeleteID = async function(id) {

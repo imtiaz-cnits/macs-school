@@ -345,12 +345,13 @@
             
             <!-- ID Input (Random Generated) -->
             <div class="relative flex items-center gap-1">
-                <input type="text" x-model="randId" @input="updateIdentity()" placeholder="ID" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 w-[60px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all" maxlength="5">
+                <input type="text" x-model="randId" @input="userEditedSerial = true; updateIdentity()" placeholder="ID" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 w-[66px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all" maxlength="5">
                 <button type="button" @click="regenerateId()" class="w-8 h-8 flex items-center justify-center bg-white hover:bg-gray-50 dark:bg-themeDark dark:hover:bg-themeDark/80 border border-gray-200 dark:border-gray-800 text-themeBlue rounded-xl transition-all active:scale-95 shrink-0" title="Regenerate ID">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
                 </button>
             </div>
         </div>
+        <p x-show="rangeExhausted" x-cloak class="mt-1.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">Selected branch ID range is exhausted. Expand it in Branch Management.</p>
         <input type="hidden" id="student_identity" value="">
     </div>
 </div>
@@ -1092,6 +1093,8 @@
             month: '',
             classShort: '',
             randId: '',
+            userEditedSerial: false,
+            rangeExhausted: false,
             yearOpen: false,
             monthOpen: false,
             yearOptions: [],
@@ -1108,7 +1111,16 @@
                 } else {
                     this.year = String(currentY);
                     this.month = String(new Date().getMonth() + 1).padStart(2, '0');
-                    this.fetchNextSerial();
+                    this.fetchNextSerial(true);
+                }
+
+                // Listen to branch hidden input changes so switching branches updates the serial range
+                const branchSelect = document.getElementById('branch_id');
+                if (branchSelect) {
+                    branchSelect.addEventListener('change', () => {
+                        this.userEditedSerial = false;
+                        this.fetchNextSerial(true);
+                    });
                 }
                 
                 // Listen to class hidden input changes
@@ -1160,21 +1172,29 @@
                 }
             },
             
-            async fetchNextSerial() {
+            async fetchNextSerial(force = false) {
+                if (this.userEditedSerial && !force) {
+                    return;
+                }
                 try {
-                    let res = await axios.get('/ajax/students/next-serial');
-                    if (res.data && res.data.nextSerial) {
-                        this.randId = String(res.data.nextSerial);
+                    const branchId = document.getElementById('branch_id')?.value?.trim() || '';
+                    const params = branchId ? { branch_id: branchId } : {};
+                    let res = await axios.get('/ajax/students/next-serial', { params });
+                    if (res.data && (res.data.paddedSerial || res.data.nextSerial)) {
+                        this.rangeExhausted = Boolean(res.data.exhausted);
+                        this.randId = String(res.data.paddedSerial || res.data.nextSerial);
                         this.updateIdentity();
                     }
                 } catch (e) {
-                    this.randId = '539';
+                    this.rangeExhausted = false;
+                    this.randId = '00539';
                     this.updateIdentity();
                 }
             },
             
             regenerateId() {
-                this.fetchNextSerial();
+                this.userEditedSerial = false;
+                this.fetchNextSerial(true);
             },
             
             getClassShortform(className) {

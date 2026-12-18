@@ -635,13 +635,15 @@
             
             async fetchNextSerial() {
                 try {
-                    let res = await axios.get('/ajax/students/next-serial');
-                    if (res.data && res.data.nextSerial) {
-                        this.randId = String(res.data.nextSerial);
+                    const branchId = document.getElementById('branch_id')?.value?.trim() || '';
+                    const params = branchId ? { branch_id: branchId } : {};
+                    let res = await axios.get('/ajax/students/next-serial', { params });
+                    if (res.data && (res.data.paddedSerial || res.data.nextSerial)) {
+                        this.randId = String(res.data.paddedSerial || res.data.nextSerial);
                         this.updateIdentity();
                     }
                 } catch (e) {
-                    this.randId = '539';
+                    this.randId = '00539';
                     this.updateIdentity();
                 }
             },
