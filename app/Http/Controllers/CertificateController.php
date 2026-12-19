@@ -9,6 +9,8 @@ use App\Models\SessionYear;
 use App\Models\Student;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -201,7 +203,9 @@ class CertificateController extends Controller
             })->values();
         }
 
-        $payload = $students->map(function (Student $student): array {
+        $lastExamMap = $this->resolveLastExamNamesForStudents($students);
+
+        $payload = $students->map(function (Student $student) use ($lastExamMap): array {
             $photos = $this->resolveStudentPhotoUrls($student);
 
             return [
@@ -221,6 +225,7 @@ class CertificateController extends Controller
                 'mother_name'        => (string) ($student->mother_name ?? ''),
                 'gender'             => (string) ($student->gender ?? ''),
                 'status'             => (string) ($student->status ?? ''),
+                'last_exam_name'     => $lastExamMap[(int) $student->id] ?? null,
                 'photo_url'          => $photos['photo_url'],
                 'fallback_photo_url' => $photos['fallback_photo_url'],
             ];
@@ -241,6 +246,7 @@ class CertificateController extends Controller
             'roll_number'      => ['nullable', 'string', 'max:32'],
             'issue_date'       => ['nullable', 'date'],
             'leaving_reason'   => ['nullable', 'string', 'max:255'],
+            'last_exam_name'   => ['nullable', 'string', 'max:120'],
             'last_exam_result' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -298,17 +304,20 @@ class CertificateController extends Controller
 
         $type = $validated['type'];
         $date = $validated['issue_date'] ?? date('Y-m-d');
+        $issueDateFormatted = date('d M, Y', strtotime($date));
 
-        // Extra TC details
+        // Extra TC details (Option 3B: auto-detect last exam by default, optional manual override)
         $leaving_reason = trim((string) ($validated['leaving_reason'] ?? '')) ?: 'To study in another institution';
         $last_exam_result = trim((string) ($validated['last_exam_result'] ?? '')) ?: 'Passed Successfully';
+        $manualExamName = trim((string) ($validated['last_exam_name'] ?? ''));
+        $last_exam_name = $type === 'tc'
+            ? ($manualExamName !== '' ? $manualExamName : $this->resolveStudentLastExamName($student))
+            : null;
+        $tc_exam_phrase = $type === 'tc' ? $this->formatTcExamPhrase($last_exam_name) : 'the examination';
 
-        // Assets and metadata for certificate
+        // Local file path for crest (eliminates Base64 bloat) and zero auto-signature image
         $logoPath = public_path('img/macs_logo.jpeg');
-        $logoSrc = file_exists($logoPath) ? 'data:image/jpeg;base64,' . base64_encode(file_get_contents($logoPath)) : '';
-
-        $signaturePath = public_path('img/signature.png');
-        $signatureSrc = file_exists($signaturePath) ? 'data:image/png;base64,' . base64_encode(file_get_contents($signaturePath)) : '';
+        $logoSrc = is_file($logoPath) ? str_replace('\\', '/', $logoPath) : '';
 
         $prefix = match ($type) {
             'tc'          => 'TC',
@@ -317,16 +326,22 @@ class CertificateController extends Controller
         };
         $sessionName = $student->sessionYear->session_name ?? date('Y');
         $certNo = 'MACS/' . $prefix . '/' . $sessionName . '/' . str_pad((string) $student->id, 4, '0', STR_PAD_LEFT);
+        $branchLocationLine = $this->formatBranchLocationLine($student);
+        $fontPaths = $this->resolveCertificateFontPaths();
 
-        // Load view and generate PDF (existing PDF templates remain completely untouched)
+        // Render unified single-page A4 Landscape certificate PDF
         $pdf = Pdf::loadView("pages.templates.certificates.{$type}", compact(
             'student',
             'date',
+            'issueDateFormatted',
             'leaving_reason',
+            'last_exam_name',
+            'tc_exam_phrase',
             'last_exam_result',
             'logoSrc',
-            'signatureSrc',
-            'certNo'
+            'certNo',
+            'branchLocationLine',
+            'fontPaths'
         ))->setPaper('a4', 'landscape');
 
         $slug = static fn (string $value): string => trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', $value), '_') ?: 'Student';
@@ -334,6 +349,207 @@ class CertificateController extends Controller
         $safeStudent = $slug((string) ($student->student_name ?: $student->student_identity ?: $student->id));
 
         return $pdf->stream("{$safeType}_{$safeStudent}.pdf");
+    }
+
+    /**
+     * Format dynamic branch location & founding subtitle line without hardcoding Pabna Sadar on other branches.
+     */
+    public function formatBranchLocationLine(Student $student): string
+    {
+        $branchName = trim((string) ($student->branch->branch_name ?? 'Jalalpur Branch'));
+        if ($branchName === '') {
+            $branchName = 'Jalalpur Branch';
+        }
+
+        if (stripos($branchName, 'jalalpur') !== false) {
+            return "{$branchName} • Jalalpur, Pabna Sadar, Pabna • Bangladesh • Est. 2007";
+        }
+
+        return "{$branchName} • Pabna • Bangladesh • Est. 2007";
+    }
+
+    /**
+     * Resolve local forward-slash static TTF font paths for DomPDF (`enable_remote = false` safe).
+     *
+     * @return array<string, string|null>
+     */
+    public function resolveCertificateFontPaths(): array
+    {
+        $map = [
+            'cinzel_semibold'      => 'fonts/Cinzel-SemiBold.ttf',
+            'cinzel_bold'          => 'fonts/Cinzel-Bold.ttf',
+            'great_vibes_regular'  => 'fonts/GreatVibes-Regular.ttf',
+            'eb_garamond_regular'  => 'fonts/EBGaramond-Regular.ttf',
+            'eb_garamond_semibold' => 'fonts/EBGaramond-SemiBold.ttf',
+            'eb_garamond_bold'     => 'fonts/EBGaramond-Bold.ttf',
+            'eb_garamond_italic'   => 'fonts/EBGaramond-Italic.ttf',
+            'inter_regular'        => 'fonts/Inter-Regular.ttf',
+            'inter_semibold'       => 'fonts/Inter-SemiBold.ttf',
+            'inter_bold'           => 'fonts/Inter-Bold.ttf',
+            'noto_bengali_regular' => 'fonts/NotoSerifBengali-Regular.ttf',
+            'noto_bengali_bold'    => 'fonts/NotoSerifBengali-Bold.ttf',
+        ];
+
+        $resolved = [];
+        foreach ($map as $key => $relativePath) {
+            $abs = public_path($relativePath);
+            $resolved[$key] = is_file($abs) ? str_replace('\\', '/', $abs) : null;
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Resolve a single student's last valid marked exam name (orphan-proof & marks.updated_at-proof).
+     */
+    public function resolveStudentLastExamName(Student $student): ?string
+    {
+        $map = $this->resolveLastExamNamesForStudents(collect([$student]));
+
+        return $map[(int) $student->id] ?? null;
+    }
+
+    /**
+     * Batch-resolve last valid marked exam names for a collection of students (zero N+1).
+     * - INNER JOIN `exams` eliminates orphaned mark rows whose exams were deleted.
+     * - Prefers the student's current `session_year_id`, falling back to any valid marked exam for alumni.
+     * - Sorts deterministically in PHP (portable across MySQL & SQLite):
+     *   1) Effective date DESC (`end_date` -> `start_date` -> `exam_routines` MAX(`exam_date`), nulls last)
+     *   2) `exams.created_at` DESC (immune to late `marks.updated_at` edits on older terms)
+     *   3) `exams.id` DESC tie-breaker
+     *
+     * @param  Collection<int, Student>  $students
+     * @return array<int, string|null>
+     */
+    public function resolveLastExamNamesForStudents(Collection $students): array
+    {
+        $studentIds = $students->pluck('id')->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        if ($studentIds === []) {
+            return [];
+        }
+
+        $sessionByStudent = [];
+        foreach ($students as $student) {
+            $sessionByStudent[(int) $student->id] = $student->session_year_id ? (int) $student->session_year_id : null;
+        }
+
+        $markExamRows = DB::table('marks as m')
+            ->join('exams as e', 'e.id', '=', 'm.exam_id')
+            ->whereIn('m.student_id', $studentIds)
+            ->select(
+                'm.student_id',
+                'm.session_year_id as mark_session_year_id',
+                'e.id as exam_id',
+                'e.name as exam_name',
+                'e.start_date',
+                'e.end_date',
+                'e.created_at as exam_created_at'
+            )
+            ->distinct()
+            ->get();
+
+        if ($markExamRows->isEmpty()) {
+            return [];
+        }
+
+        $examIds = $markExamRows->pluck('exam_id')->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        $routineMaxDates = DB::table('exam_routines')
+            ->whereIn('exam_id', $examIds)
+            ->selectRaw('exam_id, MAX(exam_date) as max_routine_date')
+            ->groupBy('exam_id')
+            ->pluck('max_routine_date', 'exam_id')
+            ->all();
+
+        $rowsByStudent = $markExamRows->groupBy(static fn ($row): int => (int) $row->student_id);
+        $result = [];
+
+        foreach ($rowsByStudent as $studentId => $rows) {
+            $targetSessionId = $sessionByStudent[$studentId] ?? null;
+            $candidates = $rows;
+
+            if ($targetSessionId !== null) {
+                $sameSession = $rows->filter(
+                    static fn ($row): bool => (int) ($row->mark_session_year_id ?? 0) === $targetSessionId
+                );
+                if ($sameSession->isNotEmpty()) {
+                    $candidates = $sameSession;
+                }
+            }
+
+            $winner = $candidates->sort(static function ($a, $b) use ($routineMaxDates): int {
+                $aDate = self::normalizeComparableDate($a->end_date ?? null)
+                    ?? self::normalizeComparableDate($a->start_date ?? null)
+                    ?? self::normalizeComparableDate($routineMaxDates[(int) $a->exam_id] ?? null);
+                $bDate = self::normalizeComparableDate($b->end_date ?? null)
+                    ?? self::normalizeComparableDate($b->start_date ?? null)
+                    ?? self::normalizeComparableDate($routineMaxDates[(int) $b->exam_id] ?? null);
+
+                // Dated exams always precede undated exams; among dated exams, newest wins
+                if ($aDate !== $bDate) {
+                    if ($aDate === null) {
+                        return 1;
+                    }
+                    if ($bDate === null) {
+                        return -1;
+                    }
+
+                    return strcmp($bDate, $aDate);
+                }
+
+                $aCreated = (string) ($a->exam_created_at ?? '');
+                $bCreated = (string) ($b->exam_created_at ?? '');
+                if ($aCreated !== $bCreated) {
+                    if ($aCreated === '') {
+                        return 1;
+                    }
+                    if ($bCreated === '') {
+                        return -1;
+                    }
+
+                    return strcmp($bCreated, $aCreated);
+                }
+
+                return (int) $b->exam_id <=> (int) $a->exam_id;
+            })->first();
+
+            $name = trim((string) ($winner->exam_name ?? ''));
+            $result[(int) $studentId] = $name !== '' ? $name : null;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Format natural English TC examination phrase, avoiding duplicate "the the" or "Exam examination".
+     */
+    public function formatTcExamPhrase(?string $rawExamName): string
+    {
+        $clean = trim((string) preg_replace('/\s+/', ' ', (string) $rawExamName));
+        $clean = trim((string) preg_replace('/^(?:the\s+)+/i', '', $clean));
+
+        if ($clean === '') {
+            return 'the examination';
+        }
+
+        if (preg_match('/\b(exam|examination|test|assessment)\b/i', $clean) === 1) {
+            return 'the ' . $clean;
+        }
+
+        return 'the ' . $clean . ' examination';
+    }
+
+    private static function normalizeComparableDate(mixed $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $trimmed = trim((string) $raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        return substr($trimmed, 0, 10);
     }
 
     /**

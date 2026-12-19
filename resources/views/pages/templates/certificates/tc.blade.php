@@ -1,396 +1,605 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
     <title>Transfer Certificate - {{ $student->student_name }}</title>
+    @php
+        $fp = $fontPaths ?? [];
+        $resolveFont = static function (string $key, string $rel) use ($fp): ?string {
+            if (array_key_exists($key, $fp) && is_string($fp[$key]) && $fp[$key] !== '') {
+                return $fp[$key];
+            }
+            $abs = public_path($rel);
+            return is_file($abs) ? str_replace('\\', '/', $abs) : null;
+        };
+
+        $fCinzelSemi = $resolveFont('cinzel_semibold', 'fonts/Cinzel-SemiBold.ttf');
+        $fCinzelBold = $resolveFont('cinzel_bold', 'fonts/Cinzel-Bold.ttf');
+        $fGreatVibes = $resolveFont('great_vibes_regular', 'fonts/GreatVibes-Regular.ttf');
+        $fGaramondReg = $resolveFont('eb_garamond_regular', 'fonts/EBGaramond-Regular.ttf');
+        $fGaramondSemi = $resolveFont('eb_garamond_semibold', 'fonts/EBGaramond-SemiBold.ttf');
+        $fGaramondBold = $resolveFont('eb_garamond_bold', 'fonts/EBGaramond-Bold.ttf');
+        $fGaramondItal = $resolveFont('eb_garamond_italic', 'fonts/EBGaramond-Italic.ttf');
+        $fInterReg = $resolveFont('inter_regular', 'fonts/Inter-Regular.ttf');
+        $fInterSemi = $resolveFont('inter_semibold', 'fonts/Inter-SemiBold.ttf');
+        $fInterBold = $resolveFont('inter_bold', 'fonts/Inter-Bold.ttf');
+        $fNotoBnReg = $resolveFont('noto_bengali_regular', 'fonts/NotoSerifBengali-Regular.ttf');
+        $fNotoBnBold = $resolveFont('noto_bengali_bold', 'fonts/NotoSerifBengali-Bold.ttf');
+
+        if (!isset($logoSrc) || !is_string($logoSrc) || $logoSrc === '') {
+            $logoAbs = public_path('img/macs_logo.jpeg');
+            $logoSrc = is_file($logoAbs) ? str_replace('\\', '/', $logoAbs) : '';
+        }
+
+        $branchName = trim((string) ($student->branch->branch_name ?? 'Jalalpur Branch')) ?: 'Jalalpur Branch';
+        if (!isset($branchLocationLine) || !is_string($branchLocationLine) || $branchLocationLine === '') {
+            $branchLocationLine = stripos($branchName, 'jalalpur') !== false
+                ? "{$branchName} • Jalalpur, Pabna Sadar, Pabna • Bangladesh • Est. 2007"
+                : "{$branchName} • Pabna • Bangladesh • Est. 2007";
+        }
+
+        $sessionName = $student->sessionYear->session_name ?? date('Y');
+        if (!isset($certNo) || !$certNo) {
+            $certNo = 'MACS/TC/' . $sessionName . '/' . str_pad((string) $student->id, 4, '0', STR_PAD_LEFT);
+        }
+
+        if (!isset($tc_exam_phrase) || !is_string($tc_exam_phrase) || trim($tc_exam_phrase) === '') {
+            $rawName = trim((string) ($last_exam_name ?? ''));
+            $rawName = trim((string) preg_replace('/^(?:the\s+)+/i', '', $rawName));
+            if ($rawName === '') {
+                $tc_exam_phrase = 'the examination';
+            } elseif (preg_match('/\b(exam|examination|test|assessment)\b/i', $rawName) === 1) {
+                $tc_exam_phrase = 'the ' . $rawName;
+            } else {
+                $tc_exam_phrase = 'the ' . $rawName . ' examination';
+            }
+        }
+
+        $dobFormatted = $student->dob ? date('d M, Y', strtotime($student->dob)) : 'N/A';
+        $issueDateFormatted = $issueDateFormatted ?? date('d M, Y', strtotime($date ?? date('Y-m-d')));
+        $studentIdentity = trim((string) ($student->student_identity ?? '')) ?: 'N/A';
+    @endphp
     <style>
         @page {
             size: a4 landscape;
             margin: 0;
         }
+        @if($fCinzelSemi)
+        @font-face {
+            font-family: 'Cinzel';
+            font-style: normal;
+            font-weight: 600;
+            src: url('{{ $fCinzelSemi }}') format('truetype');
+        }
+        @endif
+        @if($fCinzelBold)
+        @font-face {
+            font-family: 'Cinzel';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fCinzelBold }}') format('truetype');
+        }
+        @endif
+        @if($fGreatVibes)
+        @font-face {
+            font-family: 'Great Vibes';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fGreatVibes }}') format('truetype');
+        }
+        @endif
+        @if($fGaramondReg)
+        @font-face {
+            font-family: 'EB Garamond';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fGaramondReg }}') format('truetype');
+        }
+        @endif
+        @if($fGaramondSemi)
+        @font-face {
+            font-family: 'EB Garamond';
+            font-style: normal;
+            font-weight: 600;
+            src: url('{{ $fGaramondSemi }}') format('truetype');
+        }
+        @endif
+        @if($fGaramondBold)
+        @font-face {
+            font-family: 'EB Garamond';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fGaramondBold }}') format('truetype');
+        }
+        @endif
+        @if($fGaramondItal)
+        @font-face {
+            font-family: 'EB Garamond';
+            font-style: italic;
+            font-weight: 400;
+            src: url('{{ $fGaramondItal }}') format('truetype');
+        }
+        @endif
+        @if($fInterReg)
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fInterReg }}') format('truetype');
+        }
+        @endif
+        @if($fInterSemi)
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 600;
+            src: url('{{ $fInterSemi }}') format('truetype');
+        }
+        @endif
+        @if($fInterBold)
+        @font-face {
+            font-family: 'Inter';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fInterBold }}') format('truetype');
+        }
+        @endif
+        @if($fNotoBnReg)
+        @font-face {
+            font-family: 'Noto Serif Bengali';
+            font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fNotoBnReg }}') format('truetype');
+        }
+        @endif
+        @if($fNotoBnBold)
+        @font-face {
+            font-family: 'Noto Serif Bengali';
+            font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fNotoBnBold }}') format('truetype');
+        }
+        @endif
+
         * {
             box-sizing: border-box;
         }
         body {
-            font-family: 'Times New Roman', Georgia, serif;
             margin: 0;
             padding: 0;
             background: #ffffff;
             color: #1E293B;
+            font-family: 'EB Garamond', 'Noto Serif Bengali', serif;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
 
-        /* ══════════════════════════════════════════════════
-           PRESTIGIOUS MULTI-TIER ARCHITECTURAL FRAME
-        ══════════════════════════════════════════════════ */
+        /* Multi-Tier Institutional Frame (Deep Navy + Heritage Gold + MACS Emerald) */
         .frame-outer {
             position: fixed;
             top: 7mm;
             bottom: 7mm;
             left: 7mm;
             right: 7mm;
-            border: 3.5px solid #00558F; /* MACS Royal Navy Blue */
+            border: 3.5px solid #002C53;
             z-index: 10;
         }
-        .frame-accent {
+        .frame-gold {
             position: fixed;
-            top: 9.5mm;
-            bottom: 9.5mm;
-            left: 9.5mm;
-            right: 9.5mm;
-            border: 1px solid #C5A059; /* Classic Certificate Gold */
+            top: 9.4mm;
+            bottom: 9.4mm;
+            left: 9.4mm;
+            right: 9.4mm;
+            border: 0.9px solid #C5A059;
             z-index: 11;
         }
         .frame-inner {
             position: fixed;
-            top: 11.5mm;
-            bottom: 11.5mm;
-            left: 11.5mm;
-            right: 11.5mm;
-            border: 1.5px solid #009A49; /* MACS Emerald Green */
+            top: 11.2mm;
+            bottom: 11.2mm;
+            left: 11.2mm;
+            right: 11.2mm;
+            border: 1.4px solid #047857;
             z-index: 12;
         }
 
-        /* Classical Corner Brackets */
-        .corner-accent {
+        /* Classical Corner Brackets & Emerald Nodes */
+        .corner-bracket {
             position: fixed;
-            width: 14px;
-            height: 14px;
+            width: 18px;
+            height: 18px;
             z-index: 15;
         }
-        .corner-tl { top: 9.5mm; left: 9.5mm; border-top: 2.5px solid #C5A059; border-left: 2.5px solid #C5A059; }
-        .corner-tr { top: 9.5mm; right: 9.5mm; border-top: 2.5px solid #C5A059; border-right: 2.5px solid #C5A059; }
-        .corner-bl { bottom: 9.5mm; left: 9.5mm; border-bottom: 2.5px solid #C5A059; border-left: 2.5px solid #C5A059; }
-        .corner-br { bottom: 9.5mm; right: 9.5mm; border-bottom: 2.5px solid #C5A059; border-right: 2.5px solid #C5A059; }
+        .cb-tl { top: 8.6mm; left: 8.6mm; border-top: 2.5px solid #C5A059; border-left: 2.5px solid #C5A059; }
+        .cb-tr { top: 8.6mm; right: 8.6mm; border-top: 2.5px solid #C5A059; border-right: 2.5px solid #C5A059; }
+        .cb-bl { bottom: 8.6mm; left: 8.6mm; border-bottom: 2.5px solid #C5A059; border-left: 2.5px solid #C5A059; }
+        .cb-br { bottom: 8.6mm; right: 8.6mm; border-bottom: 2.5px solid #C5A059; border-right: 2.5px solid #C5A059; }
 
-        /* Subtle Center Watermark */
+        .corner-node {
+            position: fixed;
+            width: 6px;
+            height: 6px;
+            background: #047857;
+            z-index: 16;
+        }
+        .cn-tl { top: 10.6mm; left: 10.6mm; }
+        .cn-tr { top: 10.6mm; right: 10.6mm; }
+        .cn-bl { bottom: 10.6mm; left: 10.6mm; }
+        .cn-br { bottom: 10.6mm; right: 10.6mm; }
+
+        /* Centered Subtle Crest Watermark */
         .watermark {
             position: fixed;
-            top: 24%;
-            left: 36%;
-            width: 280px;
-            opacity: 0.045;
+            top: 50%;
+            left: 50%;
+            width: 380px;
+            height: 380px;
+            margin-top: -190px;
+            margin-left: -190px;
+            opacity: 0.055;
             z-index: 1;
         }
 
-        /* Main Certificate Content Container (Tailored for TC) */
-        .cert-container {
+        /* Main Certificate Content Canvas (calibrated for 5-paragraph TC clearance) */
+        .cert-canvas {
             position: relative;
             z-index: 5;
-            padding: 17mm 26mm 14mm 26mm;
+            padding: 15mm 22mm 0 22mm;
             text-align: center;
         }
 
-        /* Top Meta Bar: Serial & Student ID */
+        /* Minimal Top Reference Strip */
         .meta-bar {
             width: 100%;
-            margin-bottom: 6px;
+            border-collapse: collapse;
+            table-layout: fixed;
+            margin-bottom: 1px;
         }
         .meta-bar td {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 9px;
-            font-weight: 700;
-            color: #64748B;
+            font-family: 'Inter', sans-serif;
+            font-size: 8px;
+            font-weight: 600;
+            color: #475569;
             letter-spacing: 1px;
             text-transform: uppercase;
             border: none;
             padding: 0;
         }
-
-        /* Institution Header */
-        .logo-img {
-            width: 58px;
-            height: 58px;
-            object-fit: contain;
-            margin-bottom: 4px;
-        }
-        .school-title {
-            font-size: 27px;
-            font-weight: 900;
-            color: #00558F;
-            letter-spacing: 2px;
-            margin: 0;
-            line-height: 1.1;
-            text-transform: uppercase;
-        }
-        .school-subtitle {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 10px;
-            font-weight: 600;
-            color: #475569;
-            margin: 4px 0 0 0;
+        .meta-val {
+            font-weight: 700;
+            color: #0F172A;
             letter-spacing: 0.6px;
         }
-        .header-divider {
-            width: 320px;
-            height: 1.2px;
-            background: #C5A059;
-            margin: 7px auto 12px auto;
+
+        /* Institution Crest & Heading */
+        .logo-wrap {
+            margin: 0 auto 2px auto;
+            text-align: center;
+        }
+        .logo-img {
+            width: 54px;
+            height: 54px;
+            object-fit: contain;
+        }
+        .school-title {
+            font-family: 'Cinzel', 'EB Garamond', serif;
+            font-size: 24px;
+            font-weight: 700;
+            color: #002C53;
+            letter-spacing: 2.2px;
+            line-height: 1.12;
+            text-transform: uppercase;
+            margin: 0;
+            padding: 0;
+        }
+        .school-subtitle {
+            font-family: 'Inter', 'Noto Serif Bengali', sans-serif;
+            font-size: 8.8px;
+            font-weight: 600;
+            color: #334155;
+            letter-spacing: 0.5px;
+            margin: 3px 0 0 0;
         }
 
-        /* Certificate Title Banner */
+        /* Ornamental Gold Rule */
+        .ornament-bar {
+            position: relative;
+            width: 260px;
+            height: 7px;
+            margin: 5px auto 8px auto;
+        }
+        .ornament-rule {
+            width: 260px;
+            height: 1px;
+            background: #C5A059;
+            margin-top: 3px;
+        }
+        .ornament-square {
+            position: absolute;
+            top: 0;
+            left: 127px;
+            width: 6px;
+            height: 6px;
+            background: #C5A059;
+            border: 1px solid #ffffff;
+        }
+
+        /* Certificate Title Banner (TC: Deep Emerald + Heritage Gold Accent) */
         .title-box {
             display: inline-block;
-            border-top: 1.5px solid #009A49;
-            border-bottom: 1.5px solid #009A49;
-            padding: 4px 28px;
-            margin-bottom: 3px;
+            border-top: 2px solid #047857;
+            border-bottom: 1px solid #C5A059;
+            padding: 4px 30px 5px 30px;
+            background: #F0FDF4;
         }
         .title-text {
-            font-size: 16px;
-            font-weight: 900;
-            color: #007A3A;
-            letter-spacing: 3.5px;
+            font-family: 'Cinzel', 'EB Garamond', serif;
+            font-size: 14.8px;
+            font-weight: 700;
+            color: #047857;
+            letter-spacing: 3.4px;
             text-transform: uppercase;
         }
         .whom-text {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 8.5px;
-            font-weight: 800;
-            letter-spacing: 2.5px;
-            color: #64748B;
-            margin-top: 4px;
-            margin-bottom: 14px;
+            font-family: 'Inter', sans-serif;
+            font-size: 7.4px;
+            font-weight: 600;
+            color: #475569;
+            letter-spacing: 2.6px;
             text-transform: uppercase;
+            margin: 5px 0 6px 0;
         }
 
-        /* Certify Statement */
-        .certify-intro {
-            font-size: 14px;
-            font-style: italic;
-            color: #475569;
-            margin-bottom: 5px;
+        /* Calligraphic Script Intro */
+        .certify-script {
+            font-family: 'Great Vibes', 'EB Garamond', serif;
+            font-size: 26px;
+            font-weight: 400;
+            color: #047857;
+            line-height: 1.12;
+            margin: 0 0 1px 0;
         }
 
         /* Student Name Hero */
         .student-name-hero {
-            font-size: 23px;
-            font-weight: 900;
-            color: #0B2545;
+            font-family: 'Cinzel', 'Noto Serif Bengali', serif;
+            font-size: 20.5px;
+            font-weight: 700;
+            color: #002C53;
             letter-spacing: 1.2px;
             text-transform: uppercase;
+            line-height: 1.16;
             margin: 0 auto;
-            line-height: 1.15;
+            padding: 0 12px;
         }
         .name-accent-line {
-            width: 280px;
-            height: 1.5px;
-            background: #008ED6;
-            margin: 4px auto 14px auto;
+            width: 240px;
+            height: 1.4px;
+            background: #047857;
+            margin: 4px auto 22px auto;
         }
 
-        /* Certificate Prose Body */
+        /* Center-Aligned Formal Body Copy (Balanced for 5 Paragraphs + Long Reasons) */
+        .body-wrap {
+            width: 90%;
+            margin: 0 auto;
+            text-align: center;
+        }
         .body-paragraph {
-            font-family: 'Times New Roman', Georgia, serif;
-            font-size: 14px;
-            line-height: 2.0;
+            font-family: 'EB Garamond', 'Noto Serif Bengali', serif;
+            font-size: 13.8px;
+            font-weight: 400;
+            line-height: 1.42;
             color: #1E293B;
-            text-align: justify;
-            padding: 0 10px;
+            text-align: center;
             margin: 0 0 9px 0;
         }
         .field-highlight {
-            font-weight: 800;
-            color: #0F172A;
-            border-bottom: 1px solid #CBD5E1;
-            padding-bottom: 1px;
-        }
-
-        /* Authority & Signatures Section */
-        .authority-table {
-            width: 100%;
-            margin-top: 18px;
-            border-collapse: collapse;
-        }
-        .authority-table td {
-            border: none;
-            vertical-align: bottom;
-            text-align: center;
-            padding: 0 10px;
-        }
-        .sig-line-left {
-            border-top: 1.2px solid #64748B;
-            width: 165px;
-            margin: 0 auto;
-            padding-top: 5px;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 9.5px;
+            font-family: 'EB Garamond', 'Noto Serif Bengali', serif;
             font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.6px;
-        }
-        .sig-line-right {
-            border-top: 1.5px solid #0F172A;
-            width: 185px;
-            margin: 0 auto;
-            padding-top: 5px;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 10px;
-            font-weight: 900;
             color: #0F172A;
-            text-transform: uppercase;
-            letter-spacing: 1px;
+            border-bottom: 0.8px solid #C5A059;
+            padding: 0 2px 1px 2px;
+            line-height: 1.2;
         }
-        .sig-designation {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 8.5px;
-            font-weight: 600;
-            color: #64748B;
-            margin-top: 2px;
+        .nowrap {
+            white-space: nowrap;
         }
 
-        /* Official Seal Medallion */
-        .seal-circle {
-            display: inline-block;
-            width: 76px;
-            height: 76px;
-            border-radius: 50%;
-            border: 2px dashed #C5A059;
-            padding: 3px;
-            margin: 0 auto;
+        /* Anchored 2-Column Bottom Footer (No Seal, No Auto-Signature, No Prepared By) */
+        .authority-footer {
+            position: fixed;
+            bottom: 16.5mm;
+            left: 22mm;
+            right: 22mm;
+            z-index: 6;
         }
-        .seal-inner {
-            width: 66px;
-            height: 66px;
-            border-radius: 50%;
-            border: 1.2px solid #009A49;
-            background: #F8FAFC;
-            text-align: center;
-            padding-top: 12px;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 6.5px;
-            font-weight: 800;
-            color: #007A3A;
-            line-height: 1.25;
+        .footer-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .footer-table td {
+            border: none;
+            padding: 0;
+            vertical-align: bottom;
+        }
+        .issue-info-card {
+            border-left: 3px solid #047857;
+            padding: 2px 0 2px 10px;
+            text-align: left;
+            font-family: 'Inter', 'Noto Serif Bengali', sans-serif;
+            line-height: 1.5;
+        }
+        .issue-date-row {
+            font-size: 9px;
+            font-weight: 600;
+            color: #475569;
+            margin-bottom: 2px;
+        }
+        .issue-date-val {
+            font-weight: 700;
+            color: #002C53;
+        }
+        .record-row {
+            font-size: 7.8px;
+            font-weight: 400;
+            color: #475569;
+        }
+        .record-label {
+            font-weight: 600;
+            color: #334155;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
+        }
+        .record-val {
+            font-weight: 700;
+            color: #0F172A;
+        }
+        .sig-block {
+            width: 200px;
+            margin-left: auto;
+            margin-right: 0;
+            text-align: center;
+        }
+        .wet-ink-space {
+            height: 48px;
+        }
+        .sig-line {
+            border-top: 1.4px solid #002C53;
+            padding-top: 5px;
+            text-align: center;
+        }
+        .sig-title {
+            font-family: 'Cinzel', 'Inter', serif;
+            font-size: 10px;
+            font-weight: 700;
+            color: #002C53;
+            letter-spacing: 1.6px;
+            text-transform: uppercase;
+        }
+        .sig-sub {
+            font-family: 'Inter', sans-serif;
+            font-size: 7.8px;
+            font-weight: 600;
+            color: #334155;
+            margin-top: 2px;
         }
     </style>
 </head>
 <body>
-    @php
-        if (!isset($logoSrc) || !$logoSrc) {
-            $logoPath = public_path('img/macs_logo.jpeg');
-            $logoSrc = file_exists($logoPath) ? 'data:image/jpeg;base64,' . base64_encode(file_get_contents($logoPath)) : '';
-        }
-        if (!isset($signatureSrc) || !$signatureSrc) {
-            $signaturePath = public_path('img/signature.png');
-            $signatureSrc = file_exists($signaturePath) ? 'data:image/png;base64,' . base64_encode(file_get_contents($signaturePath)) : '';
-        }
-        if (!isset($certNo) || !$certNo) {
-            $certNo = 'MACS/TC/' . ($student->sessionYear->session_name ?? date('Y')) . '/' . str_pad($student->id, 4, '0', STR_PAD_LEFT);
-        }
-        $dobFormatted = $student->dob ? date('d M, Y', strtotime($student->dob)) : 'N/A';
-        $issueDateFormatted = date('d M, Y', strtotime($date));
-    @endphp
-
-    <!-- Ornamental Multi-tier Borders -->
+    <!-- Multi-Tier Architectural Frame -->
     <div class="frame-outer"></div>
-    <div class="frame-accent"></div>
+    <div class="frame-gold"></div>
     <div class="frame-inner"></div>
+    <div class="corner-bracket cb-tl"></div>
+    <div class="corner-bracket cb-tr"></div>
+    <div class="corner-bracket cb-bl"></div>
+    <div class="corner-bracket cb-br"></div>
+    <div class="corner-node cn-tl"></div>
+    <div class="corner-node cn-tr"></div>
+    <div class="corner-node cn-bl"></div>
+    <div class="corner-node cn-br"></div>
 
-    <!-- Classical Corner Brackets -->
-    <div class="corner-accent corner-tl"></div>
-    <div class="corner-accent corner-tr"></div>
-    <div class="corner-accent corner-bl"></div>
-    <div class="corner-accent corner-br"></div>
-
-    <!-- Watermark Logo -->
+    <!-- Centered Low-Opacity Crest Watermark -->
     @if($logoSrc)
-        <img src="{{ $logoSrc }}" class="watermark" alt="Watermark" />
+        <img src="{{ $logoSrc }}" class="watermark" alt="MACS Watermark" />
     @endif
 
-    <div class="cert-container">
-        <!-- Top Meta Bar -->
+    <div class="cert-canvas">
+        <!-- Minimal Top Reference Strip -->
         <table class="meta-bar">
             <tr>
                 <td style="text-align: left; width: 50%;">
-                    CERTIFICATE NO: <span style="color: #0F172A;">{{ $certNo }}</span>
+                    STUDENT ID: <span class="meta-val">{{ $studentIdentity }}</span>
                 </td>
                 <td style="text-align: right; width: 50%;">
-                    STUDENT ID: <span style="color: #0F172A;">{{ $student->student_identity }}</span>
+                    REF: <span class="meta-val">{{ $certNo }}</span>
                 </td>
             </tr>
         </table>
 
         <!-- School Crest & Header -->
-        @if($logoSrc)
-            <img src="{{ $logoSrc }}" class="logo-img" alt="MACS Logo" />
-        @endif
+        <div class="logo-wrap">
+            @if($logoSrc)
+                <img src="{{ $logoSrc }}" class="logo-img" alt="MACS Logo" />
+            @endif
+        </div>
         <h1 class="school-title">{{ config('app.name', 'MACS School & College') }}</h1>
-        <p class="school-subtitle">{{ $student->branch->branch_name ?? 'Main Branch' }} &bull; Pabna Sadar, Pabna &bull; Bangladesh &bull; Estd. 2005</p>
-        <div class="header-divider"></div>
+        <p class="school-subtitle">{{ $branchLocationLine }}</p>
 
-        <!-- Certificate Title -->
-        <div class="title-box">
-            <span class="title-text">TRANSFER CERTIFICATE</span>
+        <div class="ornament-bar">
+            <div class="ornament-rule"></div>
+            <div class="ornament-square"></div>
+        </div>
+
+        <!-- Certificate Title Banner -->
+        <div>
+            <div class="title-box">
+                <span class="title-text">TRANSFER CERTIFICATE</span>
+            </div>
         </div>
         <div class="whom-text">TO WHOM IT MAY CONCERN</div>
 
-        <!-- Certify Statement -->
-        <div class="certify-intro">This is to certify that</div>
+        <!-- Calligraphic Script Intro & Student Hero Name -->
+        <div class="certify-script">This is to certify that</div>
         <div class="student-name-hero">{{ $student->student_name }}</div>
         <div class="name-accent-line"></div>
 
-        <!-- Certificate Body -->
-        <p class="body-paragraph">
-            Son/Daughter of <span class="field-highlight">{{ $student->father_name ?? '........................' }}</span> and <span class="field-highlight">{{ $student->mother_name ?? '........................' }}</span>, was a regular student of this prestigious institution in Class <span class="field-highlight">{{ $student->schoolClass->class_name ?? 'N/A' }}</span> under the academic session <span class="field-highlight">{{ $student->sessionYear->session_name ?? date('Y') }}</span>.
-        </p>
+        <!-- Center-Aligned Prose Body -->
+        <div class="body-wrap">
+            <p class="body-paragraph">
+                Son/Daughter of <span class="field-highlight">{{ $student->father_name ?? '........................' }}</span> and <span class="field-highlight">{{ $student->mother_name ?? '........................' }}</span>, was a regular student of this prestigious institution in Class <span class="field-highlight">{{ $student->schoolClass->class_name ?? 'N/A' }}</span> <span class="nowrap">under the academic session <span class="field-highlight">{{ $sessionName }}</span>.</span>
+            </p>
 
-        <p class="body-paragraph">
-            His/Her date of birth according to the Admission Register is recorded as <span class="field-highlight">{{ $dobFormatted }}</span>.
-        </p>
+            <p class="body-paragraph">
+                His/Her date of birth according to the Admission Register is recorded as <span class="nowrap"><span class="field-highlight">{{ $dobFormatted }}</span>.</span>
+            </p>
 
-        <p class="body-paragraph">
-            He/She has appeared / passed the examination of Class <span class="field-highlight">{{ $student->schoolClass->class_name ?? 'N/A' }}</span> and secured the result: <span class="field-highlight">{{ $last_exam_result }}</span>.
-        </p>
+            <p class="body-paragraph">
+                He/She has appeared / passed <span class="field-highlight">{{ $tc_exam_phrase }}</span> of Class <span class="field-highlight">{{ $student->schoolClass->class_name ?? 'N/A' }}</span> and <span class="nowrap">secured the result: <span class="field-highlight">{{ $last_exam_result }}</span>.</span>
+            </p>
 
-        <p class="body-paragraph">
-            Reason for leaving the institution is stated as: <span class="field-highlight">{{ $leaving_reason }}</span>.
-        </p>
+            <p class="body-paragraph">
+                Reason for leaving the institution is stated as: <span class="field-highlight">{{ $leaving_reason }}</span>.
+            </p>
 
-        <p class="body-paragraph" style="margin-bottom: 10px;">
-            To the best of our knowledge, he/she bears a good moral character. All institutional dues have been cleared. I wish him/her every success and a bright future in life.
-        </p>
+            <p class="body-paragraph" style="margin-bottom: 0;">
+                To the best of our knowledge, he/she bears a good moral character. All institutional dues have been cleared. I wish him/her every success and a bright future in&nbsp;life.
+            </p>
+        </div>
+    </div>
 
-        <!-- Authority Signatures & Official Seal -->
-        <table class="authority-table">
+    <!-- Anchored 2-Column Footer (Official Issue & Record Info | Wet-Ink Principal Signature) -->
+    <div class="authority-footer">
+        <table class="footer-table">
             <tr>
-                <!-- Left: Date & In-charge Signature -->
-                <td style="width: 32%; text-align: left;">
-                    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 9.5px; font-weight: 700; color: #00558F; margin-bottom: 24px;">
-                        Date of Issue: {{ $issueDateFormatted }}
-                    </div>
-                    <div class="sig-line-left" style="margin-left: 0;">
-                        PREPARED BY
-                        <div class="sig-designation">Office Assistant</div>
-                    </div>
-                </td>
-
-                <!-- Center: Official Seal Medallion -->
-                <td style="width: 36%; text-align: center;">
-                    <div class="seal-circle">
-                        <div class="seal-inner">
-                            MACS<br>
-                            OFFICIAL<br>
-                            SEAL<br>
-                            ESTD 2005
+                <td style="width: 56%; text-align: left;">
+                    <div class="issue-info-card">
+                        <div class="issue-date-row">
+                            <span class="record-label">Issue Date:</span>
+                            <span class="issue-date-val">{{ $issueDateFormatted }}</span>
+                        </div>
+                        <div class="record-row">
+                            <span class="record-label">Certificate No:</span>
+                            <span class="record-val">{{ $certNo }}</span>
+                        </div>
+                        <div class="record-row">
+                            <span class="record-label">Academic Session:</span>
+                            <span class="record-val">{{ $sessionName }}</span>
+                            &nbsp;|&nbsp;
+                            <span class="record-label">Campus Branch:</span>
+                            <span class="record-val">{{ $branchName }}</span>
                         </div>
                     </div>
                 </td>
-
-                <!-- Right: Principal's Signature -->
-                <td style="width: 32%; text-align: right;">
-                    <div style="height: 36px; margin-bottom: 2px; text-align: center; margin-left: auto; width: 185px;">
-                        @if($signatureSrc)
-                            <img src="{{ $signatureSrc }}" style="height: 36px; object-fit: contain;" alt="Principal Signature" />
-                        @endif
-                    </div>
-                    <div class="sig-line-right" style="margin-left: auto; margin-right: 0;">
-                        PRINCIPAL
-                        <div class="sig-designation">MACS School &amp; College</div>
+                <td style="width: 44%; text-align: right;">
+                    <div class="sig-block">
+                        <div class="wet-ink-space"></div>
+                        <div class="sig-line">
+                            <div class="sig-title">PRINCIPAL</div>
+                            <div class="sig-sub">MACS School &amp; College</div>
+                        </div>
                     </div>
                 </td>
             </tr>

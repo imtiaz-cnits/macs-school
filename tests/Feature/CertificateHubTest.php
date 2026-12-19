@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\CertificateController;
 use App\Models\Branch;
 use App\Models\Classes;
+use App\Models\Exam;
 use App\Models\Section;
 use App\Models\SessionYear;
 use App\Models\Shift;
@@ -14,6 +15,7 @@ use App\Services\AccessControlService;
 use Database\Seeders\RbacCatalogSeeder;
 use HasinHayder\Tyro\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -226,6 +228,7 @@ class CertificateHubTest extends TestCase
         $this->assertStringContainsString('w-20 h-24', $html);
         $this->assertStringContainsString('object-cover object-top block', $html);
         $this->assertStringContainsString('x-on:error=', $html);
+        $this->assertStringContainsString('name="last_exam_name"', $html);
         $this->assertSame(1, substr_count($html, 'alpinejs@3'), 'Certificate Hub must not load a duplicate Alpine.js script.');
     }
 
@@ -449,5 +452,283 @@ class CertificateHubTest extends TestCase
             $disposition = (string) $resp->headers->get('Content-Disposition');
             $this->assertStringContainsString("{$validType}_Md_Rahim_Test_Ali.pdf", $disposition);
         }
+    }
+
+    /**
+     * Test 8: Unified redesign enforces all 6 owner rules (no seal, no auto-signature, no Prepared By,
+     * Option 1A footer, Option 2A local fonts, center-aligned body, Est. 2007, no Base64 bloat, strict 1 page).
+     */
+    public function test_redesigned_templates_enforce_branding_fonts_footer_center_align_and_single_page(): void
+    {
+        $classEight = Classes::create(['class_name' => 'Eight', 'user_id' => $this->superAdmin->id]);
+        $secA = Section::create(['section_name' => 'Section A', 'user_id' => $this->superAdmin->id]);
+        $branchEkdanto = Branch::create(['branch_name' => 'Ekdanto Branch', 'user_id' => $this->superAdmin->id]);
+
+        $studentJalalpur = $this->createStudent(
+            $classEight,
+            $secA,
+            '12',
+            'Muhammad Abdullah Al Faruque Rahman',
+            'Male',
+            null,
+            '2600800012',
+            'Active',
+            $this->session2026,
+            $this->branchMain
+        );
+        $studentJalalpur->update([
+            'father_name' => 'Md.Abdur Rahman Chowdhury Senior',
+            'mother_name' => 'Most. Fatema Begum Khatun Chowdhury',
+        ]);
+
+        $studentEkdanto = $this->createStudent(
+            $classEight,
+            $secA,
+            '1',
+            'Ekdanto Transfer Student',
+            'Female',
+            null,
+            '2600805001',
+            'Active',
+            $this->session2026,
+            $branchEkdanto
+        );
+
+        /** @var CertificateController $controller */
+        $controller = app(CertificateController::class);
+        $fontPaths = $controller->resolveCertificateFontPaths();
+        $logoSrc = str_replace('\\', '/', public_path('img/macs_logo.jpeg'));
+
+        $this->assertNotNull($fontPaths['cinzel_bold']);
+        $this->assertNotNull($fontPaths['great_vibes_regular']);
+        $this->assertNotNull($fontPaths['eb_garamond_regular']);
+        $this->assertNotNull($fontPaths['inter_bold']);
+
+        foreach (['general', 'tc', 'testimonial'] as $type) {
+            $html = view("pages.templates.certificates.{$type}", [
+                'student'            => $studentJalalpur->fresh(['schoolClass', 'section', 'sessionYear', 'branch']),
+                'date'               => '2026-12-20',
+                'issueDateFormatted' => '20 Dec, 2026',
+                'leaving_reason'     => 'Family relocated to Dhaka city permanently due to guardian official job transfer order',
+                'last_exam_name'     => 'Annual Exam 2026',
+                'tc_exam_phrase'     => 'the Annual Exam 2026',
+                'last_exam_result'   => 'Passed with GPA 5.00',
+                'logoSrc'            => $logoSrc,
+                'certNo'             => "MACS/TEST/{$type}/0012",
+                'branchLocationLine' => $controller->formatBranchLocationLine($studentJalalpur),
+                'fontPaths'          => $fontPaths,
+            ])->render();
+
+            // Removed legacy elements & Base64 bloat
+            $this->assertStringNotContainsString('OFFICIAL SEAL', $html);
+            $this->assertStringNotContainsString('ESTD 2005', $html);
+            $this->assertStringNotContainsString('Estd. 2005', $html);
+            $this->assertStringNotContainsString('PREPARED BY', $html);
+            $this->assertStringNotContainsString('OFFICE ASSISTANT', $html);
+            $this->assertStringNotContainsString('Office Assistant', $html);
+            $this->assertStringNotContainsString('signature.png', $html);
+            $this->assertStringNotContainsString('data:image/', $html);
+            $this->assertStringNotContainsString('text-align: justify', $html);
+            $this->assertStringNotContainsString('ROLL:', $html);
+
+            // Required redesign elements (Rules 1-6 + 1A + 2A + Est. 2007)
+            $this->assertStringContainsString('STUDENT ID:', $html);
+            $this->assertStringContainsString('Est. 2007', $html);
+            $this->assertStringContainsString('Jalalpur, Pabna Sadar, Pabna', $html);
+            $this->assertStringContainsString('Issue Date:', $html);
+            $this->assertStringContainsString('Certificate No:', $html);
+            $this->assertStringContainsString('Academic Session:', $html);
+            $this->assertStringContainsString('Campus Branch:', $html);
+            $this->assertStringContainsString('PRINCIPAL', $html);
+            $this->assertStringContainsString('text-align: center', $html);
+            $this->assertStringContainsString("font-family: 'Great Vibes'", $html);
+            $this->assertStringContainsString("font-family: 'Cinzel'", $html);
+            $this->assertStringContainsString("font-family: 'EB Garamond'", $html);
+
+            // Render real PDF & verify strictly 1 A4 Landscape page even under long stress-test text
+            $pdfResp = $this->actingAs($this->superAdmin)->post(route('certificates.generate'), [
+                'student_id'       => $studentJalalpur->student_identity,
+                'type'             => $type,
+                'issue_date'       => '2026-12-20',
+                'leaving_reason'   => 'Family relocated to Dhaka city permanently due to guardian official job transfer order',
+                'last_exam_result' => 'Passed with GPA 5.00',
+            ]);
+            $pdfResp->assertOk();
+            $pdfBytes = $pdfResp->getContent();
+            $this->assertStringStartsWith('%PDF-', $pdfBytes);
+
+            $pageCount = preg_match_all('/\/Type\s*\/Page\b(?!s)/', $pdfBytes);
+            $this->assertSame(1, $pageCount, "Certificate '{$type}' must fit strictly on 1 A4 Landscape page.");
+        }
+
+        // Dynamic branch address: Ekdanto must NOT hardcode "Pabna Sadar"
+        $ekdantoLine = $controller->formatBranchLocationLine($studentEkdanto);
+        $this->assertSame('Ekdanto Branch • Pabna • Bangladesh • Est. 2007', $ekdantoLine);
+        $this->assertStringNotContainsString('Pabna Sadar', $ekdantoLine);
+    }
+
+    /**
+     * Test 9 (Option 3B): TC auto last-exam resolution is orphan-proof, marks.updated_at-proof,
+     * prevents duplicate "Exam examination" / "the the", supports zero-marks fallback & manual override.
+     */
+    public function test_tc_last_exam_auto_detection_grammar_orphan_immunity_and_manual_override(): void
+    {
+        $classEight = Classes::create(['class_name' => 'Eight', 'user_id' => $this->superAdmin->id]);
+        $secA = Section::create(['section_name' => 'Section A', 'user_id' => $this->superAdmin->id]);
+        $subjectId = DB::table('subjects')->insertGetId([
+            'subject_name' => 'Mathematics',
+            'class_id'     => $classEight->id,
+            'user_id'      => $this->superAdmin->id,
+            'created_at'   => now(),
+            'updated_at'   => now(),
+        ]);
+
+        $studentMarked = $this->createStudent($classEight, $secA, '1', 'Marked TC Student', 'Male', null, '2600800100');
+        $studentNoMarks = $this->createStudent($classEight, $secA, '2', 'No Marks Student', 'Female', null, '2600800101');
+        $studentNoKeyword = $this->createStudent($classEight, $secA, '3', 'Custom Exam Keyword Student', 'Male', null, '2600800102');
+
+        $examFirst = Exam::create([
+            'name'            => '1st Term Exam 2026',
+            'session_year_id' => $this->session2026->id,
+            'status'          => 'upcoming',
+        ]);
+        DB::table('exams')->where('id', $examFirst->id)->update(['created_at' => '2026-06-30 10:00:00']);
+
+        $examAnnual = Exam::create([
+            'name'            => 'Annual Exam 2026',
+            'session_year_id' => $this->session2026->id,
+            'status'          => 'upcoming',
+        ]);
+        DB::table('exams')->where('id', $examAnnual->id)->update(['created_at' => '2026-11-15 10:00:00']);
+
+        $examPlain = Exam::create([
+            'name'            => 'Annual 2026',
+            'session_year_id' => $this->session2026->id,
+            'status'          => 'upcoming',
+        ]);
+        DB::table('exams')->where('id', $examPlain->id)->update(['created_at' => '2026-11-20 10:00:00']);
+
+        // Late edit on 1st Term Exam mark (2026-12-19) must NOT override Annual Exam 2026 (created 2026-11-15)
+        DB::table('marks')->insert([
+            [
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branchMain->id,
+                'exam_id'         => $examFirst->id,
+                'class_id'        => $classEight->id,
+                'section_id'      => $secA->id,
+                'subject_id'      => $subjectId,
+                'student_id'      => $studentMarked->id,
+                'total_mark'      => 80,
+                'created_at'      => '2026-07-10 10:00:00',
+                'updated_at'      => '2026-12-19 23:00:00',
+            ],
+            [
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branchMain->id,
+                'exam_id'         => $examAnnual->id,
+                'class_id'        => $classEight->id,
+                'section_id'      => $secA->id,
+                'subject_id'      => $subjectId,
+                'student_id'      => $studentMarked->id,
+                'total_mark'      => 90,
+                'created_at'      => '2026-12-06 10:00:00',
+                'updated_at'      => '2026-12-10 10:00:00',
+            ],
+            // Orphan mark row pointing to deleted exam_id 99999 must be ignored
+            [
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branchMain->id,
+                'exam_id'         => 99999,
+                'class_id'        => $classEight->id,
+                'section_id'      => $secA->id,
+                'subject_id'      => $subjectId,
+                'student_id'      => $studentNoMarks->id,
+                'total_mark'      => 75,
+                'created_at'      => '2026-12-18 10:00:00',
+                'updated_at'      => '2026-12-18 10:00:00',
+            ],
+            [
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branchMain->id,
+                'exam_id'         => $examPlain->id,
+                'class_id'        => $classEight->id,
+                'section_id'      => $secA->id,
+                'subject_id'      => $subjectId,
+                'student_id'      => $studentNoKeyword->id,
+                'total_mark'      => 85,
+                'created_at'      => '2026-12-01 10:00:00',
+                'updated_at'      => '2026-12-01 10:00:00',
+            ],
+        ]);
+
+        /** @var CertificateController $controller */
+        $controller = app(CertificateController::class);
+
+        $this->assertSame('Annual Exam 2026', $controller->resolveStudentLastExamName($studentMarked));
+        $this->assertNull($controller->resolveStudentLastExamName($studentNoMarks));
+        $this->assertSame('Annual 2026', $controller->resolveStudentLastExamName($studentNoKeyword));
+
+        // Smart English grammar checks
+        $this->assertSame('the Annual Exam 2026', $controller->formatTcExamPhrase('Annual Exam 2026'));
+        $this->assertSame('the 2nd Term Exam 2026', $controller->formatTcExamPhrase('2nd Term Exam 2026'));
+        $this->assertSame('the Annual 2026 examination', $controller->formatTcExamPhrase('Annual 2026'));
+        $this->assertSame('the Half Yearly Exam 2026', $controller->formatTcExamPhrase('the Half Yearly Exam 2026'));
+        $this->assertSame('the examination', $controller->formatTcExamPhrase(null));
+
+        // AJAX roster payload includes last_exam_name
+        $ajaxResp = $this->actingAs($this->superAdmin)->getJson(route('certificates.students', [
+            'mode'            => 'class_roll',
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => $this->branchMain->id,
+            'class_id'        => $classEight->id,
+        ]));
+        $ajaxResp->assertOk();
+        $rows = collect($ajaxResp->json())->keyBy('student_identity');
+        $this->assertSame('Annual Exam 2026', $rows->get('2600800100')['last_exam_name']);
+        $this->assertNull($rows->get('2600800101')['last_exam_name']);
+        $this->assertSame('Annual 2026', $rows->get('2600800102')['last_exam_name']);
+
+        // Manual override with accidental leading "the " succeeds cleanly without "the the"
+        $overrideResp = $this->actingAs($this->superAdmin)->post(route('certificates.generate'), [
+            'student_id'       => $studentMarked->student_identity,
+            'type'             => 'tc',
+            'last_exam_name'   => 'the Half Yearly Exam 2026',
+            'last_exam_result' => 'GPA 4.68',
+        ]);
+        $overrideResp->assertOk();
+        $this->assertSame('application/pdf', $overrideResp->headers->get('Content-Type'));
+        $this->assertStringStartsWith('%PDF-', $overrideResp->getContent());
+
+        // Zero-marks TC view renders clean fallback phrase
+        $tcNoMarksHtml = view('pages.templates.certificates.tc', [
+            'student'            => $studentNoMarks->fresh(['schoolClass', 'section', 'sessionYear', 'branch']),
+            'date'               => '2026-12-20',
+            'issueDateFormatted' => '20 Dec, 2026',
+            'leaving_reason'     => 'To study in another institution',
+            'last_exam_name'     => null,
+            'tc_exam_phrase'     => $controller->formatTcExamPhrase(null),
+            'last_exam_result'   => 'Passed Successfully',
+            'logoSrc'            => '',
+            'certNo'             => 'MACS/TC/2026/0101',
+            'branchLocationLine' => $controller->formatBranchLocationLine($studentNoMarks),
+            'fontPaths'          => $controller->resolveCertificateFontPaths(),
+        ])->render();
+        $this->assertStringContainsString('passed <span class="field-highlight">the examination</span> of Class', $tcNoMarksHtml);
+
+        $tcAutoHtml = view('pages.templates.certificates.tc', [
+            'student'            => $studentMarked->fresh(['schoolClass', 'section', 'sessionYear', 'branch']),
+            'date'               => '2026-12-20',
+            'issueDateFormatted' => '20 Dec, 2026',
+            'leaving_reason'     => 'To study in another institution',
+            'last_exam_name'     => 'Annual Exam 2026',
+            'tc_exam_phrase'     => $controller->formatTcExamPhrase('Annual Exam 2026'),
+            'last_exam_result'   => 'GPA 4.68',
+            'logoSrc'            => '',
+            'certNo'             => 'MACS/TC/2026/0100',
+            'branchLocationLine' => $controller->formatBranchLocationLine($studentMarked),
+            'fontPaths'          => $controller->resolveCertificateFontPaths(),
+        ])->render();
+        $this->assertStringContainsString('passed <span class="field-highlight">the Annual Exam 2026</span> of Class', $tcAutoHtml);
+        $this->assertStringNotContainsString('Exam 2026 examination', $tcAutoHtml);
     }
 }

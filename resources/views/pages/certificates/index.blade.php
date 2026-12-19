@@ -389,14 +389,30 @@
             </div>
 
             <!-- TC Extra Fields -->
-            <div x-show="form.type === 'tc'" x-cloak x-transition class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 bg-themeGreen/5 dark:bg-themeDark/30 p-6 rounded-3xl border border-themeGreen/10 dark:border-white/[0.04]">
+            <div x-show="form.type === 'tc'" x-cloak x-transition class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 bg-themeGreen/5 dark:bg-themeDark/30 p-6 rounded-3xl border border-themeGreen/10 dark:border-white/[0.04]">
+                <div>
+                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Exam Name (Optional)</label>
+                    <input type="text"
+                           name="last_exam_name"
+                           x-model="form.last_exam_name"
+                           :placeholder="selectedStudent && selectedStudent.last_exam_name ? 'Auto: ' + selectedStudent.last_exam_name : 'Leave blank to auto-detect last exam'"
+                           class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 ml-1">
+                        <template x-if="selectedStudent && selectedStudent.last_exam_name">
+                            <span>Detected: <strong class="text-themeGreen" x-text="selectedStudent.last_exam_name"></strong>. Leave blank to use it, or type to override.</span>
+                        </template>
+                        <template x-if="!selectedStudent || !selectedStudent.last_exam_name">
+                            <span>Leave blank to automatically print the student's last attended exam; type here only to override.</span>
+                        </template>
+                    </p>
+                </div>
                 <div>
                     <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Reason for Leaving</label>
-                    <input type="text" name="leaving_reason" x-model="form.leaving_reason" placeholder="Ex: Change of Residence / To admit elsewhere" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-250 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    <input type="text" name="leaving_reason" x-model="form.leaving_reason" placeholder="Ex: Change of Residence / To admit elsewhere" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                 </div>
                 <div>
                     <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Last Exam Result</label>
-                    <input type="text" name="last_exam_result" x-model="form.last_exam_result" placeholder="Ex: Passed with GPA-5.00" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-250 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    <input type="text" name="last_exam_result" x-model="form.last_exam_result" placeholder="Ex: Passed with GPA-5.00" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                 </div>
             </div>
 
@@ -521,6 +537,7 @@
                 roll_number: '',
                 type: 'testimonial',
                 issue_date: '{{ date("Y-m-d") }}',
+                last_exam_name: '',
                 leaving_reason: '',
                 last_exam_result: ''
             },
