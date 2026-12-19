@@ -48,7 +48,13 @@ use App\Http\Controllers\VendorPaymentController;
 // =======================================================
 Route::get('/login', function () {
     return view('auth.login');
-})->middleware('guest')->name('login');
+})->middleware(['guest', 'no-cache'])->name('login');
+
+Route::get('/csrf-token', function () {
+    return response()->json([
+        'token' => csrf_token(),
+    ]);
+})->middleware(['no-cache', 'throttle:60,1'])->name('csrf.token');
 
 Route::get('/tyro-login', function () {
     return redirect()->route('login');

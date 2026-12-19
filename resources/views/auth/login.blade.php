@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Login - {{ config('app.name', 'MACS School & College') }} EMS</title>
     
     <script>
@@ -115,7 +116,13 @@
                     </div>
                 @endif
 
-                <form method="POST" action="{{ route('login') }}" class="space-y-6">
+                @if(session('status'))
+                    <div class="mb-6 rounded-2xl border-2 border-themeBlue/25 dark:border-themeBlue/30 bg-blue-50 dark:bg-themeBlue/10 px-4 py-3 text-xs font-bold text-themeBlue dark:text-blue-300">
+                        {{ session('status') }}
+                    </div>
+                @endif
+
+                <form id="loginForm" method="POST" action="{{ route('login') }}" class="space-y-6">
                     @csrf
                     
                     <div>
@@ -165,7 +172,7 @@
                     </div>
                     @endif
 
-                    <button type="submit" class="w-full py-4 px-4 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-blue-600 hover:to-green-600 text-white font-black rounded-2xl shadow-xl shadow-themeBlue/25 hover:shadow-themeBlue/45 hover:-translate-y-0.5 transition-all duration-300 flex justify-center items-center group uppercase tracking-[0.2em] text-sm cursor-pointer">
+                    <button id="loginSubmitBtn" type="submit" class="w-full py-4 px-4 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-blue-600 hover:to-green-600 text-white font-black rounded-2xl shadow-xl shadow-themeBlue/25 hover:shadow-themeBlue/45 hover:-translate-y-0.5 transition-all duration-300 flex justify-center items-center group uppercase tracking-[0.2em] text-sm cursor-pointer">
                         Sign In to Dashboard
                         <svg class="w-5 h-5 ml-3 group-hover:translate-x-2 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
                     </button>
@@ -246,6 +253,120 @@
         document.addEventListener('DOMContentLoaded', () => {
             updateThemeIcons(getTheme());
         });
+
+        // Mobile bfcache recovery, idle CSRF token refresh, and double-tap submit guard
+        (function () {
+            const loginForm = document.getElementById('loginForm');
+            const submitBtn = document.getElementById('loginSubmitBtn');
+            const csrfTokenEndpoint = @json(route('csrf.token'));
+            const VISIBILITY_REFRESH_MS = 300000; // 5 minutes
+            const SUBMIT_REFRESH_MS = 900000;     // 15 minutes
+            const FETCH_TIMEOUT_MS = 3000;        // 3 seconds timeout fallback
+
+            let tokenFetchedAt = Date.now();
+            let isSubmitting = false;
+            let refreshPromise = null;
+
+            function unlockSubmit() {
+                isSubmitting = false;
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.classList.remove('opacity-75', 'cursor-wait');
+                }
+            }
+
+            function lockSubmit() {
+                isSubmitting = true;
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.classList.add('opacity-75', 'cursor-wait');
+                }
+            }
+
+            function applyCsrfToken(token) {
+                if (!token || typeof token !== 'string') {
+                    return false;
+                }
+                if (loginForm) {
+                    const tokenInput = loginForm.querySelector('input[name="_token"]');
+                    if (tokenInput) {
+                        tokenInput.value = token;
+                    }
+                }
+                const metaTag = document.querySelector('meta[name="csrf-token"]');
+                if (metaTag) {
+                    metaTag.setAttribute('content', token);
+                }
+                tokenFetchedAt = Date.now();
+                return true;
+            }
+
+            function refreshCsrfToken() {
+                if (refreshPromise) {
+                    return refreshPromise;
+                }
+
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timerId = controller
+                    ? window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+                    : null;
+
+                refreshPromise = fetch(csrfTokenEndpoint, {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    signal: controller ? controller.signal : undefined,
+                })
+                    .then((response) => (response.ok ? response.json() : null))
+                    .then((data) => (data && data.token ? applyCsrfToken(data.token) : false))
+                    .catch(() => false)
+                    .finally(() => {
+                        if (timerId !== null) {
+                            window.clearTimeout(timerId);
+                        }
+                        refreshPromise = null;
+                    });
+
+                return refreshPromise;
+            }
+
+            window.addEventListener('pageshow', (event) => {
+                unlockSubmit();
+                if (event.persisted || (Date.now() - tokenFetchedAt) >= VISIBILITY_REFRESH_MS) {
+                    refreshCsrfToken();
+                }
+            });
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && (Date.now() - tokenFetchedAt) >= VISIBILITY_REFRESH_MS) {
+                    refreshCsrfToken();
+                }
+            });
+
+            if (loginForm) {
+                loginForm.addEventListener('submit', (event) => {
+                    if (isSubmitting) {
+                        event.preventDefault();
+                        return;
+                    }
+
+                    if ((Date.now() - tokenFetchedAt) >= SUBMIT_REFRESH_MS) {
+                        event.preventDefault();
+                        lockSubmit();
+                        refreshCsrfToken().finally(() => {
+                            HTMLFormElement.prototype.submit.call(loginForm);
+                        });
+                        return;
+                    }
+
+                    lockSubmit();
+                });
+            }
+        })();
     </script>
 </body>
 </html>
