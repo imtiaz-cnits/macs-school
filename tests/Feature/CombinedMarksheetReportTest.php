@@ -13,10 +13,16 @@ use App\Models\SessionYear;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Models\User;
+use App\Models\Website\WebPublishedResult;
+use App\Services\Results\AcademicProgressReportService;
+use App\Services\Website\PublicResultSearchService;
 use Barryvdh\DomPDF\Facade\Pdf as PDF;
+use Carbon\Carbon;
 use DOMDocument;
 use DOMXPath;
+use HasinHayder\Tyro\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\View;
 use ReflectionMethod;
 use Tests\TestCase;
 
@@ -371,6 +377,32 @@ class CombinedMarksheetReportTest extends TestCase
             'Term 3:', '0.0', '-', '-',
             '221.0', 'F', '0.00', '',
         ], $summaryTexts);
+
+        // Verify bold vertical group dividers (2.2px solid #002C53) and subtle group tints across thead/tbody/footer
+        $this->assertStringContainsString('2.2px solid #002C53', $html);
+        $this->assertGreaterThanOrEqual(4, $xpath->query('//table[contains(@class,"marks-table")]/thead/tr[1]/th[contains(@class,"group-sep-left")]')->length);
+        $this->assertGreaterThanOrEqual(4, $xpath->query('//table[contains(@class,"marks-table")]/thead/tr[1]/th[contains(@class,"group-sep-right")]')->length);
+        $this->assertSame(4, $xpath->query('//table[contains(@class,"marks-table")]/thead/tr[2]/th[contains(@class,"group-sep-left")]')->length);
+        $this->assertSame(3, $xpath->query('//table[contains(@class,"marks-table")]/thead/tr[2]/th[contains(@class,"group-sep-right")]')->length);
+
+        foreach ($bodyRows as $tr) {
+            // 4 left-boundaries (T1 CT, T2 CT, T3 CT [unheld], Final Total) and 4 right-boundaries (Full, T1 GP, T2 GP, T3 GP [unheld])
+            $this->assertSame(4, $xpath->query('./td[contains(@class,"group-sep-left")]', $tr)->length);
+            $this->assertSame(4, $xpath->query('./td[contains(@class,"group-sep-right")]', $tr)->length);
+            $this->assertSame(6, $xpath->query('./td[contains(@class,"term2-cell")]', $tr)->length);
+            $this->assertSame(4, $xpath->query('./td[contains(@class,"final-cell")]', $tr)->length);
+        }
+
+        $this->assertSame(4, $xpath->query('//table[contains(@class,"marks-table")]/tbody/tr[contains(@class,"total-summary-row")]/td[contains(@class,"group-sep-left")]')->length);
+        $this->assertSame(4, $xpath->query('//table[contains(@class,"marks-table")]/tbody/tr[contains(@class,"total-summary-row")]/td[contains(@class,"group-sep-right")]')->length);
+        $this->assertSame(4, $xpath->query('//table[contains(@class,"marks-table")]/tbody/tr[contains(@class,"total-summary-row")]/td[contains(@class,"term2-cell")]')->length);
+        $this->assertSame(4, $xpath->query('//table[contains(@class,"marks-table")]/tbody/tr[contains(@class,"total-summary-row")]/td[contains(@class,"final-cell")]')->length);
+
+        // Verify signature & publish date labels
+        $this->assertStringContainsString("Exam Controller's Signature", $html);
+        $this->assertStringNotContainsString("Guardian's Signature", $html);
+        $this->assertStringContainsString('Publish Date:', $html);
+        $this->assertStringNotContainsString('Date of Issue:', $html);
     }
 
     /**
@@ -466,5 +498,146 @@ class CombinedMarksheetReportTest extends TestCase
 
         $this->assertStringStartsWith('%PDF-', $binary);
         $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+    }
+
+    /**
+     * Test 4: Marksheet Hub UI renders Rule-10 custom Publish Date picker, manual publish_date flows cleanly
+     * into both Single & Combined Marksheets (with fallback & validation), and Public Result PDF uses published_at.
+     */
+    public function test_marksheet_hub_ui_manual_publish_date_endpoints_and_public_published_at(): void
+    {
+        $superAdminRole = Role::firstOrCreate(['slug' => 'super-admin'], ['name' => 'Super Admin']);
+        $this->adminUser->assignRole($superAdminRole);
+        $this->actingAs($this->adminUser);
+
+        $sub1 = Subject::create([
+            'class_id'     => $this->classNine->id,
+            'subject_name' => 'Bangla 1st Paper',
+            'subject_type' => 'Theory',
+            'status'       => 'Active',
+            'user_id'      => $this->adminUser->id,
+        ]);
+
+        Mark::create([
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => $this->branch->id,
+            'exam_id'         => $this->exam1->id,
+            'class_id'        => $this->classNine->id,
+            'section_id'      => $this->sectionA->id,
+            'subject_id'      => $sub1->id,
+            'student_id'      => $this->student->id,
+            'ct_mark'         => 9,
+            'mcq_mark'        => 18,
+            'written_mark'    => 61,
+            'total_mark'      => 88,
+            'letter_grade'    => 'A+',
+            'grade_point'     => 5.0,
+            'is_absent'       => 0,
+        ]);
+
+        // 1. Marksheet Hub UI renders custom Rule-10 Publish Date picker (no native date input, no duplicate Alpine script)
+        $uiResponse = $this->get(route('results.index'));
+        $uiResponse->assertOk();
+        $uiHtml = $uiResponse->getContent();
+        $this->assertStringContainsString('name="publish_date"', $uiHtml);
+        $this->assertStringContainsString('x-data="datePicker(form.publish_date)"', $uiHtml);
+        $this->assertStringContainsString('Publish Date', $uiHtml);
+        $this->assertDoesNotMatchRegularExpression('/<input[^>]*type=["\']date["\']/i', $uiHtml);
+        $this->assertSame(1, substr_count(strtolower($uiHtml), 'alpinejs'), 'Admin layout should load Alpine.js strictly once (zero duplicate script tags).');
+
+        // 2. Invalid publish_date fails validation cleanly on both Single and Combined modes
+        $this->post(route('results.generate'), [
+            'report_type'      => 'single',
+            'session_year_id'  => $this->session2026->id,
+            'exam_id'          => $this->exam1->id,
+            'student_identity' => $this->student->student_identity,
+            'publish_date'     => 'not-a-valid-date',
+        ])->assertSessionHasErrors('publish_date');
+
+        $this->post(route('results.generate'), [
+            'report_type'      => 'combined',
+            'session_year_id'  => $this->session2026->id,
+            'student_identity' => $this->student->student_identity,
+            'publish_date'     => 'invalid-date',
+        ])->assertSessionHasErrors('publish_date');
+
+        // Capture rendered view variables cleanly without mocking DomPDF or services
+        $capturedSingleDates = [];
+        $capturedCombinedDates = [];
+        View::composer('pages.results.marksheet_single_pdf', static function ($view) use (&$capturedSingleDates): void {
+            $capturedSingleDates[] = $view->getData()['publishDateFormatted'] ?? null;
+        });
+        View::composer('pages.results.marksheet_combined_pdf', static function ($view) use (&$capturedCombinedDates): void {
+            $capturedCombinedDates[] = $view->getData()['publishDateFormatted'] ?? null;
+        });
+
+        // 3. Single Marksheet endpoint with custom publish_date='2026-12-25'
+        $singleRes = $this->post(route('results.generate'), [
+            'report_type'      => 'single',
+            'session_year_id'  => $this->session2026->id,
+            'exam_id'          => $this->exam1->id,
+            'student_identity' => $this->student->student_identity,
+            'publish_date'     => '2026-12-25',
+        ]);
+        $singleRes->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $singleRes->getContent());
+        $this->assertSame('25 Dec, 2026', end($capturedSingleDates));
+
+        // 4. Combined Marksheet endpoint with custom publish_date='2026-12-25' + fallback when omitted
+        $combinedRes = $this->post(route('results.generate'), [
+            'report_type'      => 'combined',
+            'session_year_id'  => $this->session2026->id,
+            'student_identity' => $this->student->student_identity,
+            'publish_date'     => '2026-12-25',
+        ]);
+        $combinedRes->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $combinedRes->getContent());
+        $this->assertSame('25 Dec, 2026', end($capturedCombinedDates));
+
+        $todayDhaka = Carbon::now('Asia/Dhaka')->format('d M, Y');
+        $combinedDefaultRes = $this->post(route('results.generate'), [
+            'report_type'      => 'combined',
+            'session_year_id'  => $this->session2026->id,
+            'student_identity' => $this->student->student_identity,
+        ]);
+        $combinedDefaultRes->assertOk();
+        $this->assertSame($todayDhaka, end($capturedCombinedDates));
+
+        // 5. Direct HTML assertions on Single Marksheet template
+        $singleReport = app(AcademicProgressReportService::class)->buildSingleStudentReport(
+            $this->student->fresh(['schoolClass', 'branch', 'section', 'shift', 'sessionYear']),
+            $this->exam1,
+            $this->session2026
+        );
+        $this->assertNotNull($singleReport);
+        $singleHtml = view('pages.results.marksheet_single_pdf', array_merge([
+            'reports'              => [$singleReport],
+            'publishDateFormatted' => '25 Dec, 2026',
+        ], AcademicProgressReportService::getFontPaths()))->render();
+
+        $this->assertStringContainsString("Exam Controller's Signature", $singleHtml);
+        $this->assertStringNotContainsString("Guardian's Signature", $singleHtml);
+        $this->assertStringContainsString('Publish Date: 25 Dec, 2026', $singleHtml);
+        $this->assertStringNotContainsString('Date of Issue:', $singleHtml);
+
+        // 6. PublicResultSearchService uses web_published_results.published_at for Publish Date
+        WebPublishedResult::create([
+            'exam_id'      => $this->exam1->id,
+            'class_id'     => $this->classNine->id,
+            'is_published' => true,
+            'published_at' => Carbon::create(2026, 12, 14, 13, 47, 21, 'Asia/Dhaka'),
+            'published_by' => $this->adminUser->id,
+        ]);
+
+        $publicRes = app(PublicResultSearchService::class)->resolveAndGeneratePdf(
+            $this->session2026->id,
+            $this->exam1->id,
+            $this->classNine->id,
+            $this->sectionA->id,
+            $this->student->student_identity
+        );
+        $this->assertTrue($publicRes['ok']);
+        $this->assertStringStartsWith('%PDF-', $publicRes['pdf']);
+        $this->assertSame('14 Dec, 2026', end($capturedSingleDates));
     }
 }

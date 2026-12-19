@@ -469,7 +469,7 @@
         }
         .sig-line {
             display: inline-block;
-            width: 150px;
+            width: 165px;
             border-top: 1.2px dashed #94A3B8;
             padding-top: 3px;
         }
@@ -483,9 +483,11 @@
         }
         .footer-table td {
             border: none;
+            font-family: 'Inter', 'Helvetica', 'Arial', sans-serif;
+            font-style: normal;
             font-size: 7.8px;
-            color: #94A3B8;
-            font-weight: 500;
+            color: #0F172A;
+            font-weight: 600;
         }
     </style>
 </head>
@@ -747,8 +749,8 @@
                                 </tr>
                             </tbody>
                         </table>
-                        <div style="font-size: 7.5px; color: #64748B; margin-top: 3.5px; font-weight: 500;">
-                            Class Enrolment: <strong style="color: #0F1E2C;">{{ $totalClassStudents }} Students</strong> &bull; Ranking on GPA &amp; Total Marks
+                        <div class="enrolment-note" style="font-family: 'Inter', 'Helvetica', 'Arial', sans-serif; font-style: normal; font-size: 7.5px; color: #0F172A; margin-top: 3.5px; font-weight: 400;">
+                            Class Enrolment: <strong style="color: #0F172A; font-weight: 700;">{{ $totalClassStudents }} Students</strong> &bull; Ranking on GPA &amp; Total Marks
                         </div>
                     </div>
                 </td>
@@ -828,7 +830,7 @@
                     <div class="sig-line">Class Teacher's Signature</div>
                 </td>
                 <td>
-                    <div class="sig-line">Guardian's Signature</div>
+                    <div class="sig-line">Exam Controller's Signature</div>
                 </td>
                 <td>
                     @if(!empty($signatureSrc))
@@ -847,7 +849,7 @@
         <table class="footer-table">
             <tr>
                 <td style="text-align: right;">
-                    Date of Issue: {{ date('d M, Y') }}
+                    Publish Date: {{ $publishDateFormatted ?? \Carbon\Carbon::now('Asia/Dhaka')->format('d M, Y') }}
                 </td>
             </tr>
         </table>

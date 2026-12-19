@@ -39,6 +39,7 @@
             <input type="hidden" name="exam_id" :value="form.exam_id">
             <input type="hidden" name="class_id" :value="form.class_id">
             <input type="hidden" name="section_id" :value="form.section_id">
+            <input type="hidden" name="publish_date" :value="form.publish_date">
 
             <!-- Report Type Switcher Tabs -->
             <div class="mb-8 p-1.5 bg-gray-50 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] rounded-2xl flex flex-col sm:flex-row gap-2 max-w-xl mx-auto">
@@ -62,7 +63,7 @@
                 </div>
             </template>
             
-            <div :class="hasSections ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6 mb-8' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8'">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
                 <!-- Session Dropdown -->
                 <div class="relative" @click.away="if(activeDropdown === 'session') activeDropdown = null">
                     <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Academic Session *</label>
@@ -159,7 +160,61 @@
                 <!-- Student Identity -->
                 <div>
                     <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Student ID or Roll</label>
-                    <input type="text" name="student_identity" x-model="form.student_identity" placeholder="Enter ID / Roll (Leave empty for All Class Students)" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-250 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    <input type="text" name="student_identity" x-model="form.student_identity" placeholder="Enter ID / Roll (Leave empty for All Class Students)" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                </div>
+
+                <!-- Custom Publish Date Picker (Rule-10 Alpine.js Date Picker) -->
+                <div class="relative" x-data="datePicker(form.publish_date)" @date-selected.window="if($event.detail) form.publish_date = $event.detail" @click.away="show = false; mOpen = false">
+                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Publish Date</label>
+                    <button type="button" @click="show = !show; mOpen = false" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                        <span class="truncate" x-text="formatDisplay(value)"></span>
+                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    </button>
+
+                    <!-- Calendar Dropdown Panel -->
+                    <div x-show="show" x-cloak class="absolute right-0 z-50 mt-1.5 w-64 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl p-3" x-transition>
+                        <div class="flex items-center justify-between gap-1 mb-2">
+                            <button type="button" @click="prevMonth()" class="p-1 hover:bg-gray-50 dark:hover:bg-themeDark/45 rounded-lg transition-colors">
+                                <svg class="w-3.5 h-3.5 text-gray-550 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                            </button>
+
+                            <div class="flex items-center gap-1 relative">
+                                <button type="button" @click="mOpen = !mOpen" class="px-2 py-1 text-xs font-black text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-themeDark rounded-lg transition-colors flex items-center gap-1">
+                                    <span x-text="monthNames[currentMonth]"></span>
+                                    <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                                </button>
+                                <input type="number" x-model.number="currentYear" @change="generateCalendar()" min="2000" max="2099" class="w-14 px-1.5 py-0.5 text-center text-xs font-black text-gray-800 dark:text-gray-100 bg-gray-50 dark:bg-themeDark border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-themeBlue [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+
+                                <!-- Month Selector Dropdown -->
+                                <div x-show="mOpen" x-cloak class="absolute left-0 top-8 z-50 w-36 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-xl shadow-xl py-1 max-h-48 overflow-y-auto">
+                                    <template x-for="(mName, mIdx) in monthNames" :key="mIdx">
+                                        <button type="button" @click="currentMonth = mIdx; mOpen = false; generateCalendar()" class="w-full px-3 py-1.5 text-left text-xs font-semibold hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="currentMonth === mIdx ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" x-text="mName"></button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <button type="button" @click="nextMonth()" class="p-1 hover:bg-gray-50 dark:hover:bg-themeDark/45 rounded-lg transition-colors">
+                                <svg class="w-3.5 h-3.5 text-gray-550 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- Days header -->
+                        <div class="grid grid-cols-7 gap-1 text-center text-[9px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-widest mb-1">
+                            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+                        </div>
+
+                        <!-- Days grid -->
+                        <div class="grid grid-cols-7 gap-1">
+                            <template x-for="(d, i) in days" :key="i">
+                                <button type="button" @click="selectDay(d.day)"
+                                        class="h-7 w-7 text-[10px] font-bold rounded-lg flex items-center justify-center transition-all"
+                                        :class="isSelectedDay(d) ? 'bg-themeBlue text-white font-black shadow-sm' : d.isCurrentMonth ? 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-themeDark/45' : 'text-transparent cursor-default'"
+                                        :disabled="!d.isCurrentMonth">
+                                    <span x-text="d.day"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -179,6 +234,99 @@
 
 @push('scripts')
 <script>
+    function datePicker(initialValue = '') {
+        const parseIso = (val) => {
+            if (!val || typeof val !== 'string') return null;
+            const parts = val.split('-').map(Number);
+            if (parts.length !== 3 || parts.some(isNaN)) return null;
+            return { y: parts[0], m: parts[1] - 1, d: parts[2] };
+        };
+        const initParsed = parseIso(initialValue);
+        const now = new Date();
+
+        return {
+            show: false,
+            mOpen: false,
+            value: initialValue,
+            currentYear: initParsed ? initParsed.y : now.getFullYear(),
+            currentMonth: initParsed ? initParsed.m : now.getMonth(),
+            days: [],
+            monthNames: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+
+            init() {
+                this.generateCalendar();
+                this.$watch('value', (val) => {
+                    const parsed = parseIso(val);
+                    if (parsed) {
+                        this.currentYear = parsed.y;
+                        this.currentMonth = parsed.m;
+                        this.generateCalendar();
+                    }
+                });
+            },
+
+            generateCalendar() {
+                const yr = parseInt(this.currentYear, 10);
+                if (isNaN(yr) || yr < 1900 || yr > 2099) return;
+
+                const firstDayIndex = new Date(yr, this.currentMonth, 1).getDay();
+                const totalDays = new Date(yr, this.currentMonth + 1, 0).getDate();
+                const days = [];
+                for (let i = 0; i < firstDayIndex; i++) {
+                    days.push({ day: '', isCurrentMonth: false });
+                }
+                for (let i = 1; i <= totalDays; i++) {
+                    days.push({ day: i, isCurrentMonth: true });
+                }
+                this.days = days;
+            },
+
+            prevMonth() {
+                if (this.currentMonth === 0) {
+                    this.currentMonth = 11;
+                    this.currentYear--;
+                } else {
+                    this.currentMonth--;
+                }
+                this.generateCalendar();
+            },
+
+            nextMonth() {
+                if (this.currentMonth === 11) {
+                    this.currentMonth = 0;
+                    this.currentYear++;
+                } else {
+                    this.currentMonth++;
+                }
+                this.generateCalendar();
+            },
+
+            selectDay(day) {
+                if (!day) return;
+                const formattedMonth = String(this.currentMonth + 1).padStart(2, '0');
+                const formattedDay = String(day).padStart(2, '0');
+                this.value = `${this.currentYear}-${formattedMonth}-${formattedDay}`;
+                this.show = false;
+                this.mOpen = false;
+                this.$dispatch('date-selected', this.value);
+            },
+
+            isSelectedDay(d) {
+                if (!d.isCurrentMonth || !this.value) return false;
+                const parsed = parseIso(this.value);
+                if (!parsed) return false;
+                return parsed.y === parseInt(this.currentYear, 10) && parsed.m === this.currentMonth && parsed.d === d.day;
+            },
+
+            formatDisplay(val) {
+                const parsed = parseIso(val);
+                if (!parsed) return 'Select Date';
+                const dt = new Date(parsed.y, parsed.m, parsed.d);
+                return dt.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+            }
+        };
+    }
+
     function marksheetGenerator(classSectionsData = {}) {
         return {
             classSections: classSectionsData,
@@ -196,7 +344,8 @@
                 exam_id: '{{ $exams->first()->id ?? "" }}',
                 class_id: '',
                 section_id: '',
-                student_identity: ''
+                student_identity: '',
+                publish_date: '{{ \Carbon\Carbon::now("Asia/Dhaka")->format("Y-m-d") }}'
             },
 
             init() {

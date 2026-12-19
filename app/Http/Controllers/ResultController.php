@@ -13,6 +13,7 @@ use App\Models\ExamSchedule;
 use App\Models\Attendance;
 use App\Services\Results\AcademicProgressReportService;
 use App\Services\Results\CombinedTabulationService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use PDF; // DomPDF
@@ -62,6 +63,19 @@ class ResultController extends Controller
     }
 
     /**
+     * Format optional manual Publish Date in `Asia/Dhaka` (`d M, Y`), falling back to today.
+     */
+    protected function formatPublishDate(?string $rawDate): string
+    {
+        $trimmed = trim((string) ($rawDate ?? ''));
+        if ($trimmed !== '') {
+            return Carbon::parse($trimmed, 'Asia/Dhaka')->format('d M, Y');
+        }
+
+        return Carbon::now('Asia/Dhaka')->format('d M, Y');
+    }
+
+    /**
      * Generate Single Exam Marksheet PDF (Portrait A4) - Single Student or Class Bulk
      */
     protected function generateSingleMarksheet(Request $request)
@@ -69,6 +83,7 @@ class ResultController extends Controller
         $request->validate([
             'session_year_id' => 'required',
             'exam_id'         => 'required',
+            'publish_date'    => ['nullable', 'date'],
         ]);
 
         if (!$request->filled('student_identity') && !$request->filled('class_id')) {
@@ -79,6 +94,7 @@ class ResultController extends Controller
         $sessionYear = SessionYear::findOrFail($request->session_year_id);
         $logoSrc = $this->getLogoBase64();
         $signatureSrc = $this->getSignatureBase64();
+        $publishDateFormatted = $this->formatPublishDate($request->input('publish_date'));
 
         if ($request->filled('student_identity')) {
             // SINGLE STUDENT MODE
@@ -108,7 +124,7 @@ class ResultController extends Controller
                 return back()->withErrors(['error' => 'No marks entered for this student in the selected exam and session.']);
             }
 
-            $pdf = $this->reportService()->renderSingleReportPdf([$report]);
+            $pdf = $this->reportService()->renderSingleReportPdf([$report], $publishDateFormatted);
             return $pdf->stream('Progress_Report_' . $student->student_identity . '.pdf');
         } else {
             // BULK CLASS MODE
@@ -178,7 +194,7 @@ class ResultController extends Controller
                 return back()->withErrors(['error' => "No marks found for any students in {$class->class_name} for {$exam->name}."]);
             }
 
-            $pdf = $this->reportService()->renderSingleReportPdf($reports);
+            $pdf = $this->reportService()->renderSingleReportPdf($reports, $publishDateFormatted);
             $sectionSuffix = !empty($selectedSection) ? '_' . str_replace(' ', '_', $selectedSection->section_name) : '';
             return $pdf->stream('Bulk_Progress_Reports_' . str_replace(' ', '_', $class->class_name) . $sectionSuffix . '_' . str_replace(' ', '_', $exam->name) . '.pdf');
         }
@@ -225,6 +241,7 @@ class ResultController extends Controller
     {
         $request->validate([
             'session_year_id' => 'required',
+            'publish_date'    => ['nullable', 'date'],
         ]);
 
         if (!$request->filled('student_identity') && !$request->filled('class_id')) {
@@ -232,6 +249,7 @@ class ResultController extends Controller
         }
 
         $sessionYear = SessionYear::findOrFail($request->session_year_id);
+        $publishDateFormatted = $this->formatPublishDate($request->input('publish_date'));
 
         // Find the 3 terminal exams
         $allExams = Exam::all();
@@ -291,7 +309,8 @@ class ResultController extends Controller
             }
 
             $data = array_merge([
-                'reports' => [$report],
+                'reports'              => [$report],
+                'publishDateFormatted' => $publishDateFormatted,
             ], self::getFontPaths());
 
             $pdf = PDF::loadView('pages.results.marksheet_combined_pdf', $data)->setPaper('a4', 'landscape');
@@ -389,7 +408,8 @@ class ResultController extends Controller
             }
 
             $data = array_merge([
-                'reports' => $reports,
+                'reports'              => $reports,
+                'publishDateFormatted' => $publishDateFormatted,
             ], self::getFontPaths());
 
             $pdf = PDF::loadView('pages.results.marksheet_combined_pdf', $data)->setPaper('a4', 'landscape');

@@ -264,13 +264,13 @@ class PublicResultSearchService
         }
 
         // Strict fail-closed publication gate
-        $isPublished = WebPublishedResult::query()
+        $publishedRecord = WebPublishedResult::query()
             ->where('exam_id', $examId)
             ->where('class_id', $classId)
             ->where('is_published', true)
-            ->exists();
+            ->first(['id', 'published_at']);
 
-        if (!$isPublished) {
+        if (!$publishedRecord instanceof WebPublishedResult) {
             return $this->notFoundResponse();
         }
 
@@ -391,7 +391,11 @@ class PublicResultSearchService
             return $this->notFoundResponse();
         }
 
-        $pdfBinary = $this->reportService->renderSingleReportPdfBinary($report);
+        $publishDateFormatted = $publishedRecord->published_at
+            ? $publishedRecord->published_at->copy()->timezone(config('app.timezone', 'Asia/Dhaka'))->format('d M, Y')
+            : null;
+
+        $pdfBinary = $this->reportService->renderSingleReportPdfBinary($report, $publishDateFormatted);
 
         $safeIdentity = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $student->student_identity) ?: 'Student';
         $safeExam = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $exam->name), '_') ?: 'Exam';

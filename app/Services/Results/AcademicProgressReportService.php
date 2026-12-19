@@ -12,6 +12,7 @@ use App\Models\Student;
 use App\Models\Subject;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdfInstance;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
@@ -247,10 +248,15 @@ class AcademicProgressReportService
      *
      * @param  list<array<string, mixed>>  $reports
      */
-    public function renderSingleReportPdf(array $reports): DomPdfInstance
+    public function renderSingleReportPdf(array $reports, ?string $publishDateFormatted = null): DomPdfInstance
     {
+        $resolvedPublishDate = ($publishDateFormatted !== null && trim($publishDateFormatted) !== '')
+            ? trim($publishDateFormatted)
+            : Carbon::now('Asia/Dhaka')->format('d M, Y');
+
         $data = array_merge([
-            'reports' => $reports,
+            'reports'              => $reports,
+            'publishDateFormatted' => $resolvedPublishDate,
         ], self::getFontPaths());
 
         return Pdf::setPaper('a4', 'portrait')
@@ -262,9 +268,9 @@ class AcademicProgressReportService
      *
      * @param  array<string, mixed>  $report
      */
-    public function renderSingleReportPdfBinary(array $report): string
+    public function renderSingleReportPdfBinary(array $report, ?string $publishDateFormatted = null): string
     {
-        return $this->renderSingleReportPdf([$report])->output();
+        return $this->renderSingleReportPdf([$report], $publishDateFormatted)->output();
     }
 
     public function getClassSchedules(int $classId, ?int $branchId = null): Collection

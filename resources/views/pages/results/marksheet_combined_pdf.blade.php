@@ -265,12 +265,12 @@
             border-color: #0369A1;
         }
         .marks-table th.head-term2 {
-            background-color: #0284C7;
-            border-color: #0369A1;
+            background-color: #0369A1;
+            border-color: #075985;
         }
         .marks-table th.head-term3 {
-            background-color: #008ED6;
-            border-color: #0077B6;
+            background-color: #0077B6;
+            border-color: #025D8C;
         }
         .marks-table th.head-final {
             background-color: #009A49;
@@ -282,14 +282,17 @@
             border: 1px solid #1E293B;
             white-space: nowrap;
         }
-        .marks-table th.sub-head-term1,
-        .marks-table th.sub-head-term2 {
+        .marks-table th.sub-head-term1 {
             background-color: #0284C7;
             border-color: #0369A1;
         }
+        .marks-table th.sub-head-term2 {
+            background-color: #0369A1;
+            border-color: #075985;
+        }
         .marks-table th.sub-head-term3 {
-            background-color: #0284C7;
-            border-color: #0077B6;
+            background-color: #0077B6;
+            border-color: #025D8C;
         }
         .marks-table th.sub-head-final {
             background-color: #059669;
@@ -306,6 +309,28 @@
         }
         .marks-table tr:nth-child(even) td {
             background-color: #F8FAFC;
+        }
+        /* Subtle alternating group tints for print & B/W legibility */
+        .marks-table td.term2-cell {
+            background-color: #F1F5F9;
+        }
+        .marks-table tr:nth-child(even) td.term2-cell {
+            background-color: #E8EFF7;
+        }
+        .marks-table td.final-cell {
+            background-color: #F0FDF4;
+        }
+        .marks-table tr:nth-child(even) td.final-cell {
+            background-color: #E6F9EE;
+        }
+        /* Bold DomPDF-safe paired vertical group boundaries (Base | T1 | T2 | T3 | Final) */
+        .marks-table th.group-sep-left,
+        .marks-table td.group-sep-left {
+            border-left: 2.2px solid #002C53 !important;
+        }
+        .marks-table th.group-sep-right,
+        .marks-table td.group-sep-right {
+            border-right: 2.2px solid #002C53 !important;
         }
         .marks-table td.sub-name-cell {
             text-align: left;
@@ -325,6 +350,12 @@
             border-top: 1.5px solid #1E293B;
             padding: 2.8px 1px;
             white-space: nowrap;
+        }
+        .marks-table tr.total-summary-row td.term2-cell {
+            background-color: #E2E8F0;
+        }
+        .marks-table tr.total-summary-row td.final-cell {
+            background-color: #DCFCE7;
         }
 
         /* Grade Text (No Background, No Border) */
@@ -480,7 +511,7 @@
         }
         .sig-line {
             display: inline-block;
-            width: 150px;
+            width: 165px;
             border-top: 1.2px dashed #94A3B8;
             padding-top: 2.5px;
         }
@@ -494,9 +525,11 @@
         }
         .footer-table td {
             border: none;
+            font-family: 'Inter', 'Helvetica', 'Arial', sans-serif;
+            font-style: normal;
             font-size: 7.5px;
-            color: #94A3B8;
-            font-weight: 500;
+            color: #0F172A;
+            font-weight: 600;
         }
     </style>
 </head>
@@ -711,39 +744,39 @@
             <tr>
                 <th rowspan="2" class="head-base" style="width: 2.0%;">#</th>
                 <th rowspan="2" class="head-base" style="width: 14.3%; text-align: left; padding-left: 5px;">Subject Name</th>
-                <th rowspan="2" class="head-base" style="width: 3.2%;">Full</th>
-                <th colspan="6" class="head-term1" style="width: 21.5%;">1st Term Exam</th>
-                <th colspan="6" class="head-term2" style="width: 21.5%;">2nd Term Exam</th>
-                <th colspan="6" class="head-term3" style="width: 21.5%;">3rd Term (Final Exam)</th>
-                <th colspan="4" class="head-final" style="width: 16.0%;">Final Combined (100%)</th>
+                <th rowspan="2" class="head-base group-sep-right" style="width: 3.2%;">Full</th>
+                <th colspan="6" class="head-term1 group-sep-left group-sep-right" style="width: 21.5%;">1st Term Exam</th>
+                <th colspan="6" class="head-term2 group-sep-left group-sep-right" style="width: 21.5%;">2nd Term Exam</th>
+                <th colspan="6" class="head-term3 group-sep-left group-sep-right" style="width: 21.5%;">3rd Term (Final Exam)</th>
+                <th colspan="4" class="head-final group-sep-left" style="width: 16.0%;">Final Combined (100%)</th>
             </tr>
             <tr>
                 <!-- 1st Term (6 cols) -->
-                <th class="sub-head sub-head-term1" style="width: 3.5%;">CT</th>
+                <th class="sub-head sub-head-term1 group-sep-left" style="width: 3.5%;">CT</th>
                 <th class="sub-head sub-head-term1" style="width: 3.5%;">MT</th>
                 <th class="sub-head sub-head-term1" style="width: 3.8%;">Term</th>
                 <th class="sub-head sub-head-term1" style="width: 4.2%; background-color: #0369A1; font-weight: 800;">Total</th>
                 <th class="sub-head sub-head-term1" style="width: 3.2%;">LG</th>
-                <th class="sub-head sub-head-term1" style="width: 3.3%;">GP</th>
+                <th class="sub-head sub-head-term1 group-sep-right" style="width: 3.3%;">GP</th>
 
                 <!-- 2nd Term (6 cols) -->
-                <th class="sub-head sub-head-term2" style="width: 3.5%;">CT</th>
+                <th class="sub-head sub-head-term2 group-sep-left" style="width: 3.5%;">CT</th>
                 <th class="sub-head sub-head-term2" style="width: 3.5%;">MT</th>
                 <th class="sub-head sub-head-term2" style="width: 3.8%;">Term</th>
-                <th class="sub-head sub-head-term2" style="width: 4.2%; background-color: #0369A1; font-weight: 800;">Total</th>
+                <th class="sub-head sub-head-term2" style="width: 4.2%; background-color: #075985; font-weight: 800;">Total</th>
                 <th class="sub-head sub-head-term2" style="width: 3.2%;">LG</th>
-                <th class="sub-head sub-head-term2" style="width: 3.3%;">GP</th>
+                <th class="sub-head sub-head-term2 group-sep-right" style="width: 3.3%;">GP</th>
 
                 <!-- 3rd Term (6 cols — Top removed) -->
-                <th class="sub-head sub-head-term3" style="width: 3.5%;">CT</th>
+                <th class="sub-head sub-head-term3 group-sep-left" style="width: 3.5%;">CT</th>
                 <th class="sub-head sub-head-term3" style="width: 3.5%;">MT</th>
                 <th class="sub-head sub-head-term3" style="width: 3.8%;">Term</th>
-                <th class="sub-head sub-head-term3" style="width: 4.2%; background-color: #0077B6; font-weight: 800;">Total</th>
+                <th class="sub-head sub-head-term3" style="width: 4.2%; background-color: #025D8C; font-weight: 800;">Total</th>
                 <th class="sub-head sub-head-term3" style="width: 3.2%;">LG</th>
-                <th class="sub-head sub-head-term3" style="width: 3.3%;">GP</th>
+                <th class="sub-head sub-head-term3 group-sep-right" style="width: 3.3%;">GP</th>
 
                 <!-- Final Combined (4 cols — keeps Top) -->
-                <th class="sub-head sub-head-final" style="width: 4.8%; background-color: #047857; font-weight: 800;">Total</th>
+                <th class="sub-head sub-head-final group-sep-left" style="width: 4.8%; background-color: #047857; font-weight: 800;">Total</th>
                 <th class="sub-head sub-head-final" style="width: 3.2%;">LG</th>
                 <th class="sub-head sub-head-final" style="width: 3.6%;">GP</th>
                 <th class="sub-head sub-head-final" style="width: 4.4%;">Top</th>
@@ -767,97 +800,97 @@
                 <tr>
                     <td style="color: #64748B; font-weight: 700;">{{ $idx + 1 }}</td>
                     <td class="sub-name-cell">{{ $r['subject_name'] }}</td>
-                    <td style="font-weight: 700;">{{ $r['full_marks'] }}</td>
+                    <td class="group-sep-right" style="font-weight: 700;">{{ $r['full_marks'] }}</td>
 
                     <!-- Term 1 (6 cols) -->
                     @if($t1Has)
-                        <td>{{ number_format($r['term1']['ct'], 1) }}</td>
+                        <td class="group-sep-left">{{ number_format($r['term1']['ct'], 1) }}</td>
                         <td>{{ number_format($r['term1']['mt'], 1) }}</td>
                         <td>{{ number_format($r['term1']['terminal'], 1) }}</td>
                         <td style="font-weight: 700; color: #0284C7;">{{ number_format($r['term1']['total'], 1) }}</td>
                         <td><span class="grade-pill {{ $t1_class }}">{{ $t1_lg }}</span></td>
-                        <td style="font-weight: 700; {{ $t1_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term1']['grade_point'] ?? 0), 2) }}</td>
+                        <td class="group-sep-right" style="font-weight: 700; {{ $t1_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term1']['grade_point'] ?? 0), 2) }}</td>
                     @else
-                        <td style="color: #94A3B8;">-</td>
+                        <td class="group-sep-left" style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td><span class="grade-pill grade-neutral">-</span></td>
-                        <td style="color: #94A3B8;">-</td>
+                        <td class="group-sep-right" style="color: #94A3B8;">-</td>
                     @endif
 
                     <!-- Term 2 (6 cols) -->
                     @if($t2Has)
-                        <td>{{ number_format($r['term2']['ct'], 1) }}</td>
-                        <td>{{ number_format($r['term2']['mt'], 1) }}</td>
-                        <td>{{ number_format($r['term2']['terminal'], 1) }}</td>
-                        <td style="font-weight: 700; color: #0284C7;">{{ number_format($r['term2']['total'], 1) }}</td>
-                        <td><span class="grade-pill {{ $t2_class }}">{{ $t2_lg }}</span></td>
-                        <td style="font-weight: 700; {{ $t2_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term2']['grade_point'] ?? 0), 2) }}</td>
+                        <td class="term2-cell group-sep-left">{{ number_format($r['term2']['ct'], 1) }}</td>
+                        <td class="term2-cell">{{ number_format($r['term2']['mt'], 1) }}</td>
+                        <td class="term2-cell">{{ number_format($r['term2']['terminal'], 1) }}</td>
+                        <td class="term2-cell" style="font-weight: 700; color: #0369A1;">{{ number_format($r['term2']['total'], 1) }}</td>
+                        <td class="term2-cell"><span class="grade-pill {{ $t2_class }}">{{ $t2_lg }}</span></td>
+                        <td class="term2-cell group-sep-right" style="font-weight: 700; {{ $t2_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term2']['grade_point'] ?? 0), 2) }}</td>
                     @else
-                        <td style="color: #94A3B8;">-</td>
-                        <td style="color: #94A3B8;">-</td>
-                        <td style="color: #94A3B8;">-</td>
-                        <td style="color: #94A3B8;">-</td>
-                        <td><span class="grade-pill grade-neutral">-</span></td>
-                        <td style="color: #94A3B8;">-</td>
+                        <td class="term2-cell group-sep-left" style="color: #94A3B8;">-</td>
+                        <td class="term2-cell" style="color: #94A3B8;">-</td>
+                        <td class="term2-cell" style="color: #94A3B8;">-</td>
+                        <td class="term2-cell" style="color: #94A3B8;">-</td>
+                        <td class="term2-cell"><span class="grade-pill grade-neutral">-</span></td>
+                        <td class="term2-cell group-sep-right" style="color: #94A3B8;">-</td>
                     @endif
 
                     <!-- Term 3 (6 cols — Top removed) -->
                     @if($t3Has)
-                        <td>{{ number_format($r['term3']['ct'], 1) }}</td>
+                        <td class="group-sep-left">{{ number_format($r['term3']['ct'], 1) }}</td>
                         <td>{{ number_format($r['term3']['mt'], 1) }}</td>
                         <td>{{ number_format($r['term3']['terminal'], 1) }}</td>
-                        <td style="font-weight: 700; color: #008ED6;">{{ number_format($r['term3']['total'], 1) }}</td>
+                        <td style="font-weight: 700; color: #0077B6;">{{ number_format($r['term3']['total'], 1) }}</td>
                         <td><span class="grade-pill {{ $t3_class }}">{{ $t3_lg }}</span></td>
-                        <td style="font-weight: 700; {{ $t3_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term3']['grade_point'] ?? 0), 2) }}</td>
+                        <td class="group-sep-right" style="font-weight: 700; {{ $t3_lg === 'F' ? 'color: #DC2626;' : '' }}">{{ number_format((float)($r['term3']['grade_point'] ?? 0), 2) }}</td>
                     @else
-                        <td style="color: #94A3B8;">-</td>
+                        <td class="group-sep-left" style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td style="color: #94A3B8;">-</td>
                         <td><span class="grade-pill grade-neutral">-</span></td>
-                        <td style="color: #94A3B8;">-</td>
+                        <td class="group-sep-right" style="color: #94A3B8;">-</td>
                     @endif
 
                     <!-- Final Combined (4 cols — keeps Top) -->
-                    <td style="font-weight: 800; color: #009A49;">{{ number_format($r['final']['total'], 1) }}</td>
-                    <td><span class="grade-pill {{ $fin_class }}">{{ $fin_lg }}</span></td>
-                    <td style="font-weight: 800; {{ $fin_lg === 'F' ? 'color: #DC2626;' : 'color: #009A49;' }}">
+                    <td class="final-cell group-sep-left" style="font-weight: 800; color: #009A49;">{{ number_format($r['final']['total'], 1) }}</td>
+                    <td class="final-cell"><span class="grade-pill {{ $fin_class }}">{{ $fin_lg }}</span></td>
+                    <td class="final-cell" style="font-weight: 800; {{ $fin_lg === 'F' ? 'color: #DC2626;' : 'color: #009A49;' }}">
                         {{ number_format($r['final']['grade_point'], 2) }}
                     </td>
-                    <td style="color: #047857; font-weight: 700;">{{ number_format($r['final']['top_mark'], 1) }}</td>
+                    <td class="final-cell" style="color: #047857; font-weight: 700;">{{ number_format($r['final']['top_mark'], 1) }}</td>
                 </tr>
             @endforeach
 
             <!-- Total Marks Summary Row (25 Exact Columns: 2 + 1 + 6 + 6 + 6 + 4 = 25) -->
             <tr class="total-summary-row">
                 <td colspan="2" style="text-align: left; padding-left: 5px;">GRAND TOTAL &amp; PERFORMANCE</td>
-                <td>{{ $grandFullMarks }}</td>
+                <td class="group-sep-right">{{ $grandFullMarks }}</td>
 
                 <!-- 1st Term Summary -->
-                <td colspan="3" style="text-align: right; padding-right: 4px; color: #64748B; font-size: 7.5px;">Term 1:</td>
+                <td colspan="3" class="group-sep-left" style="text-align: right; padding-right: 4px; color: #64748B; font-size: 7.5px;">Term 1:</td>
                 <td style="font-weight: 800; color: #0284C7;">{{ number_format($t1Total, 1) }}</td>
                 <td><span class="grade-pill {{ $resolveGradeClass($t1LgSummary) }}">{{ $t1LgSummary }}</span></td>
-                <td style="font-weight: 800; {{ !$t1Has ? 'color: #64748B;' : ($t1LgSummary === 'F' ? 'color: #DC2626;' : 'color: #0284C7;') }}">{{ $t1Has ? number_format($t1GpSummary, 2) : '-' }}</td>
+                <td class="group-sep-right" style="font-weight: 800; {{ !$t1Has ? 'color: #64748B;' : ($t1LgSummary === 'F' ? 'color: #DC2626;' : 'color: #0284C7;') }}">{{ $t1Has ? number_format($t1GpSummary, 2) : '-' }}</td>
 
                 <!-- 2nd Term Summary -->
-                <td colspan="3" style="text-align: right; padding-right: 4px; color: #64748B; font-size: 7.5px;">Term 2:</td>
-                <td style="font-weight: 800; color: #0284C7;">{{ number_format($t2Total, 1) }}</td>
-                <td><span class="grade-pill {{ $resolveGradeClass($t2LgSummary) }}">{{ $t2LgSummary }}</span></td>
-                <td style="font-weight: 800; {{ !$t2Has ? 'color: #64748B;' : ($t2LgSummary === 'F' ? 'color: #DC2626;' : 'color: #0284C7;') }}">{{ $t2Has ? number_format($t2GpSummary, 2) : '-' }}</td>
+                <td colspan="3" class="term2-cell group-sep-left" style="text-align: right; padding-right: 4px; color: #64748B; font-size: 7.5px;">Term 2:</td>
+                <td class="term2-cell" style="font-weight: 800; color: #0369A1;">{{ number_format($t2Total, 1) }}</td>
+                <td class="term2-cell"><span class="grade-pill {{ $resolveGradeClass($t2LgSummary) }}">{{ $t2LgSummary }}</span></td>
+                <td class="term2-cell group-sep-right" style="font-weight: 800; {{ !$t2Has ? 'color: #64748B;' : ($t2LgSummary === 'F' ? 'color: #DC2626;' : 'color: #0369A1;') }}">{{ $t2Has ? number_format($t2GpSummary, 2) : '-' }}</td>
 
                 <!-- 3rd Term Summary -->
-                <td colspan="3" style="text-align: right; padding-right: 4px; color: #008ED6; font-size: 7.5px;">Term 3:</td>
-                <td style="font-weight: 800; color: #008ED6;">{{ number_format($t3Total, 1) }}</td>
+                <td colspan="3" class="group-sep-left" style="text-align: right; padding-right: 4px; color: #0077B6; font-size: 7.5px;">Term 3:</td>
+                <td style="font-weight: 800; color: #0077B6;">{{ number_format($t3Total, 1) }}</td>
                 <td><span class="grade-pill {{ $resolveGradeClass($t3LgSummary) }}">{{ $t3LgSummary }}</span></td>
-                <td style="font-weight: 800; {{ !$t3Has ? 'color: #64748B;' : ($t3LgSummary === 'F' ? 'color: #DC2626;' : 'color: #008ED6;') }}">{{ $t3Has ? number_format($t3GpSummary, 2) : '-' }}</td>
+                <td class="group-sep-right" style="font-weight: 800; {{ !$t3Has ? 'color: #64748B;' : ($t3LgSummary === 'F' ? 'color: #DC2626;' : 'color: #0077B6;') }}">{{ $t3Has ? number_format($t3GpSummary, 2) : '-' }}</td>
 
                 <!-- Final Combined Summary -->
-                <td style="font-weight: 800; color: #009A49;">{{ number_format($grandTotalMarks, 1) }}</td>
-                <td><span class="grade-pill {{ $resolveGradeClass($finalGrade) }}">{{ $finalGrade }}</span></td>
-                <td style="font-weight: 800; color: {{ $finalGrade === 'F' ? '#DC2626' : '#009A49' }};">{{ number_format($cgpa, 2) }}</td>
-                <td></td>
+                <td class="final-cell group-sep-left" style="font-weight: 800; color: #009A49;">{{ number_format($grandTotalMarks, 1) }}</td>
+                <td class="final-cell"><span class="grade-pill {{ $resolveGradeClass($finalGrade) }}">{{ $finalGrade }}</span></td>
+                <td class="final-cell" style="font-weight: 800; color: {{ $finalGrade === 'F' ? '#DC2626' : '#009A49' }};">{{ number_format($cgpa, 2) }}</td>
+                <td class="final-cell"></td>
             </tr>
         </tbody>
     </table>
@@ -900,8 +933,8 @@
                                 @endforeach
                             </tbody>
                         </table>
-                        <div style="font-size: 7.5px; color: #64748B; margin-top: 3.5px; font-weight: 500;">
-                            Class Enrolment: <strong style="color: #0F1E2C;">{{ $totalClassStudents }} Students</strong> &bull; Multi-term rankings computed on cumulative GPA
+                        <div class="enrolment-note" style="font-family: 'Inter', 'Helvetica', 'Arial', sans-serif; font-style: normal; font-size: 7.5px; color: #0F172A; margin-top: 3.5px; font-weight: 400;">
+                            Class Enrolment: <strong style="color: #0F172A; font-weight: 700;">{{ $totalClassStudents }} Students</strong> &bull; Multi-term rankings computed on cumulative GPA
                         </div>
                     </div>
                 </td>
@@ -966,7 +999,7 @@
                     <div class="sig-line">Class Teacher's Signature</div>
                 </td>
                 <td>
-                    <div class="sig-line">Guardian's Signature</div>
+                    <div class="sig-line">Exam Controller's Signature</div>
                 </td>
                 <td>
                     @if(!empty($signatureSrc))
@@ -985,7 +1018,7 @@
         <table class="footer-table">
             <tr>
                 <td style="text-align: right;">
-                    Date of Issue: {{ date('d M, Y') }}
+                    Publish Date: {{ $publishDateFormatted ?? \Carbon\Carbon::now('Asia/Dhaka')->format('d M, Y') }}
                 </td>
             </tr>
         </table>
