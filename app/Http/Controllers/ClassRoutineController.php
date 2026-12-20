@@ -23,7 +23,7 @@ class ClassRoutineController extends Controller
         $classes = Classes::all();
         $sections = Section::all();
         $subjects = Subject::all();
-        $teachers = Teacher::with('user')->get();
+        $teachers = Teacher::excludeSuperAdmin()->with('user')->get();
         
         return view('pages.routine.index', compact('sessions', 'branches', 'classes', 'sections', 'subjects', 'teachers'));
     }

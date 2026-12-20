@@ -81,7 +81,7 @@ Route::middleware(['auth', 'macs.permission:dashboard.view'])->group(function ()
 // Shared Read-Only AJAX Reference Lookups (Non-Sensitive School Structure Dropdowns)
 // Mutations (POST/PUT/DELETE) remain strictly gated under each module's `.manage` permission below.
 // =======================================================
-$sharedLookupPerms = 'dashboard.view|students.view|students.create|students.edit|students.promotion|attendance.view|attendance.report.view|id_cards.manage|exams.view|exam_routine.view|exam_schedules.view|admit_cards.manage|seat_plans.manage|marks.entry|results.view|tabulation.view|certificates.manage|teachers.view|staff_attendance.view|sms.notice.view|sms.result.send|academic.classes.view|academic.classes.manage|academic.routine.view|academic.sections.manage|academic.shifts.manage|academic.sessions.view|academic.sessions.manage|academic.branches.manage|academic.subjects.manage|fees.collection.view|fees.setup.view|fees.invoices.generate|fees.admission_structures.manage|reports.class_wise.view|reports.admission.view';
+$sharedLookupPerms = 'dashboard.view|students.view|students.create|students.edit|students.promotion|attendance.view|attendance.report.view|id_cards.manage|exams.view|exam_routine.view|exam_schedules.view|admit_cards.manage|seat_plans.manage|marks.entry|results.view|tabulation.view|certificates.manage|teachers.view|staff_attendance.view|sms.notice.view|academic.classes.view|academic.classes.manage|academic.routine.view|academic.sections.manage|academic.shifts.manage|academic.sessions.view|academic.sessions.manage|academic.branches.manage|academic.subjects.manage|fees.collection.view|fees.setup.view|fees.invoices.generate|fees.admission_structures.manage|reports.class_wise.view|reports.admission.view';
 
 Route::middleware(['auth', "macs.permission:{$sharedLookupPerms}"])->group(function () {
     Route::get('ajax/classes', [ClassesController::class, 'index'])->name('ajax.classes.index');
@@ -205,7 +205,7 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('macs.permission:students.edit')
             ->name('edit');
 
-        Route::get('/promotion', fn () => view('pages.students.promotion'))
+        Route::get('/promotion', [StudentController::class, 'promotionPage'])
             ->middleware('macs.permission:students.promotion')
             ->name('promotion');
     });
@@ -216,6 +216,9 @@ Route::middleware(['auth'])->group(function () {
         ->name('students.index');
 
     // Custom Student AJAX Endpoints (placed BEFORE resource wildcard `{student}`)
+    Route::get('/ajax/students/promotion-target-info', [StudentController::class, 'getPromotionTargetInfo'])
+        ->middleware('macs.permission:students.promotion')
+        ->name('students.promotion.target-info');
     Route::get('/ajax/students/promotion-list', [StudentController::class, 'getStudentsForPromotion'])
         ->middleware('macs.permission:students.promotion')
         ->name('students.promotion.list');
@@ -344,25 +347,37 @@ Route::middleware(['auth'])->group(function () {
 });
 
 // =======================================================
-// Teacher / Staff Management Routes
+// Teachers & Staffs Management Routes (Option 1B: URL rename + internal names preserved)
 // =======================================================
 Route::middleware(['auth'])->group(function () {
-    Route::get('/teacher/add', fn () => view('pages.teachers.create'))
-        ->middleware('macs.permission:teachers.create')
-        ->name('teacher.add');
-
-    Route::get('/teachers', fn () => view('pages.teachers.index'))
+    // Primary Teachers & Staffs URLs
+    Route::get('/teachers-staffs', [TeacherController::class, 'indexPage'])
         ->middleware('macs.permission:teachers.view')
         ->name('teachers.index');
 
-    Route::get('/teacher/view/{id}', fn ($id) => view('pages.teachers.view', compact('id')))
+    Route::get('/teachers-staffs/add', [TeacherController::class, 'createPage'])
+        ->middleware('macs.permission:teachers.create')
+        ->name('teacher.add');
+
+    Route::get('/teachers-staffs/{id}', [TeacherController::class, 'viewPage'])
+        ->whereNumber('id')
         ->middleware('macs.permission:teachers.view')
         ->name('teacher.view');
 
-    Route::get('/teacher/edit/{id}', fn ($id) => view('pages.teachers.edit', compact('id')))
+    Route::get('/teachers-staffs/{id}/edit', [TeacherController::class, 'editPage'])
+        ->whereNumber('id')
         ->middleware('macs.permission:teachers.edit')
         ->name('teacher.edit');
 
+    // Legacy URL Redirects (preserve bookmarks without breaking RBAC or route names)
+    Route::redirect('/teachers', '/teachers-staffs', 301);
+    Route::redirect('/teacher/add', '/teachers-staffs/add', 301);
+    Route::get('/teacher/view/{id}', static fn (string $id) => redirect("/teachers-staffs/{$id}", 301))
+        ->whereNumber('id');
+    Route::get('/teacher/edit/{id}', static fn (string $id) => redirect("/teachers-staffs/{$id}/edit", 301))
+        ->whereNumber('id');
+
+    // AJAX / JSON Endpoints (kept intact for backwards compatibility & tests)
     Route::get('ajax/teachers', [TeacherController::class, 'index'])
         ->middleware('macs.permission:teachers.view')
         ->name('ajax.teachers.index');
@@ -372,9 +387,6 @@ Route::middleware(['auth'])->group(function () {
     Route::get('ajax/teachers/{teacher}', [TeacherController::class, 'show'])
         ->middleware('macs.permission:teachers.view|teachers.edit')
         ->name('teachers.show');
-    Route::get('ajax/teachers/{teacher}/edit', [TeacherController::class, 'edit'])
-        ->middleware('macs.permission:teachers.edit')
-        ->name('teachers.edit');
     Route::match(['PUT', 'PATCH'], 'ajax/teachers/{teacher}', [TeacherController::class, 'update'])
         ->middleware('macs.permission:teachers.edit')
         ->name('teachers.update');
@@ -492,11 +504,6 @@ Route::prefix('sms')->name('sms.')->middleware(['auth'])->group(function () {
         Route::get('/report', [SmsController::class, 'report'])->name('report');
         Route::get('/report/print-data', [SmsController::class, 'reportPrintData'])->name('report.print-data');
         Route::get('/ajax/report-print-data', [SmsController::class, 'reportPrintData'])->name('report.ajax-print-data');
-    });
-
-    Route::middleware('macs.permission:sms.result.send')->group(function () {
-        Route::get('/result', [SmsController::class, 'resultSms'])->name('result');
-        Route::post('/result/send', [SmsController::class, 'sendResultSms'])->name('result.send');
     });
 });
 

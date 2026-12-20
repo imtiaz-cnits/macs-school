@@ -142,18 +142,17 @@ return [
         ['slug' => 'tabulation.view',       'name' => 'Generate Tabulation Sheet',  'module' => 'Exam Management', 'submenu' => 'Tabulation Sheet', 'action' => 'View',   'sort_order' => 400, 'default_roles' => ['admin', 'principal', 'office-assistant']],
         ['slug' => 'certificates.manage',   'name' => 'Generate Certificates',      'module' => 'Exam Management', 'submenu' => 'Certificates',     'action' => 'Manage', 'sort_order' => 410, 'default_roles' => ['admin', 'principal', 'office-assistant']],
 
-        // 4. Staff Management
-        ['slug' => 'teachers.view',         'name' => 'View Teachers & Staff List', 'module' => 'Staff Management', 'submenu' => 'Teachers List',    'action' => 'View',   'sort_order' => 500, 'default_roles' => ['admin', 'principal', 'office-assistant']],
-        ['slug' => 'teachers.create',       'name' => 'Add New Teacher / Staff',    'module' => 'Staff Management', 'submenu' => 'Add Teacher',      'action' => 'Create', 'sort_order' => 510, 'default_roles' => ['admin', 'principal']],
-        ['slug' => 'teachers.edit',         'name' => 'Edit Teacher & Push Device', 'module' => 'Staff Management', 'submenu' => 'Teachers List',    'action' => 'Edit',   'sort_order' => 520, 'default_roles' => ['admin', 'principal']],
-        ['slug' => 'teachers.delete',       'name' => 'Delete Teacher Record',      'module' => 'Staff Management', 'submenu' => 'Teachers List',    'action' => 'Delete', 'sort_order' => 530, 'default_roles' => ['admin', 'principal']],
-        ['slug' => 'staff_attendance.view', 'name' => 'View Staff Attendance',      'module' => 'Staff Management', 'submenu' => 'Staff Attendance', 'action' => 'View',   'sort_order' => 540, 'default_roles' => ['admin', 'principal', 'office-assistant']],
-        ['slug' => 'staff_attendance.sync', 'name' => 'Sync Staff Biometric Log',   'module' => 'Staff Management', 'submenu' => 'Staff Attendance', 'action' => 'Sync',   'sort_order' => 550, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        // 4. Teachers & Staffs
+        ['slug' => 'teachers.view',         'name' => 'View Teachers & Staffs List',     'module' => 'Teachers & Staffs', 'submenu' => 'Teachers & Staffs', 'action' => 'View',   'sort_order' => 500, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'teachers.create',       'name' => 'Add New Teacher / Staff',         'module' => 'Teachers & Staffs', 'submenu' => 'Teachers & Staffs', 'action' => 'Create', 'sort_order' => 510, 'default_roles' => ['admin', 'principal']],
+        ['slug' => 'teachers.edit',         'name' => 'Edit Teacher / Staff & Device',   'module' => 'Teachers & Staffs', 'submenu' => 'Teachers & Staffs', 'action' => 'Edit',   'sort_order' => 520, 'default_roles' => ['admin', 'principal']],
+        ['slug' => 'teachers.delete',       'name' => 'Delete Teacher / Staff Record',   'module' => 'Teachers & Staffs', 'submenu' => 'Teachers & Staffs', 'action' => 'Delete', 'sort_order' => 530, 'default_roles' => ['admin', 'principal']],
+        ['slug' => 'staff_attendance.view', 'name' => 'View Staff Attendance',           'module' => 'Teachers & Staffs', 'submenu' => 'Staff Attendance',  'action' => 'View',   'sort_order' => 540, 'default_roles' => ['admin', 'principal', 'office-assistant']],
+        ['slug' => 'staff_attendance.sync', 'name' => 'Sync Staff Biometric Log',        'module' => 'Teachers & Staffs', 'submenu' => 'Staff Attendance',  'action' => 'Sync',   'sort_order' => 550, 'default_roles' => ['admin', 'principal', 'office-assistant']],
 
         // 5. SMS Management
         ['slug' => 'sms.notice.view', 'name' => 'View Notice SMS & Schedules', 'module' => 'SMS Management', 'submenu' => 'Notice SMS', 'action' => 'View', 'sort_order' => 600, 'default_roles' => ['admin', 'principal', 'office-assistant']],
         ['slug' => 'sms.notice.send', 'name' => 'Send & Schedule Notice SMS',  'module' => 'SMS Management', 'submenu' => 'Notice SMS', 'action' => 'Send', 'sort_order' => 610, 'default_roles' => ['admin', 'principal', 'office-assistant']],
-        ['slug' => 'sms.result.send', 'name' => 'Send Result SMS',             'module' => 'SMS Management', 'submenu' => 'Result SMS', 'action' => 'Send', 'sort_order' => 620, 'default_roles' => ['admin', 'principal']],
         ['slug' => 'sms.report.view', 'name' => 'View & Print SMS Report',     'module' => 'SMS Management', 'submenu' => 'SMS Report', 'action' => 'View', 'sort_order' => 630, 'default_roles' => ['admin', 'principal', 'office-assistant']],
 
         // 6. Academic Setup

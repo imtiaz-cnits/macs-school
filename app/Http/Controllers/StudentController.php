@@ -8,6 +8,7 @@ use App\Services\FeeGenerationService;
 use App\Services\FinancialTransactionRunner;
 use App\Services\StudentIdGeneratorService;
 use App\Services\StudentPhotoOptimizationService;
+use App\Services\Students\StudentPromotionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -1444,65 +1445,78 @@ class StudentController extends Controller
     }
 
 
-    public function promoteStudents(Request $request)
+    public function promotionPage(StudentPromotionService $promotionService)
     {
-        $request->validate([
-            'to_session' => 'required',
-            'to_class'   => 'required',
-            'to_section' => 'required',
-            'promote_student_ids' => 'required|array',
+        return view('pages.students.promotion', $promotionService->getInitialContext());
+    }
+
+    public function getPromotionTargetInfo(Request $request, StudentPromotionService $promotionService): JsonResponse
+    {
+        $request->merge([
+            'section_id' => in_array($request->input('section_id'), ['', 'all', null], true) ? null : $request->input('section_id'),
         ]);
 
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $validated = $request->validate([
+            'branch_id'       => 'required|integer|exists:branches,id',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'class_id'        => 'required|integer|exists:classes,id',
+            'section_id'      => 'nullable|integer|exists:sections,id',
+        ]);
+
+        $occupancy = $promotionService->getTargetOccupancy(
+            (int) $validated['branch_id'],
+            (int) $validated['session_year_id'],
+            (int) $validated['class_id'],
+            isset($validated['section_id']) ? (int) $validated['section_id'] : null
+        );
+
+        return response()->json([
+            'status' => 'success',
+            ...$occupancy,
+        ]);
+    }
+
+    public function promoteStudents(Request $request, StudentPromotionService $promotionService): JsonResponse
+    {
+        $request->merge([
+            'action'       => $request->input('action') ?: 'promote',
+            'result_basis' => $request->input('result_basis') ?: 'auto',
+            'to_shift'     => in_array($request->input('to_shift'), ['', 'keep', 'all', null], true) ? null : $request->input('to_shift'),
+            'to_branch'    => $request->input('to_branch') === '' ? null : $request->input('to_branch'),
+            'to_session'   => $request->input('to_session') === '' ? null : $request->input('to_session'),
+            'to_class'     => $request->input('to_class') === '' ? null : $request->input('to_class'),
+            'to_section'   => $request->input('to_section') === '' ? null : $request->input('to_section'),
+        ]);
+
+        $validated = $request->validate([
+            'action'             => 'required|in:promote,graduate',
+            'from_branch'        => 'required|integer|exists:branches,id',
+            'from_session'       => 'required|integer|exists:session_years,id',
+            'from_class'         => 'required|integer|exists:classes,id',
+            'result_basis'       => 'nullable|string|max:64',
+            'to_branch'          => 'required_if:action,promote|nullable|integer|exists:branches,id',
+            'to_session'         => 'required_if:action,promote|nullable|integer|exists:session_years,id',
+            'to_class'           => 'required_if:action,promote|nullable|integer|exists:classes,id',
+            'to_section'         => 'required_if:action,promote|nullable|integer|exists:sections,id',
+            'to_shift'           => 'nullable|integer|exists:shifts,id',
+            'items'              => 'required|array|min:1',
+            'items.*.student_id' => 'required|integer|distinct|exists:students,id',
+            'items.*.new_roll'   => ['nullable', 'required_if:action,promote', 'string', 'max:20', 'regex:/^(?!0+$)[A-Za-z0-9][A-Za-z0-9-]*$/'],
+        ]);
 
         try {
-            $studentIds = $request->promote_student_ids; 
-            $newRolls   = $request->new_rolls; 
-            $totalMarks = $request->total_marks; // 🆕 ফর্ম থেকে আসা মার্কস
-            $grades     = $request->grades;      // 🆕 ফর্ম থেকে আসা গ্রেড
+            $result = $promotionService->executePromotion($validated, (int) Auth::id());
 
-            foreach ($studentIds as $id) {
-                $student = \App\Models\Student::find($id);
-                
-                if ($student) {
-                    // ১. হিস্ট্রি টেবিলে রেকর্ড সেভ করা
-                    \App\Models\StudentAcademicHistory::create([
-                        'student_id'      => $student->id,
-                        'session_year_id' => $student->session_year_id,
-                        'class_id'        => $student->class_id,
-                        'section_id'      => $student->section_id,
-                        'roll_number'     => $student->roll_number,
-                        'total_marks'     => $totalMarks[$id] ?? null, // 🆕 মার্কস সেভ হচ্ছে
-                        'cgpa_or_grade'   => $grades[$id] ?? null,     // 🆕 গ্রেড সেভ হচ্ছে
-                        'status'          => 'Promoted'
-                    ]);
+            return response()->json($result, 200);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            Log::error('Student promotion error: ' . $e->getMessage());
 
-                    // ২. স্টুডেন্টের মেইন ডাটা আপডেট করা
-                    $student->update([
-                        'branch_id'       => $request->to_branch ?? $student->branch_id,
-                        'session_year_id' => $request->to_session,
-                        'class_id'        => $request->to_class,
-                        'shift_id'        => $request->to_shift ?? $student->shift_id,
-                        'section_id'      => $request->to_section,
-                        'roll_number'     => $newRolls[$id] ?? $student->roll_number,
-                    ]);
-                }
-            }
-
-            \Illuminate\Support\Facades\DB::commit();
-
-            // Evaluate readiness for target session after successful promotion
-            try {
-                app(\App\Services\FeeGenerationService::class)->evaluateAndGenerateForSession((int)$request->to_session, auth()->id());
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Fee generation evaluation after student promotion failed: " . $e->getMessage());
-            }
-
-            return response()->json(['status' => 'success', 'message' => 'Students successfully promoted!'], 200);
-
-        } catch (\Exception $e) {
-            \Illuminate\Support\Facades\DB::rollBack();
-            return response()->json(['status' => 'error', 'message' => 'Promotion failed!', 'error' => $e->getMessage()], 500);
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Promotion failed due to an unexpected error. No records were changed.',
+            ], 500);
         }
     }
 
@@ -1526,36 +1540,32 @@ public function detectStudentInfo(Request $request)
         ], 404);
     }
 
-    // প্রমোশনের জন্য নির্দিষ্ট স্টুডেন্ট লিস্ট আনার ফাংশন
-    public function getStudentsForPromotion(Request $request)
+    // Smart result-ranked student promotion preview
+    public function getStudentsForPromotion(Request $request, StudentPromotionService $promotionService): JsonResponse
     {
-        $query = \App\Models\Student::query();
-
-        // ড্রপডাউন থেকে আসা ফিল্টারগুলো
-        if ($request->filled('branch_id')) {
-            $query->where('branch_id', $request->branch_id);
-        }
-        if ($request->filled('session_year_id')) {
-            $query->where('session_year_id', $request->session_year_id);
-        }
-        if ($request->filled('class_id')) {
-            $query->where('class_id', $request->class_id);
-        }
-        if ($request->filled('section_id')) {
-            $query->where('section_id', $request->section_id);
-        }
-        if ($request->filled('shift_id')) {
-            $query->where('shift_id', $request->shift_id);
-        }
-
-        // ডাটাবেস থেকে স্টুডেন্ট নিয়ে আসা
-        $students = $query->get();
-
-        // একদম পরিচ্ছন্ন JSON রেসপন্স
-        return response()->json([
-            'status' => 'success',
-            'data'   => $students
+        $request->merge([
+            'shift_id'   => in_array($request->input('shift_id'), ['', 'all', null], true) ? null : $request->input('shift_id'),
+            'section_id' => in_array($request->input('section_id'), ['', 'all', null], true) ? null : $request->input('section_id'),
+            'to_branch'  => $request->input('to_branch') === '' ? null : $request->input('to_branch'),
+            'to_session' => $request->input('to_session') === '' ? null : $request->input('to_session'),
+            'to_class'   => $request->input('to_class') === '' ? null : $request->input('to_class'),
+            'to_section' => in_array($request->input('to_section'), ['', 'all', null], true) ? null : $request->input('to_section'),
         ]);
+
+        $validated = $request->validate([
+            'branch_id'       => 'required|integer|exists:branches,id',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'class_id'        => 'required|integer|exists:classes,id',
+            'shift_id'        => 'nullable|integer|exists:shifts,id',
+            'section_id'      => 'nullable|integer|exists:sections,id',
+            'result_basis'    => 'nullable|string|max:64',
+            'to_branch'       => 'nullable|integer|exists:branches,id',
+            'to_session'      => 'nullable|integer|exists:session_years,id',
+            'to_class'        => 'nullable|integer|exists:classes,id',
+            'to_section'      => 'nullable|integer|exists:sections,id',
+        ]);
+
+        return response()->json($promotionService->buildPromotionPreview($validated));
     }
 
     /**

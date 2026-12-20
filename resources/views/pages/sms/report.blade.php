@@ -9,7 +9,6 @@
 @push('styles')
 <style>
     [x-cloak] { display: none !important; }
-    .table th, .table td { padding: 0.75rem 1rem !important; }
 
     .print-only {
         display: none !important;
@@ -153,121 +152,136 @@
 @endpush
 
 @section('content')
-<div class="w-full min-h-screen">
+<div class="w-full min-h-screen space-y-6">
     
     <!-- Header Section -->
-    <div class="mb-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 no-print">
-        <div>
-            <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-                <svg class="w-8 h-8 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 no-print">
+        <div class="flex items-start gap-3.5 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 flex items-center justify-center text-themeBlue shadow-sm shrink-0 mt-0.5">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
-                SMS Delivery Report
-            </h1>
-            <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">Monitor, filter, and review real-time text message delivery logs and balance metrics</p>
+            </div>
+            <div class="min-w-0">
+                <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight leading-tight">
+                    SMS Delivery Report
+                </h1>
+                <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">
+                    Monitor, filter, and review real-time text message delivery logs and balance metrics
+                </p>
+            </div>
         </div>
         
-        <div class="flex items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
             <!-- Print Report Button -->
-            <button type="button" onclick="prepareAndPrintSmsReport()" id="printSmsReportBtn" title="Print Filtered SMS Delivery Report" class="h-10 px-4 bg-white dark:bg-themeNavy text-gray-700 dark:text-gray-200 border-2 border-gray-200 dark:border-gray-800 hover:border-themeBlue hover:text-themeBlue dark:hover:text-themeBlue rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all text-xs font-black uppercase tracking-wider flex items-center gap-2 group active:scale-95 disabled:opacity-50 disabled:pointer-events-none">
-                <svg class="w-4 h-4 text-themeBlue group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+            <button type="button" onclick="prepareAndPrintSmsReport()" id="printSmsReportBtn" title="Print Filtered SMS Delivery Report" class="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-white dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 hover:border-themeBlue text-gray-700 dark:text-gray-200 hover:text-themeBlue text-xs font-black uppercase tracking-[0.12em] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer group active:scale-95 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap">
+                <svg class="w-4 h-4 text-themeBlue shrink-0 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                 </svg>
                 <span id="printSmsBtnText">Print Report</span>
             </button>
 
             <!-- Refresh Gateway Balance Button -->
-            <a href="{{ request()->fullUrlWithQuery(['refresh_balance' => 1]) }}" title="Sync Live Balance from Gateway" class="h-10 px-4 bg-white dark:bg-themeNavy text-themeBlue border-2 border-themeBlue/25 hover:border-themeBlue rounded-xl hover:bg-themeBlue/5 hover:-translate-y-0.5 hover:shadow-md transition-all text-xs font-black uppercase tracking-wider flex items-center gap-2 group">
-                <svg class="w-4 h-4 text-themeBlue group-hover:rotate-180 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+            <a href="{{ request()->fullUrlWithQuery(['refresh_balance' => 1]) }}" title="Sync Live Balance from Gateway" class="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-sky-50/70 dark:bg-themeBlue/10 border-2 border-themeBlue/20 hover:border-themeBlue hover:bg-sky-100/70 dark:hover:bg-themeBlue/20 text-themeBlue dark:text-sky-300 text-xs font-black uppercase tracking-[0.12em] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all group whitespace-nowrap !no-underline">
+                <svg class="w-4 h-4 shrink-0 group-hover:rotate-180 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
                 </svg>
                 <span>Sync Balance</span>
             </a>
 
             <!-- Send New SMS Button -->
-            <a href="{{ route('sms.general-notice') }}" class="h-10 px-5 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+            <a href="{{ route('sms.general-notice') }}" class="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-[0.14em] shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 whitespace-nowrap !no-underline">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
                 <span>Send SMS</span>
             </a>
         </div>
     </div>
 
     <!-- Metrics Cards (4 Column Grid) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 no-print">
         <!-- Sent Today -->
-        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-            <div class="flex items-center justify-between mb-2">
-                <div class="text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-widest">Sent Today</div>
-                <div class="w-8 h-8 rounded-xl bg-themeBlue/10 flex items-center justify-center text-themeBlue">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-start justify-between gap-4">
+            <div class="min-w-0">
+                <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Sent Today</div>
+                <div class="mt-2 flex items-baseline gap-1.5">
+                    <span class="text-3xl font-black text-themeBlue tracking-tight tabular-nums leading-none">{{ number_format($todaySent) }}</span>
+                    <span class="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">sms</span>
                 </div>
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">Delivered today ({{ Carbon\Carbon::today('Asia/Dhaka')->format('d M') }})</div>
             </div>
-            <div class="text-3xl font-black text-themeBlue tracking-tight">{{ number_format($todaySent) }} <span class="text-xs font-semibold text-gray-400">sms</span></div>
-            <div class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1">Delivered today ({{ Carbon\Carbon::today('Asia/Dhaka')->format('d M') }})</div>
+            <div class="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 flex items-center justify-center text-themeBlue shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+            </div>
         </div>
 
         <!-- This Month -->
-        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-            <div class="flex items-center justify-between mb-2">
-                <div class="text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-widest">This Month</div>
-                <div class="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-indigo-500">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-start justify-between gap-4">
+            <div class="min-w-0">
+                <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">This Month</div>
+                <div class="mt-2 flex items-baseline gap-1.5">
+                    <span class="text-3xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight tabular-nums leading-none">{{ number_format($monthSent) }}</span>
+                    <span class="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">sms</span>
                 </div>
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">Delivered in {{ Carbon\Carbon::now('Asia/Dhaka')->format('F Y') }}</div>
             </div>
-            <div class="text-3xl font-black text-indigo-500 tracking-tight">{{ number_format($monthSent) }} <span class="text-xs font-semibold text-gray-400">sms</span></div>
-            <div class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1">Delivered in {{ Carbon\Carbon::now('Asia/Dhaka')->format('F Y') }}</div>
+            <div class="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200/70 dark:border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </div>
         </div>
 
         <!-- Total Delivered -->
-        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-            <div class="flex items-center justify-between mb-2">
-                <div class="text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-widest">Total Delivered</div>
-                <div class="w-8 h-8 rounded-xl bg-themeGreen/10 flex items-center justify-center text-themeGreen">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-start justify-between gap-4">
+            <div class="min-w-0">
+                <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Total Delivered</div>
+                <div class="mt-2 flex items-baseline gap-1.5">
+                    <span class="text-3xl font-black text-themeGreen dark:text-emerald-400 tracking-tight tabular-nums leading-none">{{ number_format($totalSent) }}</span>
+                    <span class="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">sms</span>
+                </div>
+                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2 flex flex-wrap items-center gap-1">
+                    <span>All-time successful</span>
+                    @if($totalFailed > 0)
+                        <span class="text-amber-600 dark:text-amber-400 font-bold tabular-nums">({{ number_format($totalFailed) }} other)</span>
+                    @endif
                 </div>
             </div>
-            <div class="text-3xl font-black text-themeGreen tracking-tight">{{ number_format($totalSent) }} <span class="text-xs font-semibold text-gray-400">sms</span></div>
-            <div class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1">
-                All-time successful
-                @if($totalFailed > 0)
-                    <span class="text-amber-500 font-bold">({{ number_format($totalFailed) }} other)</span>
-                @endif
+            <div class="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-themeGreen/15 border border-themeGreen/25 flex items-center justify-center text-themeGreen dark:text-emerald-400 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </div>
         </div>
 
         <!-- Live SMS Balance -->
-        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-            <div class="flex items-center justify-between mb-2">
-                <div class="text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-widest">SMS Balance</div>
-                <div class="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                </div>
+        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-start justify-between gap-4">
+            <div class="min-w-0 flex-1">
+                <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">SMS Balance</div>
+                @if($gatewayBalance['status'] === 'success')
+                    @php
+                        $smsCount = $gatewayBalance['remaining_sms'] ?? (is_numeric($gatewayBalance['balance']) ? (int) floor((float)$gatewayBalance['balance'] / 0.33) : 0);
+                    @endphp
+                    <div class="mt-2 flex items-baseline gap-1.5">
+                        <span class="text-3xl font-black text-themeGreen dark:text-emerald-400 tracking-tight tabular-nums leading-none">{{ number_format($smsCount) }}</span>
+                        <span class="text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">sms</span>
+                    </div>
+                    <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2 flex items-center justify-between gap-2" title="Synced at {{ $gatewayBalance['synced_at'] }} from MiM SMS Gateway">
+                        <span class="truncate">Available to send</span>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] text-emerald-700 dark:text-emerald-300 font-black uppercase tracking-wider shrink-0">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                            Live
+                        </span>
+                    </div>
+                @else
+                    <div class="mt-2 text-2xl font-black text-amber-500 dark:text-amber-400 tracking-tight leading-none">Standby</div>
+                    <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2 truncate" title="{{ is_array($gatewayBalance['raw'] ?? null) ? json_encode($gatewayBalance['raw']) : ($gatewayBalance['message'] ?? 'Gateway connection standby') }}">
+                        {{ $gatewayBalance['message'] ?? 'Synced via MiM SMS' }}
+                    </div>
+                @endif
             </div>
-            @if($gatewayBalance['status'] === 'success')
-                @php
-                    $smsCount = $gatewayBalance['remaining_sms'] ?? (is_numeric($gatewayBalance['balance']) ? (int) floor((float)$gatewayBalance['balance'] / 0.33) : 0);
-                @endphp
-                <div class="text-3xl font-black text-themeGreen tracking-tight">
-                    {{ number_format($smsCount) }}
-                    <span class="text-xs font-semibold text-gray-400">sms</span>
-                </div>
-                <div class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1 flex items-center justify-between" title="Synced at {{ $gatewayBalance['synced_at'] }} from MiM SMS Gateway">
-                    <span>Available to send</span>
-                    <span class="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                        Live
-                    </span>
-                </div>
-            @else
-                <div class="text-2xl font-black text-amber-500 tracking-tight">Standby</div>
-                <div class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1 truncate" title="{{ is_array($gatewayBalance['raw'] ?? null) ? json_encode($gatewayBalance['raw']) : ($gatewayBalance['message'] ?? 'Gateway connection standby') }}">
-                    {{ $gatewayBalance['message'] ?? 'Synced via MiM SMS' }}
-                </div>
-            @endif
+            <div class="w-11 h-11 rounded-2xl {{ $gatewayBalance['status'] === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200/80 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200/80 dark:border-amber-500/30 text-amber-600 dark:text-amber-400' }} border flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+            </div>
         </div>
     </div>
 
-    <!-- Filter Bar Card -->
+    <!-- Filter Bar Card (Rule 7 Custom Alpine Dropdowns — Zero Native <select>) -->
     @php
         $selectedBranchObj = ($selectedBranchId ?? 'all') !== 'all'
             ? $branches->firstWhere('id', (int) $selectedBranchId)
@@ -280,16 +294,16 @@
             'name' => (string) $b->branch_name,
         ])->values();
     @endphp
-    <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 mb-6 shadow-sm">
+    <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-300 relative z-20 no-print">
         <form method="GET" action="{{ route('sms.report') }}" id="smsFilterForm">
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4 items-end">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 2xl:grid-cols-[minmax(220px,1.9fr)_minmax(145px,1.15fr)_minmax(130px,1fr)_minmax(130px,1fr)_minmax(130px,1fr)_auto] gap-3.5 items-end">
                 
                 <!-- Search Input -->
-                <div class="sm:col-span-2 lg:col-span-2">
-                    <label class="block text-[10px] font-black tracking-widest text-themeBlue uppercase mb-1.5">Search SMS</label>
+                <div class="sm:col-span-2 lg:col-span-6 2xl:col-span-1">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">Search SMS</label>
                     <div class="relative">
-                        <input type="text" name="search" value="{{ request('search') }}" placeholder="Student, ID, mobile, message..." class="form-input !h-10 !text-xs bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all pl-9">
-                        <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <input type="text" name="search" value="{{ request('search') }}" placeholder="Student, ID, mobile, message..." class="w-full h-11 pl-10 pr-3.5 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all">
+                        <svg class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     </div>
                 </div>
 
@@ -306,21 +320,25 @@
                         document.getElementById('input_branch_id').value = val;
                         document.getElementById('smsFilterForm').submit();
                     }
-                }" class="relative">
-                    <label class="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1.5">Branch</label>
-                    <button @click="open = !open" type="button" class="w-full flex items-center justify-between px-3 h-10 text-xs font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                }" :class="open ? 'z-40' : 'z-10'" class="relative sm:col-span-1 lg:col-span-3 2xl:col-span-1" @click.away="open = false" @keydown.escape.window="open = false">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">Branch</label>
+                    <button @click="open = !open" type="button"
+                            :class="open ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                            class="w-full h-11 flex items-center justify-between gap-2 px-3.5 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
                         <span class="truncate" x-text="selectedLabel">All Branches</span>
-                        <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
                     <input type="hidden" name="branch_id" id="input_branch_id" value="{{ $selectedBranchId ?? 'all' }}">
 
-                    <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
-                        <button type="button" @click="select('All Branches', 'all')" :class="selectedValue === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
-                            <span>All Branches</span>
+                    <div x-show="open" x-cloak x-transition class="absolute z-50 w-full min-w-[180px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="select('All Branches', 'all')" :class="selectedValue === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span class="truncate">All Branches</span>
+                            <svg x-show="selectedValue === 'all'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
                         <template x-for="br in options" :key="br.id">
-                            <button type="button" @click="select(br.name, br.id)" :class="selectedValue === br.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
-                                <span x-text="br.name"></span>
+                            <button type="button" @click="select(br.name, br.id)" :class="selectedValue === br.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                                <span class="truncate" x-text="br.name"></span>
+                                <svg x-show="selectedValue === br.id" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                             </button>
                         </template>
                     </div>
@@ -338,29 +356,36 @@
                         document.getElementById('input_date_filter').value = val;
                         document.getElementById('smsFilterForm').submit();
                     }
-                }" class="relative">
-                    <label class="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1.5">Date Range</label>
-                    <button @click="open = !open" type="button" class="w-full flex items-center justify-between px-3 h-10 text-xs font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span x-text="selectedLabel">All Dates</span>
-                        <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                }" :class="open ? 'z-40' : 'z-10'" class="relative sm:col-span-1 lg:col-span-3 2xl:col-span-1" @click.away="open = false" @keydown.escape.window="open = false">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">Date Range</label>
+                    <button @click="open = !open" type="button"
+                            :class="open ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                            class="w-full h-11 flex items-center justify-between gap-2 px-3.5 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                        <span class="truncate" x-text="selectedLabel">All Dates</span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
                     <input type="hidden" name="date_filter" id="input_date_filter" value="{{ request('date_filter') }}">
                     
-                    <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
-                        <button type="button" @click="select('All Dates', '')" :class="selectedValue === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                    <div x-show="open" x-cloak x-transition class="absolute z-50 w-full min-w-[170px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="select('All Dates', '')" :class="selectedValue === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>All Dates</span>
+                            <svg x-show="selectedValue === ''" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Today', 'today')" :class="selectedValue === 'today' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Today', 'today')" :class="selectedValue === 'today' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Today</span>
+                            <svg x-show="selectedValue === 'today'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Yesterday', 'yesterday')" :class="selectedValue === 'yesterday' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Yesterday', 'yesterday')" :class="selectedValue === 'yesterday' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Yesterday</span>
+                            <svg x-show="selectedValue === 'yesterday'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Last 7 Days', 'last_7_days')" :class="selectedValue === 'last_7_days' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Last 7 Days', 'last_7_days')" :class="selectedValue === 'last_7_days' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Last 7 Days</span>
+                            <svg x-show="selectedValue === 'last_7_days'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('This Month', 'this_month')" :class="selectedValue === 'this_month' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('This Month', 'this_month')" :class="selectedValue === 'this_month' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>This Month</span>
+                            <svg x-show="selectedValue === 'this_month'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
                     </div>
                 </div>
@@ -377,29 +402,36 @@
                         document.getElementById('input_status').value = val;
                         document.getElementById('smsFilterForm').submit();
                     }
-                }" class="relative">
-                    <label class="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1.5">Status</label>
-                    <button @click="open = !open" type="button" class="w-full flex items-center justify-between px-3 h-10 text-xs font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span x-text="selectedLabel">All Status</span>
-                        <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                }" :class="open ? 'z-40' : 'z-10'" class="relative sm:col-span-1 lg:col-span-4 2xl:col-span-1" @click.away="open = false" @keydown.escape.window="open = false">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">Status</label>
+                    <button @click="open = !open" type="button"
+                            :class="open ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                            class="w-full h-11 flex items-center justify-between gap-2 px-3.5 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                        <span class="truncate" x-text="selectedLabel">All Status</span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
                     <input type="hidden" name="status" id="input_status" value="{{ request('status', 'All') }}">
                     
-                    <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
-                        <button type="button" @click="select('All Status', 'All')" :class="selectedValue === 'All' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                    <div x-show="open" x-cloak x-transition class="absolute z-50 w-full min-w-[190px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="select('All Status', 'All')" :class="selectedValue === 'All' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>All Status</span>
+                            <svg x-show="selectedValue === 'All'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Sent', 'Sent')" :class="selectedValue === 'Sent' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sent</span>
+                        <button type="button" @click="select('Sent', 'Sent')" :class="selectedValue === 'Sent' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sent</span>
+                            <svg x-show="selectedValue === 'Sent'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Failed', 'Failed')" :class="selectedValue === 'Failed' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Failed</span>
+                        <button type="button" @click="select('Failed', 'Failed')" :class="selectedValue === 'Failed' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Failed</span>
+                            <svg x-show="selectedValue === 'Failed'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Blocked (Test)', 'Blocked (Test Mode)')" :class="selectedValue === 'Blocked (Test Mode)' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Blocked (Test Mode)</span>
+                        <button type="button" @click="select('Blocked (Test)', 'Blocked (Test Mode)')" :class="selectedValue === 'Blocked (Test Mode)' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Blocked (Test Mode)</span>
+                            <svg x-show="selectedValue === 'Blocked (Test Mode)'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Ambiguous', 'Ambiguous')" :class="selectedValue === 'Ambiguous' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-purple-500"></span> Ambiguous</span>
+                        <button type="button" @click="select('Ambiguous', 'Ambiguous')" :class="selectedValue === 'Ambiguous' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-purple-500"></span> Ambiguous</span>
+                            <svg x-show="selectedValue === 'Ambiguous'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
                     </div>
                 </div>
@@ -416,184 +448,235 @@
                         document.getElementById('input_event_type').value = val;
                         document.getElementById('smsFilterForm').submit();
                     }
-                }" class="relative">
-                    <label class="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1.5">SMS Type</label>
-                    <button @click="open = !open" type="button" class="w-full flex items-center justify-between px-3 h-10 text-xs font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span x-text="selectedLabel">All Types</span>
-                        <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                }" :class="open ? 'z-40' : 'z-10'" class="relative sm:col-span-1 lg:col-span-4 2xl:col-span-1" @click.away="open = false" @keydown.escape.window="open = false">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">SMS Type</label>
+                    <button @click="open = !open" type="button"
+                            :class="open ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                            class="w-full h-11 flex items-center justify-between gap-2 px-3.5 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                        <span class="truncate" x-text="selectedLabel">All Types</span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
                     <input type="hidden" name="event_type" id="input_event_type" value="{{ request('event_type', 'All') }}">
                     
-                    <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
-                        <button type="button" @click="select('All Types', 'All')" :class="selectedValue === 'All' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                    <div x-show="open" x-cloak x-transition class="absolute z-50 w-full min-w-[190px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="select('All Types', 'All')" :class="selectedValue === 'All' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>All Types</span>
+                            <svg x-show="selectedValue === 'All'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Check-In', 'check_in')" :class="selectedValue === 'check_in' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Check-In', 'check_in')" :class="selectedValue === 'check_in' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Attendance Check-In</span>
+                            <svg x-show="selectedValue === 'check_in'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Check-Out', 'check_out')" :class="selectedValue === 'check_out' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Check-Out', 'check_out')" :class="selectedValue === 'check_out' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Attendance Check-Out</span>
+                            <svg x-show="selectedValue === 'check_out'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Notice', 'general_notice')" :class="selectedValue === 'general_notice' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Notice', 'general_notice')" :class="selectedValue === 'general_notice' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>General Notice</span>
+                            <svg x-show="selectedValue === 'general_notice'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
-                        <button type="button" @click="select('Result', 'result')" :class="selectedValue === 'result' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                        <button type="button" @click="select('Result', 'result')" :class="selectedValue === 'result' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
                             <span>Exam Result</span>
+                            <svg x-show="selectedValue === 'result'" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
                     </div>
                 </div>
 
                 <!-- Submit & Reset Buttons -->
-                <div class="flex items-center gap-2">
-                    <button type="submit" class="flex-1 h-10 bg-themeBlue hover:bg-themeBlue/90 text-white text-xs font-black rounded-xl shadow-sm hover:shadow hover:-translate-y-0.5 transition-all uppercase tracking-wider flex items-center justify-center gap-1.5">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <div class="sm:col-span-2 lg:col-span-4 2xl:col-span-1 flex items-center gap-2">
+                    <button type="submit" class="flex-1 h-11 px-4 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <span>Search</span>
                     </button>
-                    <a href="{{ route('sms.report') }}" title="Reset All Filters" class="h-10 px-3 bg-gray-50/50 hover:bg-rose-50/70 dark:bg-themeDark dark:hover:bg-rose-950/20 text-gray-600 hover:text-rose-600 dark:text-gray-300 dark:hover:text-rose-400 border-2 border-gray-100 hover:border-rose-200 dark:border-gray-800 dark:hover:border-rose-900/40 rounded-xl transition-all flex items-center justify-center shadow-sm hover:-translate-y-0.5">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                    <a href="{{ route('sms.report') }}" title="Reset All Filters" class="h-11 px-3.5 bg-gray-50/70 hover:bg-rose-50 dark:bg-themeDark dark:hover:bg-rose-950/30 text-gray-600 hover:text-rose-600 dark:text-gray-300 dark:hover:text-rose-400 border-2 border-gray-100 hover:border-rose-200 dark:border-gray-800 dark:hover:border-rose-500/30 rounded-xl transition-all inline-flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider shadow-sm hover:-translate-y-0.5 whitespace-nowrap !no-underline">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
                         </svg>
+                        <span>Reset</span>
                     </a>
                 </div>
             </div>
         </form>
     </div>
 
-    <!-- Data Logs List Card -->
-    <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
+    <!-- Data Logs List Card (Rule 9 Standardized Borderless Table Layout) -->
+    <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden no-print">
+        <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-sm font-black uppercase tracking-wider text-gray-800 dark:text-white flex items-center gap-2">
+                <svg class="w-4 h-4 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.3">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                </svg>
+                <span>SMS Delivery Logs</span>
+            </h2>
+            <div class="flex flex-wrap items-center gap-2">
+                @if($selectedBranchObj)
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider">
+                        {{ $selectedBranchLabel }}
+                    </span>
+                @endif
+                <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] text-xs font-mono font-bold text-gray-600 dark:text-gray-300 tabular-nums whitespace-nowrap">
+                    {{ number_format($logs->total()) }} message(s)
+                </span>
+            </div>
+        </div>
         
         @if($logs->isEmpty())
-            <div class="text-center py-16">
-                <div class="w-16 h-16 rounded-full bg-gray-100 dark:bg-themeDark flex items-center justify-center mx-auto mb-4 text-gray-400">
-                    <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+            <div class="text-center py-16 px-6">
+                <div class="w-16 h-16 rounded-2xl bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] flex items-center justify-center mx-auto mb-4 text-gray-400 dark:text-gray-500">
+                    <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                     </svg>
                 </div>
-                <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-1">No SMS Logs Found</h3>
-                <p class="text-sm font-medium text-gray-500 dark:text-gray-400">No message logs match the selected filter criteria.</p>
-                <div class="mt-4">
-                    <a href="{{ route('sms.report') }}" class="btn-sm bg-gray-100 dark:bg-themeDark text-themeBlue rounded-xl px-4 py-2 font-black text-xs inline-flex items-center gap-1.5 hover:bg-themeBlue/10 transition-colors">
+                <h3 class="text-lg font-black text-gray-900 dark:text-white tracking-tight">No SMS Logs Found</h3>
+                <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">No message logs match the selected filter criteria.</p>
+                <div class="mt-5">
+                    <a href="{{ route('sms.report') }}" class="h-10 px-4 rounded-xl bg-sky-50/70 dark:bg-themeBlue/10 border border-themeBlue/20 text-themeBlue dark:text-sky-300 font-black text-xs uppercase tracking-wider inline-flex items-center gap-1.5 hover:bg-sky-100 dark:hover:bg-themeBlue/20 transition-all !no-underline">
                         Clear All Filters
                     </a>
                 </div>
             </div>
         @else
-            <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 overflow-x-auto">
-                <table class="w-full text-left border-collapse table">
-                    <thead>
-                        <tr class="!bg-transparent">
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] w-36">Date & Time</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] w-48">Recipient Info</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] w-36">Mobile Number</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] w-28 text-center">Type</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em]">Message Content</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-center w-28">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($logs as $log)
-                        <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors border-b border-gray-100 dark:border-white/[0.04]">
-                            <!-- Date & Time -->
-                            <td class="py-4 px-4 align-top whitespace-nowrap">
-                                <div class="font-bold text-gray-900 dark:text-gray-100 text-sm">{{ \Carbon\Carbon::parse($log->created_at, 'Asia/Dhaka')->format('d M, Y') }}</div>
-                                <div class="text-[10px] font-mono font-bold text-gray-400 dark:text-gray-500 mt-0.5">{{ \Carbon\Carbon::parse($log->created_at, 'Asia/Dhaka')->format('h:i:s A') }}</div>
-                            </td>
+            <div class="px-6 pb-3 pt-1">
+                <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 !rounded-none overflow-x-auto">
+                    <table class="w-full text-left border-collapse table [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-3 [&>thead>tr>th]:!px-4 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-1 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-4 [&>tbody>tr>td]:!px-4 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-1 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
+                        <thead>
+                            <tr class="!bg-transparent">
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] w-36 whitespace-nowrap">Date &amp; Time</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[200px] w-56">Recipient Info</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] w-36 whitespace-nowrap">Mobile Number</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] w-32 text-center whitespace-nowrap">Type</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[260px]">Message Content</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center w-40 whitespace-nowrap">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($logs as $log)
+                            <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
+                                <!-- Date & Time -->
+                                <td class="py-0 px-0 align-top whitespace-nowrap">
+                                    <div class="font-bold text-gray-900 dark:text-gray-100 text-sm tabular-nums">{{ \Carbon\Carbon::parse($log->created_at, 'Asia/Dhaka')->format('d M, Y') }}</div>
+                                    <div class="text-[11px] font-mono font-semibold text-gray-400 dark:text-gray-500 mt-0.5 tabular-nums">{{ \Carbon\Carbon::parse($log->created_at, 'Asia/Dhaka')->format('h:i:s A') }}</div>
+                                </td>
 
-                            <!-- Recipient Info -->
-                            <td class="py-4 px-4 align-top">
-                                @if($log->student)
-                                    <div class="font-bold text-gray-900 dark:text-gray-100 text-sm">{{ $log->student->student_name }}</div>
-                                    <div class="text-[10px] font-mono font-semibold text-gray-400 dark:text-gray-500 mt-0.5">
-                                        ID: <span class="text-gray-700 dark:text-gray-300 font-bold">{{ $log->student->student_identity }}</span>
-                                        @if($log->student->schoolClass)
-                                            <span class="mx-1 text-gray-300 dark:text-gray-700">|</span> {{ $log->student->schoolClass->class_name }}
+                                <!-- Recipient Info -->
+                                <td class="py-0 px-0 align-top">
+                                    @if($log->student)
+                                        <div class="font-bold text-gray-900 dark:text-white text-sm leading-snug">{{ $log->student->student_name }}</div>
+                                        <div class="text-[11px] font-mono font-semibold text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                            <span>ID: <span class="text-gray-800 dark:text-gray-200 font-bold">{{ $log->student->student_identity }}</span></span>
+                                            @if($log->student->schoolClass)
+                                                <span class="text-gray-300 dark:text-gray-600">&bull;</span>
+                                                <span class="font-sans font-semibold text-gray-600 dark:text-gray-300">{{ $log->student->schoolClass->class_name }}</span>
+                                            @endif
+                                        </div>
+                                        @if($log->student->branch)
+                                            <span class="mt-1.5 inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider">
+                                                {{ $log->student->branch->branch_name }}
+                                            </span>
                                         @endif
-                                    </div>
-                                    @if($log->student->branch)
-                                        <span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[9px] font-black uppercase tracking-wider">
-                                            {{ $log->student->branch->branch_name }}
+                                    @else
+                                        <div class="text-gray-700 dark:text-gray-300 text-sm font-bold leading-snug">General Recipient</div>
+                                        <div class="text-[11px] font-mono font-semibold text-gray-400 dark:text-gray-500 mt-1">ID: N/A</div>
+                                    @endif
+                                </td>
+
+                                <!-- Mobile Number -->
+                                <td class="py-0 px-0 align-top whitespace-nowrap">
+                                    <span class="text-sm font-mono font-bold text-gray-800 dark:text-gray-200 tabular-nums tracking-tight">{{ $log->mobile_number }}</span>
+                                </td>
+
+                                <!-- Event Type -->
+                                <td class="py-0 px-0 text-center align-top whitespace-nowrap">
+                                    @if($log->event_type === 'check_in')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20">
+                                            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
+                                            Check-In
+                                        </span>
+                                    @elseif($log->event_type === 'check_out')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200/80 dark:border-purple-500/30">
+                                            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                                            Check-Out
+                                        </span>
+                                    @elseif($log->event_type === 'result')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/30">
+                                            Result
+                                        </span>
+                                    @else
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-gray-100 dark:bg-themeDark text-gray-600 dark:text-gray-300 border border-gray-200/80 dark:border-white/[0.08]">
+                                            Notice
                                         </span>
                                     @endif
-                                @else
-                                    <div class="text-gray-600 dark:text-gray-400 text-sm font-semibold">General Recipient</div>
-                                    <div class="text-[10px] font-mono text-gray-400 mt-0.5">ID: N/A</div>
-                                @endif
-                            </td>
+                                </td>
 
-                            <!-- Mobile Number -->
-                            <td class="py-4 px-4 align-top text-sm font-mono font-bold text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                                {{ $log->mobile_number }}
-                            </td>
+                                <!-- Message Content -->
+                                <td class="py-0 px-0 align-top">
+                                    <div class="max-w-2xl text-[13px] text-gray-700 dark:text-gray-200 leading-relaxed bg-gray-50/70 dark:bg-themeDark/70 px-3.5 py-2.5 rounded-2xl border border-gray-100 dark:border-white/[0.06] break-words">
+                                        {{ $log->message }}
+                                    </div>
+                                </td>
 
-                            <!-- Event Type -->
-                            <td class="py-4 px-4 text-center align-top whitespace-nowrap">
-                                @if($log->event_type === 'check_in')
-                                    <span class="px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-themeBlue/10 text-themeBlue border border-themeBlue/20">
-                                        <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
-                                        Check-In
-                                    </span>
-                                @elseif($log->event_type === 'check_out')
-                                    <span class="px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1 bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20">
-                                        <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
-                                        Check-Out
-                                    </span>
-                                @elseif($log->event_type === 'result')
-                                    <span class="px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg inline-block bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20">
-                                        Result
-                                    </span>
-                                @else
-                                    <span class="px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg inline-block bg-gray-100 dark:bg-themeDark text-gray-600 dark:text-gray-400 border border-gray-200 dark:border-white/[0.06]">
-                                        Notice
-                                    </span>
-                                @endif
-                            </td>
-
-                            <!-- Message Content -->
-                            <td class="py-4 px-4 align-top">
-                                <div class="text-xs text-gray-700 dark:text-gray-300 leading-relaxed bg-gray-50/60 dark:bg-themeDark p-3 rounded-2xl border border-gray-150/80 dark:border-white/[0.05]">
-                                    {{ $log->message }}
-                                </div>
-                            </td>
-
-                            <!-- Status -->
-                            <td class="py-4 px-4 text-center align-top whitespace-nowrap">
-                                @if(strtolower($log->status) === 'sent')
-                                    <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-xl inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-500/10 text-themeGreen dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-themeGreen"></span>
-                                        Sent
-                                    </span>
-                                @elseif(strtolower($log->status) === 'failed')
-                                    <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-xl inline-flex items-center gap-1.5 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                        Failed
-                                    </span>
-                                @elseif(str_contains(strtolower($log->status), 'blocked'))
-                                    <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-xl inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                        Blocked (Test)
-                                    </span>
-                                @else
-                                    <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-xl inline-flex items-center gap-1.5 bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-500/20">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
-                                        {{ $log->status }}
-                                    </span>
-                                @endif
-                            </td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                                <!-- Status -->
+                                <td class="py-0 px-0 text-center align-top whitespace-nowrap">
+                                    @php
+                                        $statusLower = strtolower((string) $log->status);
+                                    @endphp
+                                    @if($statusLower === 'sent')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 border border-themeGreen/25">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-themeGreen shrink-0"></span>
+                                            Sent
+                                        </span>
+                                    @elseif(str_contains($statusLower, 'sent'))
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0"></span>
+                                            {{ $log->status }}
+                                        </span>
+                                    @elseif($statusLower === 'failed')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-200/80 dark:border-rose-500/30">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                                            Failed
+                                        </span>
+                                    @elseif(str_contains($statusLower, 'blocked'))
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>
+                                            Blocked (Test)
+                                        </span>
+                                    @elseif($statusLower === 'attempted')
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/25">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-themeBlue shrink-0"></span>
+                                            {{ $log->status }}
+                                        </span>
+                                    @else
+                                        <span class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200/80 dark:border-purple-500/30">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-purple-500 shrink-0"></span>
+                                            {{ $log->status }}
+                                        </span>
+                                    @endif
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             </div>
             
-            <!-- Pagination Controls -->
-            <div class="mt-6 pt-4 border-t border-gray-100 dark:border-white/[0.06] flex flex-col sm:flex-row justify-between items-center gap-4">
-                <div class="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                    Showing <span class="font-bold text-gray-900 dark:text-gray-200">{{ $logs->firstItem() ?? 0 }}</span> to <span class="font-bold text-gray-900 dark:text-gray-200">{{ $logs->lastItem() ?? 0 }}</span> of <span class="font-bold text-gray-900 dark:text-gray-200">{{ $logs->total() }}</span> messages
+            <!-- Pagination Footer -->
+            @if($logs->hasPages())
+                <div class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/40 dark:bg-themeDark/25">
+                    {{ $logs->onEachSide(1)->links('partials.pagination') }}
                 </div>
-                <div>
-                    {{ $logs->links() }}
+            @else
+                <div class="px-6 py-3.5 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/40 dark:bg-themeDark/25 flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
+                    <span>
+                        Showing
+                        <span class="font-mono font-black text-gray-900 dark:text-white">{{ number_format($logs->firstItem() ?? 0) }}</span>
+                        to
+                        <span class="font-mono font-black text-gray-900 dark:text-white">{{ number_format($logs->lastItem() ?? 0) }}</span>
+                        of
+                        <span class="font-mono font-black text-gray-900 dark:text-white">{{ number_format($logs->total()) }}</span>
+                        messages
+                    </span>
                 </div>
-            </div>
+            @endif
         @endif
     </div>
 

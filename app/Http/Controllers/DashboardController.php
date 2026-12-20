@@ -19,7 +19,7 @@ class DashboardController extends Controller
         $data = [
             'totalStudents' => \App\Models\Student::count(),
             'totalBranches'  => \App\Models\Branch::count(),
-            'totalTeachers'  => \App\Models\Teacher::count(),
+            'totalTeachers'  => \App\Models\Teacher::excludeSuperAdmin()->count(),
             'totalSections'  => \App\Models\Section::count(),
             'totalClasses'   => \App\Models\Classes::count(), // এখানে ক্লাস কাউন্ট যোগ করা হলো
             'recentStudents' => \App\Models\Student::with('schoolClass')->latest()->take(5)->get(),

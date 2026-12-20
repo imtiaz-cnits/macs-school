@@ -23,7 +23,7 @@
     ]);
 
     $canSmsMenu = $canAny([
-        'sms.notice.view', 'sms.notice.send', 'sms.result.send', 'sms.report.view',
+        'sms.notice.view', 'sms.notice.send', 'sms.report.view',
     ]);
 
     $canAcademicMenu = $canAny([
@@ -237,13 +237,13 @@
             </div>
             @endif
 
-            {{-- Teacher Management (Drilldown Trigger) --}}
+            {{-- Teachers & Staffs (Drilldown Trigger) --}}
             @if($canTeachersMenu)
             <div class="relative group/trigger">
                 <button type="button" @click="currentView = 'teachers'" class="flex items-center justify-between sidebar-link border-none bg-transparent group !w-[calc(100%-16px)] !mx-2">
                     <span class="flex items-center gap-2.5">
                         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path stroke-linecap="round" stroke-linejoin="round" d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                        <span class="sidebar-text">Staff Management</span>
+                        <span class="sidebar-text">Teachers &amp; Staffs</span>
                     </span>
                     <span class="w-5 h-5 rounded-[5px] flex items-center justify-center bg-gray-100/70 dark:bg-white/[0.04] border border-gray-200/50 dark:border-white/[0.05] transition-all group-hover:bg-gray-200/80 dark:group-hover:bg-white/[0.15] group-hover:border-gray-300 dark:group-hover:border-white/[0.18] shrink-0">
                         <svg class="w-2.5 h-2.5 text-gray-400 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
@@ -251,16 +251,11 @@
                 </button>
                 <div class="sidebar-popup-menu absolute left-[62px] top-0 ml-2 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-2 min-w-[200px] z-[9999] pointer-events-auto text-left hidden">
                     <div class="px-4 py-1.5 border-b border-gray-100 dark:border-white/[0.05] text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1.5">
-                        Staff Management
+                        Teachers &amp; Staffs
                     </div>
                     @if($can('teachers.view'))
                     <a href="{{ route('teachers.index') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
-                        <span>Teachers List</span>
-                    </a>
-                    @endif
-                    @if($can('teachers.create'))
-                    <a href="{{ route('teacher.add') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
-                        <span>Add Teacher</span>
+                        <span>Teachers &amp; Staffs</span>
                     </a>
                     @endif
                     @if($can('staff_attendance.view'))
@@ -291,11 +286,6 @@
                     @if($canAny(['sms.notice.view', 'sms.notice.send']))
                     <a href="{{ route('sms.general-notice') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
                         <span>Notice SMS</span>
-                    </a>
-                    @endif
-                    @if($can('sms.result.send'))
-                    <a href="{{ route('sms.result') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-gray-700 dark:text-gray-300 hover:text-themeBlue dark:hover:text-themeBlue hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors !no-underline">
-                        <span>Result SMS</span>
                     </a>
                     @endif
                     @if($can('sms.report.view'))
@@ -748,20 +738,14 @@
             <!-- Back Button -->
             <button type="button" @click="currentView = 'main'" class="sidebar-back-btn border-none bg-transparent">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
-                <span>Staff Management</span>
+                <span>Teachers &amp; Staffs</span>
             </button>
 
             <!-- Menu links -->
             @if($can('teachers.view'))
-            <a href="{{ route('teachers.index') }}" class="sidebar-link {{ request()->routeIs('teachers.index') ? 'active' : '' }}">
+            <a href="{{ route('teachers.index') }}" class="sidebar-link {{ request()->routeIs('teachers.index', 'teacher.*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span class="sidebar-text">Teachers List</span>
-            </a>
-            @endif
-            @if($can('teachers.create'))
-            <a href="{{ route('teacher.add') }}" class="sidebar-link {{ request()->routeIs('teacher.add') ? 'active' : '' }}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>
-                <span class="sidebar-text">Add Teacher</span>
+                <span class="sidebar-text">Teachers &amp; Staffs</span>
             </a>
             @endif
             @if($can('staff_attendance.view'))
@@ -789,12 +773,6 @@
             <a href="{{ route('sms.general-notice') }}" class="sidebar-link {{ request()->routeIs('sms.general-notice') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
                 <span class="sidebar-text">Notice SMS</span>
-            </a>
-            @endif
-            @if($can('sms.result.send'))
-            <a href="{{ route('sms.result') }}" class="sidebar-link {{ request()->routeIs('sms.result') ? 'active' : '' }}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                <span class="sidebar-text">Result SMS</span>
             </a>
             @endif
             @if($can('sms.report.view'))
