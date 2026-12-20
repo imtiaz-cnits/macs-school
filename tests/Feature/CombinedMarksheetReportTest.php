@@ -622,8 +622,10 @@ class CombinedMarksheetReportTest extends TestCase
 
         // 6. PublicResultSearchService uses web_published_results.published_at for Publish Date
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $this->exam1->id,
             'class_id'     => $this->classNine->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => Carbon::create(2026, 12, 14, 13, 47, 21, 'Asia/Dhaka'),
             'published_by' => $this->adminUser->id,

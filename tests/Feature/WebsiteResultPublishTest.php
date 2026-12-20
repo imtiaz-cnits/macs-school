@@ -730,4 +730,144 @@ class WebsiteResultPublishTest extends TestCase
 
         $this->assertFalse($officeRole->privileges()->where('slug', 'website.results.view')->exists());
     }
+
+    public function test_branch_scoped_publishing_combined_default_mode_toggle_and_portal_branch_isolation(): void
+    {
+        $ekdanto = Branch::create([
+            'branch_name' => 'Ekdanto Branch',
+            'status'      => 'Active',
+            'user_id'     => $this->operator->id,
+        ]);
+
+        // 1 active student in Jalalpur Class Five with marks in Annual Exam 2026
+        $jalalpurStu = $this->createStudent($this->classFive, [
+            'student_identity' => '26120J50001',
+            'guardian_mobile'  => '01750000111',
+            'branch_id'        => $this->branch->id,
+        ]);
+
+        // 2 active students in Ekdanto Class Five with ZERO marks (must NOT dilute Jalalpur readiness!)
+        $ekdantoStu = $this->createStudent($this->classFive, [
+            'student_identity' => '26120E50001',
+            'guardian_mobile'  => '01750000222',
+            'branch_id'        => $ekdanto->id,
+        ]);
+        $this->createStudent($this->classFive, [
+            'student_identity' => '26120E50002',
+            'guardian_mobile'  => '01750000223',
+            'branch_id'        => $ekdanto->id,
+        ]);
+
+        $subFive = Subject::create([
+            'class_id'     => $this->classFive->id,
+            'subject_name' => 'বাংলা',
+            'subject_code' => '101',
+            'subject_type' => 'Theory',
+            'status'       => 'Active',
+            'user_id'      => $this->operator->id,
+        ]);
+        ExamSchedule::create([
+            'branch_id'  => $this->branch->id,
+            'exam_id'    => null,
+            'class_id'   => $this->classFive->id,
+            'subject_id' => $subFive->id,
+            'full_marks' => 100,
+            'pass_marks' => 33,
+        ]);
+
+        $annual = Exam::create([
+            'name'            => 'Annual Exam 2026',
+            'session_year_id' => $this->sessionYear->id,
+            'branch_id'       => null,
+            'start_date'      => '2026-11-20',
+            'status'          => 'upcoming',
+        ]);
+
+        // Mark ONLY Jalalpur student
+        Mark::create([
+            'session_year_id' => $this->sessionYear->id,
+            'branch_id'       => $this->branch->id,
+            'exam_id'         => $annual->id,
+            'class_id'        => $this->classFive->id,
+            'section_id'      => $this->section->id,
+            'subject_id'      => $subFive->id,
+            'student_id'      => $jalalpurStu->id,
+            'written_mark'    => 90,
+            'total_mark'      => 90,
+            'letter_grade'    => 'A+',
+            'grade_point'     => 5.0,
+            'is_absent'       => 0,
+        ]);
+
+        // Jalalpur publishes Annual Exam 2026 WITHOUT explicit result_mode -> auto-defaults to 'combined'!
+        $this->actingAs($this->operator)
+            ->post(route('website.results.publish'), [
+                'branch_id' => $this->branch->id,
+                'exam_id'   => $annual->id,
+                'class_id'  => $this->classFive->id,
+            ])
+            ->assertRedirect(route('website.results.index', ['exam_id' => $annual->id, 'branch_id' => $this->branch->id]))
+            ->assertSessionHas('success');
+
+        $jalalpurPub = WebPublishedResult::where('branch_id', $this->branch->id)
+            ->where('exam_id', $annual->id)
+            ->where('class_id', $this->classFive->id)
+            ->firstOrFail();
+
+        $this->assertTrue($jalalpurPub->is_published);
+        $this->assertSame(WebPublishedResult::MODE_COMBINED, $jalalpurPub->result_mode);
+
+        // Admin toggles mode to 'single' cleanly via website.results.mode
+        $this->actingAs($this->operator)
+            ->post(route('website.results.mode'), [
+                'branch_id'   => $this->branch->id,
+                'exam_id'     => $annual->id,
+                'class_id'    => $this->classFive->id,
+                'result_mode' => 'single',
+            ])
+            ->assertRedirect(route('website.results.index', ['exam_id' => $annual->id, 'branch_id' => $this->branch->id]))
+            ->assertSessionHas('success');
+
+        $this->assertSame(WebPublishedResult::MODE_SINGLE, $jalalpurPub->fresh()->result_mode);
+
+        // Ekdanto has 0 marks so publishing Ekdanto Class Five is blocked cleanly
+        $this->actingAs($this->operator)
+            ->from(route('website.results.index', ['exam_id' => $annual->id, 'branch_id' => $ekdanto->id]))
+            ->post(route('website.results.publish'), [
+                'branch_id' => $ekdanto->id,
+                'exam_id'   => $annual->id,
+                'class_id'  => $this->classFive->id,
+            ])
+            ->assertRedirect(route('website.results.index', ['exam_id' => $annual->id, 'branch_id' => $ekdanto->id]))
+            ->assertSessionHasErrors('class_id');
+
+        // StudentPortalResultService branch isolation: even if Ekdanto student gets marks later,
+        // Jalalpur's publication row MUST NOT expose them on Ekdanto student's /portal!
+        Mark::create([
+            'session_year_id' => $this->sessionYear->id,
+            'branch_id'       => $ekdanto->id,
+            'exam_id'         => $annual->id,
+            'class_id'        => $this->classFive->id,
+            'section_id'      => $this->section->id,
+            'subject_id'      => $subFive->id,
+            'student_id'      => $ekdantoStu->id,
+            'written_mark'    => 85,
+            'total_mark'      => 85,
+            'letter_grade'    => 'A+',
+            'grade_point'     => 5.0,
+            'is_absent'       => 0,
+        ]);
+
+        $tokenJalalpur = $this->loginStudent($jalalpurStu, '203.0.113.91');
+        $tokenEkdanto = $this->loginStudent($ekdantoStu, '203.0.113.92');
+
+        $this->signedGet('/api/v1/website/student/results', ['X-MACS-Student-Token' => $tokenJalalpur])
+            ->assertStatus(200)
+            ->assertJsonPath('data.summary.totalExams', 1);
+
+        $this->signedGet('/api/v1/website/student/results', ['X-MACS-Student-Token' => $tokenEkdanto])
+            ->assertStatus(200)
+            ->assertJsonPath('data.summary.totalExams', 0)
+            ->assertJsonPath('data.summary.avgGpa', null);
+    }
 }

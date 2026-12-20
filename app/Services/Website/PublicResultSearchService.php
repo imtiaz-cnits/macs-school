@@ -2,6 +2,7 @@
 
 namespace App\Services\Website;
 
+use App\Models\Branch;
 use App\Models\Classes;
 use App\Models\Exam;
 use App\Models\Mark;
@@ -13,6 +14,13 @@ use App\Models\Website\WebPublishedResult;
 use App\Services\Results\AcademicProgressReportService;
 use Illuminate\Support\Collection;
 
+/**
+ * Strictly read-only public website result search and PDF dispatch service.
+ *
+ * Enforces multi-branch isolation (`branch_id`), fail-closed publication gates
+ * (`web_published_results.is_published = true`), and explicit `result_mode` dispatch
+ * (`single` A4 Portrait vs `combined` 3-Terms A4 Landscape).
+ */
 class PublicResultSearchService
 {
     public function __construct(
@@ -21,20 +29,28 @@ class PublicResultSearchService
     }
 
     /**
-     * Return cascading Session Year -> Published Exam/Term -> Published Class -> Sections
-     * strictly derived from `web_published_results` (`is_published = true`).
+     * Build published-only cascading filters grouped by active branch:
+     * `branches[] -> sessions[] -> exams[] -> classes[] -> sections[]`.
+     *
+     * Per Option 2A, ALL active branches are included (branches with 0 published results
+     * return `sessions: []`). Backwards-compatible top-level `sessions`, `defaultSessionId`,
+     * and `defaultExamId` mirror `defaultBranchId`.
      *
      * @return array{data: array<string, mixed>, meta: array<string, mixed>}
      */
     public function getPublishedFilters(): array
     {
+        $activeBranches = Branch::query()
+            ->orderBy('id')
+            ->get(['id', 'branch_name']);
+
         $publishedRows = WebPublishedResult::query()
             ->where('is_published', true)
             ->with(['exam.sessionYear:id,session_name'])
-            ->get(['id', 'exam_id', 'class_id', 'published_at']);
+            ->get(['id', 'branch_id', 'exam_id', 'class_id', 'result_mode', 'published_at']);
 
         if ($publishedRows->isEmpty()) {
-            return $this->emptyFilterResponse();
+            return $this->emptyFilterResponse($activeBranches);
         }
 
         $orderedClasses = Classes::query()->get(['id', 'class_name']);
@@ -45,17 +61,19 @@ class PublicResultSearchService
             $classNameMap[(int) $cls->id] = (string) $cls->class_name;
         }
 
+        $branchIds = $publishedRows->pluck('branch_id')->map(static fn ($v): int => (int) $v)->unique()->values()->all();
         $examIds = $publishedRows->pluck('exam_id')->map(static fn ($v): int => (int) $v)->unique()->values()->all();
         $classIds = $publishedRows->pluck('class_id')->map(static fn ($v): int => (int) $v)->unique()->values()->all();
         $includeInactive = (bool) config('website.public_results.include_inactive_students', true);
 
-        // Fetch distinct (exam_id, class_id, section_id) combinations that actually have marks
+        // Fetch distinct (branch_id, exam_id, class_id, section_id) combinations that actually have marks
         $markCombosQuery = Mark::query()
-            ->select('marks.exam_id', 'marks.class_id', 'marks.section_id')
+            ->select('marks.branch_id', 'marks.exam_id', 'marks.class_id', 'marks.section_id')
             ->join('exams', 'exams.id', '=', 'marks.exam_id')
             ->join('subjects', 'subjects.id', '=', 'marks.subject_id')
             ->join('students', 'students.id', '=', 'marks.student_id')
             ->whereColumn('marks.session_year_id', 'exams.session_year_id')
+            ->whereIn('marks.branch_id', $branchIds)
             ->whereIn('marks.exam_id', $examIds)
             ->whereIn('marks.class_id', $classIds)
             ->distinct();
@@ -67,22 +85,23 @@ class PublicResultSearchService
         $markCombos = $markCombosQuery->get();
 
         if ($markCombos->isEmpty()) {
-            return $this->emptyFilterResponse();
+            return $this->emptyFilterResponse($activeBranches);
         }
 
         $hasMarksLookup = [];
-        $sectionIdsByExamClass = [];
+        $sectionIdsByTriple = [];
         $allSectionIds = [];
 
         foreach ($markCombos as $combo) {
+            $bId = (int) $combo->branch_id;
             $eId = (int) $combo->exam_id;
             $cId = (int) $combo->class_id;
-            $pairKey = "{$eId}:{$cId}";
-            $hasMarksLookup[$pairKey] = true;
+            $tripleKey = "{$bId}:{$eId}:{$cId}";
+            $hasMarksLookup[$tripleKey] = true;
 
             if ($combo->section_id !== null) {
                 $sId = (int) $combo->section_id;
-                $sectionIdsByExamClass[$pairKey][$sId] = $sId;
+                $sectionIdsByTriple[$tripleKey][$sId] = $sId;
                 $allSectionIds[$sId] = $sId;
             }
         }
@@ -96,59 +115,78 @@ class PublicResultSearchService
                 ->get(['id', 'section_name'])
                 ->keyBy('id');
 
-        // Group published classes by session -> exam
-        $sessionBuckets = [];
+        $branchNameMap = [];
+        foreach ($activeBranches as $br) {
+            $branchNameMap[(int) $br->id] = (string) $br->branch_name;
+        }
+
+        // Group published classes by branch -> session -> exam
+        $sessionBucketsByBranch = [];
         $publishedClassCount = 0;
 
         foreach ($publishedRows as $pub) {
             $exam = $pub->exam;
-            if (!$exam instanceof Exam || !$exam->sessionYear instanceof SessionYear) {
+            $bId = (int) $pub->branch_id;
+            if (
+                !$exam instanceof Exam
+                || !$exam->sessionYear instanceof SessionYear
+                || !isset($branchNameMap[$bId])
+            ) {
                 continue;
             }
 
             $eId = (int) $exam->id;
             $cId = (int) $pub->class_id;
-            $pairKey = "{$eId}:{$cId}";
+            $tripleKey = "{$bId}:{$eId}:{$cId}";
 
-            if (!isset($hasMarksLookup[$pairKey]) || !isset($classNameMap[$cId])) {
+            if (!isset($hasMarksLookup[$tripleKey]) || !isset($classNameMap[$cId])) {
                 continue;
             }
 
             $sy = $exam->sessionYear;
             $syId = (int) $sy->id;
+            $rowMode = $pub->result_mode === WebPublishedResult::MODE_COMBINED
+                ? WebPublishedResult::MODE_COMBINED
+                : WebPublishedResult::MODE_SINGLE;
 
-            if (!isset($sessionBuckets[$syId])) {
-                $sessionBuckets[$syId] = [
+            if (!isset($sessionBucketsByBranch[$bId][$syId])) {
+                $sessionBucketsByBranch[$bId][$syId] = [
                     'id'    => $syId,
                     'name'  => (string) $sy->session_name,
                     'exams' => [],
                 ];
             }
 
-            if (!isset($sessionBuckets[$syId]['exams'][$eId])) {
+            if (!isset($sessionBucketsByBranch[$bId][$syId]['exams'][$eId])) {
                 $startDate = $exam->start_date instanceof \DateTimeInterface
                     ? $exam->start_date->format('Y-m-d')
                     : (is_string($exam->start_date) && trim($exam->start_date) !== ''
                         ? substr(trim($exam->start_date), 0, 10)
                         : null);
 
-                $sessionBuckets[$syId]['exams'][$eId] = [
+                $sessionBucketsByBranch[$bId][$syId]['exams'][$eId] = [
                     'id'          => $eId,
                     'name'        => (string) $exam->name,
+                    'resultMode'  => $rowMode,
                     'startDate'   => $startDate,
                     'publishedAt' => $pub->published_at?->toIso8601String(),
                     'classes'     => [],
                 ];
             } else {
+                // Promote exam resultMode to combined if any published class uses combined mode
+                if ($rowMode === WebPublishedResult::MODE_COMBINED) {
+                    $sessionBucketsByBranch[$bId][$syId]['exams'][$eId]['resultMode'] = WebPublishedResult::MODE_COMBINED;
+                }
+
                 // Keep the latest publishedAt timestamp across classes in the exam
-                $existingPub = $sessionBuckets[$syId]['exams'][$eId]['publishedAt'];
+                $existingPub = $sessionBucketsByBranch[$bId][$syId]['exams'][$eId]['publishedAt'];
                 $candidatePub = $pub->published_at?->toIso8601String();
                 if ($candidatePub !== null && ($existingPub === null || $candidatePub > $existingPub)) {
-                    $sessionBuckets[$syId]['exams'][$eId]['publishedAt'] = $candidatePub;
+                    $sessionBucketsByBranch[$bId][$syId]['exams'][$eId]['publishedAt'] = $candidatePub;
                 }
             }
 
-            $rawSecIds = array_values($sectionIdsByExamClass[$pairKey] ?? []);
+            $rawSecIds = array_values($sectionIdsByTriple[$tripleKey] ?? []);
             $sectionsPayload = [];
             foreach ($sectionsMap as $sec) {
                 if (in_array((int) $sec->id, $rawSecIds, true)) {
@@ -159,72 +197,104 @@ class PublicResultSearchService
                 }
             }
 
-            $sessionBuckets[$syId]['exams'][$eId]['classes'][] = [
-                'id'       => $cId,
-                'name'     => $classNameMap[$cId],
-                'sections' => $sectionsPayload,
-                '_order'   => $classOrderMap[$cId] ?? 999,
+            $sessionBucketsByBranch[$bId][$syId]['exams'][$eId]['classes'][] = [
+                'id'         => $cId,
+                'name'       => $classNameMap[$cId],
+                'resultMode' => $rowMode,
+                'sections'   => $sectionsPayload,
+                '_order'     => $classOrderMap[$cId] ?? 999,
             ];
             $publishedClassCount++;
         }
 
-        // Sort sessions descending (latest session first), exams descending (latest term first), classes Play->Ten
-        usort($sessionBuckets, static function (array $a, array $b): int {
-            $cmp = strcmp($b['name'], $a['name']);
-
-            return $cmp !== 0 ? $cmp : ($b['id'] <=> $a['id']);
-        });
-
-        $sessions = [];
+        $branchesPayload = [];
         $publishedExamCount = 0;
 
-        foreach ($sessionBuckets as $bucket) {
-            $examsList = array_values($bucket['exams']);
-            usort($examsList, static function (array $a, array $b): int {
-                $dateA = $a['startDate'] ?? '';
-                $dateB = $b['startDate'] ?? '';
-                $cmp = strcmp($dateB, $dateA);
+        foreach ($activeBranches as $br) {
+            $bId = (int) $br->id;
+            $sessionBuckets = $sessionBucketsByBranch[$bId] ?? [];
+
+            usort($sessionBuckets, static function (array $a, array $b): int {
+                $cmp = strcmp($b['name'], $a['name']);
 
                 return $cmp !== 0 ? $cmp : ($b['id'] <=> $a['id']);
             });
 
-            $cleanExams = [];
-            foreach ($examsList as $ex) {
-                if (empty($ex['classes'])) {
-                    continue;
-                }
+            $sessions = [];
+            foreach ($sessionBuckets as $bucket) {
+                $examsList = array_values($bucket['exams']);
+                usort($examsList, static function (array $a, array $b): int {
+                    $dateA = $a['startDate'] ?? '';
+                    $dateB = $b['startDate'] ?? '';
+                    $cmp = strcmp($dateB, $dateA);
 
-                usort($ex['classes'], static function (array $a, array $b): int {
-                    $cmp = $a['_order'] <=> $b['_order'];
-
-                    return $cmp !== 0 ? $cmp : ($a['id'] <=> $b['id']);
+                    return $cmp !== 0 ? $cmp : ($b['id'] <=> $a['id']);
                 });
 
-                $ex['classes'] = array_map(static fn (array $c): array => [
-                    'id'       => $c['id'],
-                    'name'     => $c['name'],
-                    'sections' => $c['sections'],
-                ], $ex['classes']);
+                $cleanExams = [];
+                foreach ($examsList as $ex) {
+                    if (empty($ex['classes'])) {
+                        continue;
+                    }
 
-                $cleanExams[] = $ex;
-                $publishedExamCount++;
+                    usort($ex['classes'], static function (array $a, array $b): int {
+                        $cmp = $a['_order'] <=> $b['_order'];
+
+                        return $cmp !== 0 ? $cmp : ($a['id'] <=> $b['id']);
+                    });
+
+                    $ex['classes'] = array_map(static fn (array $c): array => [
+                        'id'         => $c['id'],
+                        'name'       => $c['name'],
+                        'resultMode' => $c['resultMode'],
+                        'sections'   => $c['sections'],
+                    ], $ex['classes']);
+
+                    $cleanExams[] = $ex;
+                    $publishedExamCount++;
+                }
+
+                if (!empty($cleanExams)) {
+                    $sessions[] = [
+                        'id'    => $bucket['id'],
+                        'name'  => $bucket['name'],
+                        'exams' => $cleanExams,
+                    ];
+                }
             }
 
-            if (!empty($cleanExams)) {
-                $sessions[] = [
-                    'id'    => $bucket['id'],
-                    'name'  => $bucket['name'],
-                    'exams' => $cleanExams,
-                ];
-            }
+            $branchesPayload[] = [
+                'id'       => $bId,
+                'name'     => (string) $br->branch_name,
+                'sessions' => $sessions,
+            ];
         }
 
-        $defaultSessionId = $sessions[0]['id'] ?? null;
-        $defaultExamId = $sessions[0]['exams'][0]['id'] ?? null;
+        // Order branches with published results first (preserving ID order within each group)
+        usort($branchesPayload, static function (array $a, array $b): int {
+            $aHas = !empty($a['sessions']) ? 0 : 1;
+            $bHas = !empty($b['sessions']) ? 0 : 1;
+            if ($aHas !== $bHas) {
+                return $aHas <=> $bHas;
+            }
+
+            return $a['id'] <=> $b['id'];
+        });
+
+        $defaultBranch = collect($branchesPayload)->first(
+            static fn (array $br): bool => !empty($br['sessions'])
+        ) ?? ($branchesPayload[0] ?? null);
+
+        $defaultBranchId = $defaultBranch['id'] ?? null;
+        $defaultSessions = $defaultBranch['sessions'] ?? [];
+        $defaultSessionId = $defaultSessions[0]['id'] ?? null;
+        $defaultExamId = $defaultSessions[0]['exams'][0]['id'] ?? null;
 
         return [
             'data' => [
-                'sessions'         => $sessions,
+                'defaultBranchId'  => $defaultBranchId,
+                'branches'         => $branchesPayload,
+                'sessions'         => $defaultSessions,
                 'defaultSessionId' => $defaultSessionId,
                 'defaultExamId'    => $defaultExamId,
             ],
@@ -237,17 +307,18 @@ class PublicResultSearchService
     }
 
     /**
-     * Strictly resolve a single student's published exam result and render the official
-     * Academic Progress Report PDF binary (identical to ERP `/results/generate`).
+     * Strictly resolve a single student's published exam result inside the selected branch
+     * and stream either the Single-Term A4 Portrait PDF or Combined 3-Terms A4 Landscape PDF.
      *
-     * @return array{ok: true, pdf: string, filename: string, studentIdentity: string}|array{ok: false, status: int, code: string, error: string}
+     * @return array{ok: true, pdf: string, filename: string, studentIdentity: string, resultMode: string}|array{ok: false, status: int, code: string, error: string}
      */
     public function resolveAndGeneratePdf(
         int $sessionYearId,
         int $examId,
         int $classId,
         ?int $sectionId,
-        string $rawIdentifier
+        string $rawIdentifier,
+        ?int $branchId = null
     ): array {
         $identifier = $this->normalizeIdentifier($rawIdentifier);
         if ($identifier === '' || preg_match('/^[A-Z0-9-]{1,32}$/', $identifier) !== 1) {
@@ -263,21 +334,52 @@ class PublicResultSearchService
             return $this->notFoundResponse();
         }
 
-        // Strict fail-closed publication gate
-        $publishedRecord = WebPublishedResult::query()
-            ->where('exam_id', $examId)
-            ->where('class_id', $classId)
-            ->where('is_published', true)
-            ->first(['id', 'published_at']);
+        // Strict fail-closed publication gate keyed by (branch_id, exam_id, class_id)
+        if ($branchId !== null && $branchId > 0) {
+            $publishedRecord = WebPublishedResult::query()
+                ->where('branch_id', $branchId)
+                ->where('exam_id', $examId)
+                ->where('class_id', $classId)
+                ->where('is_published', true)
+                ->first(['id', 'branch_id', 'result_mode', 'published_at']);
 
-        if (!$publishedRecord instanceof WebPublishedResult) {
-            return $this->notFoundResponse();
+            if (!$publishedRecord instanceof WebPublishedResult) {
+                return $this->notFoundResponse();
+            }
+        } else {
+            // Backwards-compatible resolution ONLY when uniquely published in a single branch
+            $matchingRecords = WebPublishedResult::query()
+                ->where('exam_id', $examId)
+                ->where('class_id', $classId)
+                ->where('is_published', true)
+                ->get(['id', 'branch_id', 'result_mode', 'published_at']);
+
+            if ($matchingRecords->isEmpty()) {
+                return $this->notFoundResponse();
+            }
+
+            if ($matchingRecords->count() > 1) {
+                return [
+                    'ok'     => false,
+                    'status' => 422,
+                    'code'   => 'RESULT_BRANCH_REQUIRED',
+                    'error'  => 'Please select a branch to view this result.',
+                ];
+            }
+
+            $publishedRecord = $matchingRecords->first();
         }
 
-        // Pull distinct marked (student_id, section_id) pairs for this exact published (exam, class, session)
+        $effectiveBranchId = (int) $publishedRecord->branch_id;
+        $resultMode = $publishedRecord->result_mode === WebPublishedResult::MODE_COMBINED
+            ? WebPublishedResult::MODE_COMBINED
+            : WebPublishedResult::MODE_SINGLE;
+
+        // Pull distinct marked (student_id, section_id) pairs strictly inside this branch/exam/class/session
         $markedRows = Mark::query()
             ->select('marks.student_id', 'marks.section_id')
             ->join('subjects', 'subjects.id', '=', 'marks.subject_id')
+            ->where('marks.branch_id', $effectiveBranchId)
             ->where('marks.exam_id', $examId)
             ->where('marks.class_id', $classId)
             ->where('marks.session_year_id', $sessionYearId)
@@ -301,6 +403,7 @@ class PublicResultSearchService
 
         $studentsQuery = Student::query()
             ->with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
+            ->where('branch_id', $effectiveBranchId)
             ->whereIn('id', $studentIds);
 
         if (!$includeInactive) {
@@ -323,12 +426,12 @@ class PublicResultSearchService
             ->groupBy('student_id')
             ->map(static fn (Collection $group): ?StudentAcademicHistory => $group->first());
 
-        // Pass 1: Exact Student ID (`student_identity` — globally unique across school)
+        // Pass 1: Exact Student ID (`student_identity` — scoped to branch candidates)
         $matched = $candidates->filter(
             static fn (Student $s): bool => strtoupper(trim((string) $s->student_identity)) === $identifier
         )->values();
 
-        // Pass 2: Roll number lookup (if Pass 1 found 0 and input is numeric)
+        // Pass 2: Branch-scoped roll number lookup (eliminates cross-branch roll collisions)
         if ($matched->isEmpty() && preg_match('/^[0-9]{1,8}$/', $identifier) === 1) {
             $targetRollCanonical = $this->canonicalizeNumericRoll($identifier);
 
@@ -378,34 +481,53 @@ class PublicResultSearchService
             ? trim((string) $historyRow->roll_number)
             : null;
 
-        $report = $this->reportService->buildSingleStudentReport(
-            $student,
-            $exam,
-            $exam->sessionYear,
-            $classId,
-            $effectiveSectionId,
-            $effectiveRoll
-        );
-
-        if ($report === null) {
-            return $this->notFoundResponse();
-        }
-
         $publishDateFormatted = $publishedRecord->published_at
             ? $publishedRecord->published_at->copy()->timezone(config('app.timezone', 'Asia/Dhaka'))->format('d M, Y')
             : null;
 
-        $pdfBinary = $this->reportService->renderSingleReportPdfBinary($report, $publishDateFormatted);
-
         $safeIdentity = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $student->student_identity) ?: 'Student';
-        $safeExam = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $exam->name), '_') ?: 'Exam';
-        $filename = "MACS_Progress_Report_{$safeIdentity}_{$safeExam}.pdf";
+
+        if ($resultMode === WebPublishedResult::MODE_COMBINED) {
+            $report = $this->reportService->buildCombinedStudentReport(
+                $student,
+                $exam->sessionYear,
+                (int) $exam->id,
+                $classId,
+                $effectiveSectionId,
+                $effectiveRoll
+            );
+
+            if ($report === null) {
+                return $this->notFoundResponse();
+            }
+
+            $pdfBinary = $this->reportService->renderCombinedReportPdfBinary($report, $publishDateFormatted);
+            $filename = "progress-report-combined-3terms-{$safeIdentity}.pdf";
+        } else {
+            $report = $this->reportService->buildSingleStudentReport(
+                $student,
+                $exam,
+                $exam->sessionYear,
+                $classId,
+                $effectiveSectionId,
+                $effectiveRoll
+            );
+
+            if ($report === null) {
+                return $this->notFoundResponse();
+            }
+
+            $pdfBinary = $this->reportService->renderSingleReportPdfBinary($report, $publishDateFormatted);
+            $safeExam = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $exam->name), '_') ?: 'Exam';
+            $filename = "MACS_Progress_Report_{$safeIdentity}_{$safeExam}.pdf";
+        }
 
         return [
             'ok'              => true,
             'pdf'             => $pdfBinary,
             'filename'        => $filename,
             'studentIdentity' => (string) $student->student_identity,
+            'resultMode'      => $resultMode,
         ];
     }
 
@@ -439,12 +561,21 @@ class PublicResultSearchService
     }
 
     /**
+     * @param  Collection<int, Branch>  $activeBranches
      * @return array{data: array<string, mixed>, meta: array<string, mixed>}
      */
-    private function emptyFilterResponse(): array
+    private function emptyFilterResponse(Collection $activeBranches): array
     {
+        $branches = $activeBranches->map(static fn (Branch $br): array => [
+            'id'       => (int) $br->id,
+            'name'     => (string) $br->branch_name,
+            'sessions' => [],
+        ])->values()->all();
+
         return [
             'data' => [
+                'defaultBranchId'  => $branches[0]['id'] ?? null,
+                'branches'         => $branches,
                 'sessions'         => [],
                 'defaultSessionId' => null,
                 'defaultExamId'    => null,

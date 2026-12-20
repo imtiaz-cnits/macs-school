@@ -36,9 +36,14 @@
             'subjectCoveragePercent' => $r['subjectCoveragePercent'],
             'readinessStatus'        => $r['readinessStatus'],
             'isPublished'            => $r['isPublished'],
+            'resultMode'             => $r['resultMode'] ?? ($defaultResultMode ?? 'single'),
             'publishNote'            => $r['publishNote'] ?? '',
         ],
     ])->all();
+
+    $selectedBranchLabel = $selectedBranch
+        ? (string) $selectedBranch->branch_name
+        : 'Select Branch';
 
     $selectedSessionObj = $selectedSessionId
         ? $sessionYears->firstWhere('id', (int) $selectedSessionId)
@@ -55,6 +60,9 @@
 <div x-data="webResultPublishConsole({
         rows: @js($rowPayloads),
         examName: @js($selectedExam?->name ?? ''),
+        branchId: @js($selectedBranch ? (string) $selectedBranch->id : ''),
+        branchLabel: @js($selectedBranchLabel),
+        defaultResultMode: @js($defaultResultMode ?? 'single'),
         sessionId: @js($selectedSessionId ? (string) $selectedSessionId : ''),
         sessionLabel: @js($selectedSessionLabel),
         examId: @js($selectedExam ? (string) $selectedExam->id : ''),
@@ -105,13 +113,37 @@
     <!-- Filter Card (ERP Rule 7 Custom Alpine Dropdowns — Zero Native <select>) -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300 relative z-20">
         <form method="GET" action="{{ route('website.results.index') }}" x-ref="filterForm" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+            <input type="hidden" name="branch_id" :value="filterBranchId">
             <input type="hidden" name="session_year_id" :value="filterSessionId">
             <input type="hidden" name="exam_id" :value="filterExamId">
 
+            <!-- Branch Custom Dropdown -->
+            <div class="md:col-span-3 relative" @click.away="branchDropdownOpen = false" @keydown.escape.window="branchDropdownOpen = false">
+                <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">Branch</label>
+                <button type="button" @click="branchDropdownOpen = !branchDropdownOpen; sessionDropdownOpen = false; examDropdownOpen = false"
+                        :class="branchDropdownOpen ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                        class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                    <span class="truncate" x-text="filterBranchLabel"></span>
+                    <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="branchDropdownOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+
+                <div x-show="branchDropdownOpen" x-cloak x-transition
+                     class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto web-thin-scroll">
+                    @foreach($branches as $branchOption)
+                        <button type="button" @click="selectFilterBranch(@js((string) $branchOption->id), @js((string) $branchOption->branch_name))"
+                                class="w-full flex items-center justify-between px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer"
+                                :class="filterBranchId === @js((string) $branchOption->id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'">
+                            <span class="truncate">{{ $branchOption->branch_name }}</span>
+                            <svg x-show="filterBranchId === @js((string) $branchOption->id)" class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
             <!-- Session Year Custom Dropdown -->
-            <div class="md:col-span-4 relative" @click.away="sessionDropdownOpen = false" @keydown.escape.window="sessionDropdownOpen = false">
+            <div class="md:col-span-2 relative" @click.away="sessionDropdownOpen = false" @keydown.escape.window="sessionDropdownOpen = false">
                 <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">Session Year</label>
-                <button type="button" @click="sessionDropdownOpen = !sessionDropdownOpen; examDropdownOpen = false"
+                <button type="button" @click="sessionDropdownOpen = !sessionDropdownOpen; branchDropdownOpen = false; examDropdownOpen = false"
                         :class="sessionDropdownOpen ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
                         class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
                     <span class="truncate" x-text="filterSessionLabel"></span>
@@ -138,9 +170,9 @@
             </div>
 
             <!-- Examination Custom Dropdown -->
-            <div class="md:col-span-6 relative" @click.away="examDropdownOpen = false" @keydown.escape.window="examDropdownOpen = false">
+            <div class="md:col-span-5 relative" @click.away="examDropdownOpen = false" @keydown.escape.window="examDropdownOpen = false">
                 <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">Examination</label>
-                <button type="button" @click="examDropdownOpen = !examDropdownOpen; sessionDropdownOpen = false"
+                <button type="button" @click="examDropdownOpen = !examDropdownOpen; branchDropdownOpen = false; sessionDropdownOpen = false"
                         @if($exams->isEmpty()) disabled @endif
                         :class="examDropdownOpen ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
                         class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between text-sm font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left {{ $exams->isEmpty() ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer' }}">
@@ -176,6 +208,23 @@
     </div>
 
     @if($selectedExam && $matrix !== null)
+    @if(!($matrix['hasBranchSchedules'] ?? true) || ($summary['totalClasses'] > 0 && $summary['noMarksCount'] === $summary['totalClasses']))
+    <div class="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 px-5 py-3.5 flex items-start gap-3 text-xs text-amber-800 dark:text-amber-200">
+        <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <div class="font-medium leading-relaxed">
+            <strong>{{ $selectedBranch?->branch_name }}</strong>
+            @if(!($matrix['hasBranchSchedules'] ?? true))
+                currently has no branch-specific exam schedules configured (shared schedules will be used if available)
+            @endif
+            @if($summary['totalClasses'] > 0 && $summary['noMarksCount'] === $summary['totalClasses'])
+                @if(!($matrix['hasBranchSchedules'] ?? true)) and @endif
+                currently has <strong>0 marks entered</strong> for {{ $selectedExam->name }}. Classes will become publishable automatically once marks are recorded.
+            @endif
+        </div>
+    </div>
+    @endif
     <!-- KPI Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-between">
@@ -235,10 +284,15 @@
                         <circle cx="12" cy="8" r="6"/>
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>
                     </svg>
-                    <span>{{ $selectedExam->name }} — Class-Wise Readiness Matrix</span>
+                    <span>{{ $selectedExam->name }} — {{ $selectedBranch?->branch_name ?? 'Branch' }} Readiness Matrix</span>
                 </h2>
                 <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-                    Ready requires &ge; 80% active student coverage and all scheduled subjects entered. Unpublished classes remain strictly hidden from both Exam Results and Avg GPA on <code class="font-mono text-[11px]">/portal</code>.
+                    Ready requires &ge; 80% active student coverage and all scheduled subjects entered inside this branch.
+                    @if(($defaultResultMode ?? 'single') === 'combined')
+                        Default publish mode for this exam: <strong class="text-indigo-600 dark:text-indigo-300">Combined 3-Terms</strong> (override per class anytime).
+                    @else
+                        Default publish mode for this exam: <strong class="text-themeGreen">Single Term</strong>.
+                    @endif
                 </p>
             </div>
             @if(!$canManage)
@@ -330,10 +384,21 @@
 
                             <td class="py-0 px-0">
                                 @if($row['isPublished'])
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 border border-themeGreen/25">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-themeGreen"></span>
-                                        Published
-                                    </span>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 border border-themeGreen/25">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-themeGreen"></span>
+                                            Published
+                                        </span>
+                                        @if(($row['resultMode'] ?? 'single') === 'combined')
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/30">
+                                                Combined 3-Terms
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20">
+                                                Single Term
+                                            </span>
+                                        @endif
+                                    </div>
                                     <div class="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
                                         @if($row['publishedAtFormatted'])
                                             {{ $row['publishedAtFormatted'] }}
@@ -366,10 +431,27 @@
                                 @if(!$canManage)
                                     <span class="text-[11px] font-semibold text-gray-400">Read-Only</span>
                                 @elseif($row['isPublished'])
-                                    <button type="button" @click="openUnpublish({{ $row['classId'] }})"
-                                            class="h-8 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-all cursor-pointer">
-                                        Unpublish
-                                    </button>
+                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                        <form method="POST" action="{{ route('website.results.mode') }}" class="inline">
+                                            @csrf
+                                            <input type="hidden" name="branch_id" value="{{ $selectedBranch?->id }}">
+                                            <input type="hidden" name="exam_id" value="{{ $selectedExam->id }}">
+                                            <input type="hidden" name="class_id" value="{{ $row['classId'] }}">
+                                            <input type="hidden" name="result_mode" value="{{ ($row['resultMode'] ?? 'single') === 'combined' ? 'single' : 'combined' }}">
+                                            @if($selectedSessionId)
+                                            <input type="hidden" name="session_year_id" value="{{ $selectedSessionId }}">
+                                            @endif
+                                            <button type="submit"
+                                                    class="h-8 px-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-all cursor-pointer"
+                                                    title="Toggle publish mode between Single Term and Combined 3-Terms">
+                                                {{ ($row['resultMode'] ?? 'single') === 'combined' ? 'Use Single' : 'Use Combined' }}
+                                            </button>
+                                        </form>
+                                        <button type="button" @click="openUnpublish({{ $row['classId'] }})"
+                                                class="h-8 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-all cursor-pointer">
+                                            Unpublish
+                                        </button>
+                                    </div>
                                 @elseif($row['readinessStatus'] === 'no_marks')
                                     <button type="button" disabled
                                             class="h-8 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider border border-gray-200 dark:border-white/[0.06] bg-gray-100 dark:bg-themeDark text-gray-400 dark:text-gray-600 cursor-not-allowed">
@@ -457,8 +539,10 @@
 
                     <form method="POST" action="{{ route('website.results.publish') }}" class="flex-1 min-h-0 flex flex-col">
                         @csrf
+                        <input type="hidden" name="branch_id" value="{{ $selectedBranch?->id }}">
                         <input type="hidden" name="exam_id" value="{{ $selectedExam->id }}">
                         <input type="hidden" name="class_id" :value="activeRow?.classId ?? ''">
+                        <input type="hidden" name="result_mode" :value="publishMode">
                         @if($selectedSessionId)
                         <input type="hidden" name="session_year_id" value="{{ $selectedSessionId }}">
                         @endif
@@ -513,6 +597,27 @@
                                     </label>
                                 </div>
                             </template>
+
+                            <div>
+                                <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">
+                                    Public Website Result Format
+                                </label>
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <button type="button" @click="publishMode = 'single'"
+                                            :class="publishMode === 'single' ? 'border-themeBlue bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300' : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-600 dark:text-gray-400'"
+                                            class="h-11 px-3 rounded-xl border-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer">
+                                        Single Term
+                                    </button>
+                                    <button type="button" @click="publishMode = 'combined'"
+                                            :class="publishMode === 'combined' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300' : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-600 dark:text-gray-400'"
+                                            class="h-11 px-3 rounded-xl border-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer">
+                                        Combined 3-Terms
+                                    </button>
+                                </div>
+                                <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400 mt-1.5">
+                                    Annual / Final exams default to Combined 3-Terms (A4 Landscape PDF consolidating 1st, 2nd &amp; Annual Terms).
+                                </p>
+                            </div>
 
                             <div>
                                 <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">
@@ -583,6 +688,7 @@
 
                     <form method="POST" action="{{ route('website.results.unpublish') }}" class="flex-1 min-h-0 flex flex-col">
                         @csrf
+                        <input type="hidden" name="branch_id" value="{{ $selectedBranch?->id }}">
                         <input type="hidden" name="exam_id" value="{{ $selectedExam->id }}">
                         <input type="hidden" name="class_id" :value="activeRow?.classId ?? ''">
                         @if($selectedSessionId)
@@ -661,7 +767,9 @@
 
                     <form method="POST" action="{{ route('website.results.bulk-publish') }}" class="flex-1 min-h-0 flex flex-col">
                         @csrf
+                        <input type="hidden" name="branch_id" value="{{ $selectedBranch?->id }}">
                         <input type="hidden" name="exam_id" value="{{ $selectedExam->id }}">
+                        <input type="hidden" name="result_mode" :value="bulkMode">
                         @if($selectedSessionId)
                         <input type="hidden" name="session_year_id" value="{{ $selectedSessionId }}">
                         @endif
@@ -688,6 +796,24 @@
                                 Safety Guarantee: {{ $summary['incompleteCount'] }} incomplete class(es) and {{ $summary['noMarksCount'] }} no-marks class(es) will NOT be published.
                             </div>
                             @endif
+
+                            <div>
+                                <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">
+                                    Public Website Result Format
+                                </label>
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <button type="button" @click="bulkMode = 'single'"
+                                            :class="bulkMode === 'single' ? 'border-themeBlue bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300' : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-600 dark:text-gray-400'"
+                                            class="h-11 px-3 rounded-xl border-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer">
+                                        Single Term
+                                    </button>
+                                    <button type="button" @click="bulkMode = 'combined'"
+                                            :class="bulkMode === 'combined' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300' : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-600 dark:text-gray-400'"
+                                            class="h-11 px-3 rounded-xl border-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer">
+                                        Combined 3-Terms
+                                    </button>
+                                </div>
+                            </div>
 
                             <div>
                                 <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1.5 ml-0.5">
@@ -726,11 +852,15 @@ function webResultPublishConsole(config) {
     return {
         rows: config.rows || {},
         examName: config.examName || '',
+        defaultResultMode: config.defaultResultMode || 'single',
 
+        filterBranchId: config.branchId || '',
+        filterBranchLabel: config.branchLabel || 'Select Branch',
         filterSessionId: config.sessionId || '',
         filterSessionLabel: config.sessionLabel || 'All Session Years',
         filterExamId: config.examId || '',
         filterExamLabel: config.examLabel || 'No examinations found',
+        branchDropdownOpen: false,
         sessionDropdownOpen: false,
         examDropdownOpen: false,
 
@@ -738,6 +868,8 @@ function webResultPublishConsole(config) {
         unpublishModalOpen: false,
         bulkModalOpen: false,
         activeRow: null,
+        publishMode: config.defaultResultMode || 'single',
+        bulkMode: config.defaultResultMode || 'single',
         confirmIncomplete: false,
         note: '',
         bulkNote: '',
@@ -749,6 +881,15 @@ function webResultPublishConsole(config) {
             this.$watch('publishModalOpen', syncLock);
             this.$watch('unpublishModalOpen', syncLock);
             this.$watch('bulkModalOpen', syncLock);
+        },
+
+        selectFilterBranch(id, label) {
+            this.filterBranchId = id;
+            this.filterBranchLabel = label;
+            this.branchDropdownOpen = false;
+            this.$nextTick(() => {
+                this.$refs.filterForm?.submit();
+            });
         },
 
         selectFilterSession(id, label) {
@@ -780,6 +921,7 @@ function webResultPublishConsole(config) {
             const row = this.rows[classId];
             if (!row || row.readinessStatus === 'no_marks') return;
             this.activeRow = row;
+            this.publishMode = row.resultMode || this.defaultResultMode || 'single';
             this.confirmIncomplete = false;
             this.note = '';
             this.publishModalOpen = true;
@@ -794,6 +936,7 @@ function webResultPublishConsole(config) {
         },
 
         openBulkPublish() {
+            this.bulkMode = this.defaultResultMode || 'single';
             this.bulkNote = '';
             this.bulkModalOpen = true;
         },

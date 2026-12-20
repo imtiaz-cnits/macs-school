@@ -31,12 +31,14 @@ class StudentPortalResultService
                     $q->where('status', 'published');
                 }
             })
-            ->when($visibility === 'portal_published', static function ($q): void {
-                $q->whereExists(static function ($sub): void {
+            ->when($visibility === 'portal_published', static function ($q) use ($student): void {
+                $fallbackBranchId = (int) ($student->branch_id ?? 0);
+                $q->whereExists(static function ($sub) use ($fallbackBranchId): void {
                     $sub->select(DB::raw(1))
                         ->from('web_published_results as wpr')
                         ->whereColumn('wpr.exam_id', 'marks.exam_id')
                         ->whereColumn('wpr.class_id', 'marks.class_id')
+                        ->whereRaw('wpr.branch_id = COALESCE(marks.branch_id, ?)', [$fallbackBranchId])
                         ->where('wpr.is_published', true);
                 });
             })

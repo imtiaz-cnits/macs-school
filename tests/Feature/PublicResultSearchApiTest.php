@@ -326,10 +326,10 @@ class PublicResultSearchApiTest extends TestCase
         $this->addMark($examUnpublished, $stEightA, $subEight, 0);
 
         // Publish ONLY: Exam 2 -> Play & Eight (NOT Nine), Exam 1 -> Eight; leave Annual unpublished (even with is_published=false row)
-        WebPublishedResult::create(['exam_id' => $exam2->id, 'class_id' => $this->classEight->id, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id, 'publish_note' => 'SECRET INTERNAL NOTE']);
-        WebPublishedResult::create(['exam_id' => $exam2->id, 'class_id' => $this->classPlay->id, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
-        WebPublishedResult::create(['exam_id' => $exam1->id, 'class_id' => $this->classEight->id, 'is_published' => true, 'published_at' => now()->subDay(), 'published_by' => $this->admin->id]);
-        WebPublishedResult::create(['exam_id' => $examUnpublished->id, 'class_id' => $this->classEight->id, 'is_published' => false]);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $exam2->id, 'class_id' => $this->classEight->id, 'result_mode' => WebPublishedResult::MODE_SINGLE, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id, 'publish_note' => 'SECRET INTERNAL NOTE']);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $exam2->id, 'class_id' => $this->classPlay->id, 'result_mode' => WebPublishedResult::MODE_SINGLE, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $exam1->id, 'class_id' => $this->classEight->id, 'result_mode' => WebPublishedResult::MODE_SINGLE, 'is_published' => true, 'published_at' => now()->subDay(), 'published_by' => $this->admin->id]);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $examUnpublished->id, 'class_id' => $this->classEight->id, 'result_mode' => WebPublishedResult::MODE_COMBINED, 'is_published' => false]);
 
         $response = $this->signedGet('/api/v1/website/results/filters');
         $response->assertStatus(200);
@@ -342,14 +342,16 @@ class PublicResultSearchApiTest extends TestCase
         $this->assertStringNotContainsString('SECRET INTERNAL NOTE', $rawJson);
         $this->assertStringNotContainsString('Nine', $rawJson);
 
+        $this->assertSame($this->branch->id, $json['data']['defaultBranchId']);
         $this->assertSame($this->session2026->id, $json['data']['defaultSessionId']);
         $this->assertSame($exam2->id, $json['data']['defaultExamId']);
         $this->assertSame(2, $json['meta']['publishedExamCount']);
         $this->assertSame(3, $json['meta']['publishedClassCount']);
 
-        // Latest exam first (2nd Term before 1st Term)
+        // Latest exam first (2nd Term before 1st Term), with explicit resultMode
         $exams = $json['data']['sessions'][0]['exams'];
         $this->assertSame([$exam2->id, $exam1->id], array_column($exams, 'id'));
+        $this->assertSame(['single', 'single'], array_column($exams, 'resultMode'));
 
         // Classes ordered Play -> Eight inside Exam 2
         $exam2Classes = $exams[0]['classes'];
@@ -414,8 +416,10 @@ class PublicResultSearchApiTest extends TestCase
 
         // Publish ONLY examPublished for Class Eight
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $examPublished->id,
             'class_id'     => $this->classEight->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => now(),
             'published_by' => $this->admin->id,
@@ -527,8 +531,8 @@ class PublicResultSearchApiTest extends TestCase
         $this->addMark($exam, $playDup1, $subPlay, 91);
         $this->addMark($exam, $playDup2, $subPlay, 84);
 
-        WebPublishedResult::create(['exam_id' => $exam->id, 'class_id' => $this->classEight->id, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
-        WebPublishedResult::create(['exam_id' => $exam->id, 'class_id' => $this->classPlay->id, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $exam->id, 'class_id' => $this->classEight->id, 'result_mode' => WebPublishedResult::MODE_SINGLE, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
+        WebPublishedResult::create(['branch_id' => $this->branch->id, 'exam_id' => $exam->id, 'class_id' => $this->classPlay->id, 'result_mode' => WebPublishedResult::MODE_SINGLE, 'is_published' => true, 'published_at' => now(), 'published_by' => $this->admin->id]);
 
         // 1. Class Eight Roll 1 WITHOUT sectionId -> 409 RESULT_AMBIGUOUS_ROLL
         $ambiguousCrossSection = $this->signedPost('/api/v1/website/results/report-pdf', [
@@ -719,5 +723,229 @@ class PublicResultSearchApiTest extends TestCase
             'scope' => 'results',
         ])->assertRedirect();
         $assertWebhookSent(['results-filters'], ['/']);
+    }
+
+    public function test_multi_branch_roll_disambiguation_combined_annual_pdf_and_branch_isolated_merit(): void
+    {
+        $ekdanto = Branch::create([
+            'branch_name' => 'Ekdanto Branch',
+            'status'      => 'Active',
+            'user_id'     => $this->admin->id,
+        ]);
+
+        // Unrelated empty branch to prove Option 2A returns ALL active branches with sessions: []
+        $emptyBranch = Branch::create([
+            'branch_name' => 'Future Campus Branch',
+            'status'      => 'Active',
+            'user_id'     => $this->admin->id,
+        ]);
+
+        $exam1 = Exam::create([
+            'name'            => '1st Term Exam 2026',
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => null,
+            'start_date'      => '2026-04-01',
+            'status'          => 'upcoming',
+        ]);
+        $exam2 = Exam::create([
+            'name'            => '2nd Term Exam 2026',
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => null,
+            'start_date'      => '2026-08-01',
+            'status'          => 'upcoming',
+        ]);
+        $annual = Exam::create([
+            'name'            => 'Annual Exam 2026',
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => null,
+            'start_date'      => '2026-11-25',
+            'status'          => 'upcoming',
+        ]);
+
+        $subEight = $this->createSubjectAndSchedule($this->classEight, 'গণিত', 'MAT-801');
+
+        // Same class + same roll_number = 1 in BOTH Jalalpur and Ekdanto!
+        $jalalpurStu1 = $this->createStudent($this->classEight, $this->sectionA, [
+            'student_identity' => '26120J80001',
+            'roll_number'      => '1',
+            'branch_id'        => $this->branch->id,
+        ]);
+        $jalalpurStu2 = $this->createStudent($this->classEight, $this->sectionA, [
+            'student_identity' => '26120J80002',
+            'roll_number'      => '2',
+            'branch_id'        => $this->branch->id,
+        ]);
+        $ekdantoStu1 = $this->createStudent($this->classEight, $this->sectionA, [
+            'student_identity' => '26120E80001',
+            'roll_number'      => '1',
+            'branch_id'        => $ekdanto->id,
+        ]);
+
+        // Jalalpur marks across all 3 terms (Stu1 = 80+82+84 = 246, Stu2 = 70+72+74 = 216)
+        foreach ([[$exam1, 80], [$exam2, 82], [$annual, 84]] as [$ex, $score]) {
+            Mark::create([
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branch->id,
+                'exam_id'         => $ex->id,
+                'class_id'        => $this->classEight->id,
+                'section_id'      => $this->sectionA->id,
+                'subject_id'      => $subEight->id,
+                'student_id'      => $jalalpurStu1->id,
+                'ct_mark'         => 10,
+                'mcq_mark'        => 20,
+                'written_mark'    => $score - 30,
+                'total_mark'      => $score,
+                'letter_grade'    => $score >= 80 ? 'A+' : 'A',
+                'grade_point'     => $score >= 80 ? 5.0 : 4.0,
+                'is_absent'       => 0,
+            ]);
+            Mark::create([
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $this->branch->id,
+                'exam_id'         => $ex->id,
+                'class_id'        => $this->classEight->id,
+                'section_id'      => $this->sectionA->id,
+                'subject_id'      => $subEight->id,
+                'student_id'      => $jalalpurStu2->id,
+                'ct_mark'         => 10,
+                'mcq_mark'        => 20,
+                'written_mark'    => $score - 40,
+                'total_mark'      => $score - 10,
+                'letter_grade'    => 'A',
+                'grade_point'     => 4.0,
+                'is_absent'       => 0,
+            ]);
+        }
+
+        // Orphan mark for a deleted exam_id (must NEVER leak into Combined report)
+        Mark::create([
+            'session_year_id' => $this->session2026->id,
+            'branch_id'       => $this->branch->id,
+            'exam_id'         => 9999,
+            'class_id'        => $this->classEight->id,
+            'section_id'      => $this->sectionA->id,
+            'subject_id'      => $subEight->id,
+            'student_id'      => $jalalpurStu1->id,
+                'ct_mark'     => 10,
+                'mcq_mark'    => 20,
+                'written_mark'=> 69,
+                'total_mark'  => 99,
+                'letter_grade'=> 'A+',
+                'grade_point' => 5.0,
+                'is_absent'   => 0,
+        ]);
+
+        // Ekdanto student has higher marks (98 in every term) — must NEVER inflate Jalalpur's Top/Merit/Enrolment!
+        foreach ([[$exam1, 98], [$exam2, 98], [$annual, 98]] as [$ex, $score]) {
+            Mark::create([
+                'session_year_id' => $this->session2026->id,
+                'branch_id'       => $ekdanto->id,
+                'exam_id'         => $ex->id,
+                'class_id'        => $this->classEight->id,
+                'section_id'      => $this->sectionA->id,
+                'subject_id'      => $subEight->id,
+                'student_id'      => $ekdantoStu1->id,
+                'ct_mark'         => 10,
+                'mcq_mark'        => 20,
+                'written_mark'    => $score - 30,
+                'total_mark'      => $score,
+                'letter_grade'    => 'A+',
+                'grade_point'     => 5.0,
+                'is_absent'       => 0,
+            ]);
+        }
+
+        // Publish ONLY Annual Exam 2026 as COMBINED for Jalalpur & Ekdanto (1st & 2nd Term NOT published individually!)
+        $annualPublishedAt = \Carbon\Carbon::create(2026, 12, 20, 11, 30, 0, 'Asia/Dhaka');
+        WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
+            'exam_id'      => $annual->id,
+            'class_id'     => $this->classEight->id,
+            'result_mode'  => WebPublishedResult::MODE_COMBINED,
+            'is_published' => true,
+            'published_at' => $annualPublishedAt,
+            'published_by' => $this->admin->id,
+        ]);
+        WebPublishedResult::create([
+            'branch_id'    => $ekdanto->id,
+            'exam_id'      => $annual->id,
+            'class_id'     => $this->classEight->id,
+            'result_mode'  => WebPublishedResult::MODE_COMBINED,
+            'is_published' => true,
+            'published_at' => $annualPublishedAt,
+            'published_by' => $this->admin->id,
+        ]);
+
+        // 1. Filters include ALL active branches (even Future Campus Branch with sessions: []) and resultMode = combined
+        $filtersRes = $this->signedGet('/api/v1/website/results/filters');
+        $filtersRes->assertStatus(200);
+        $filtersJson = $filtersRes->json();
+
+        $this->assertSame($this->branch->id, $filtersJson['data']['defaultBranchId']);
+        $branchesById = collect($filtersJson['data']['branches'])->keyBy('id');
+        $this->assertTrue($branchesById->has($this->branch->id));
+        $this->assertTrue($branchesById->has($ekdanto->id));
+        $this->assertTrue($branchesById->has($emptyBranch->id));
+        $this->assertSame([], $branchesById->get($emptyBranch->id)['sessions']);
+        $this->assertSame('combined', $branchesById->get($this->branch->id)['sessions'][0]['exams'][0]['resultMode']);
+
+        // 2. Capture Combined view data for Publish Date + Branch isolation assertions
+        $capturedReports = [];
+        $capturedDates = [];
+        \Illuminate\Support\Facades\View::composer('pages.results.marksheet_combined_pdf', static function ($view) use (&$capturedReports, &$capturedDates): void {
+            $capturedReports[] = $view->getData()['reports'][0] ?? null;
+            $capturedDates[] = $view->getData()['publishDateFormatted'] ?? null;
+        });
+
+        // 3. Cross-branch roll=1 WITHOUT branchId fails closed with 422 RESULT_BRANCH_REQUIRED
+        $this->signedPost('/api/v1/website/results/report-pdf', [
+            'sessionYearId' => $this->session2026->id,
+            'examId'        => $annual->id,
+            'classId'       => $this->classEight->id,
+            'identifier'    => '1',
+        ], ['X-Forwarded-Client-IP' => '203.0.113.80'])
+            ->assertStatus(422)
+            ->assertJson(['code' => 'RESULT_BRANCH_REQUIRED']);
+
+        // 4. Jalalpur branchId + roll=1 returns Jalalpur student's Combined 3-Terms PDF (zero 409 collision!)
+        $jalalpurPdf = $this->signedPost('/api/v1/website/results/report-pdf', [
+            'branchId'      => $this->branch->id,
+            'sessionYearId' => $this->session2026->id,
+            'examId'        => $annual->id,
+            'classId'       => $this->classEight->id,
+            'identifier'    => '1',
+            'disposition'   => 'attachment',
+        ], ['X-Forwarded-Client-IP' => '203.0.113.81']);
+
+        $jalalpurPdf->assertStatus(200);
+        $this->assertSame('combined', $jalalpurPdf->headers->get('X-Result-Mode'));
+        $this->assertStringContainsString('progress-report-combined-3terms-26120J80001.pdf', (string) $jalalpurPdf->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $jalalpurPdf->getContent());
+
+        $jReport = end($capturedReports);
+        $this->assertSame('20 Dec, 2026', end($capturedDates));
+        $this->assertSame('26120J80001', $jReport['student']->student_identity);
+        // Jalalpur cohort ONLY = 2 (NOT 3 with Ekdanto!), Top combined = 246 (NOT 294 from Ekdanto!), orphan mark 99 excluded
+        $this->assertSame(2, $jReport['totalClassStudents']);
+        $this->assertEquals(246.0, $jReport['combinedSubjectResults'][0]['final']['total']);
+        $this->assertEquals(246.0, $jReport['combinedSubjectResults'][0]['final']['top_mark']);
+        $this->assertSame(1, $jReport['examMerits'][0]['class_wise']);
+
+        // 5. Ekdanto branchId + roll=1 returns Ekdanto student's Combined 3-Terms PDF
+        $ekdantoPdf = $this->signedPost('/api/v1/website/results/report-pdf', [
+            'branchId'      => $ekdanto->id,
+            'sessionYearId' => $this->session2026->id,
+            'examId'        => $annual->id,
+            'classId'       => $this->classEight->id,
+            'identifier'    => '1',
+        ], ['X-Forwarded-Client-IP' => '203.0.113.82']);
+
+        $ekdantoPdf->assertStatus(200);
+        $this->assertSame('combined', $ekdantoPdf->headers->get('X-Result-Mode'));
+        $eReport = end($capturedReports);
+        $this->assertSame('26120E80001', $eReport['student']->student_identity);
+        $this->assertSame(1, $eReport['totalClassStudents']);
+        $this->assertEquals(294.0, $eReport['combinedSubjectResults'][0]['final']['total']);
+        $this->assertEquals(294.0, $eReport['combinedSubjectResults'][0]['final']['top_mark']);
     }
 }

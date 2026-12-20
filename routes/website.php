@@ -60,6 +60,7 @@ Route::get('/results', [WebResultPublishController::class, 'index'])
 
 Route::middleware('macs.permission:website.results.manage')->group(function (): void {
     Route::post('/results/publish', [WebResultPublishController::class, 'publish'])->name('results.publish');
+    Route::post('/results/mode', [WebResultPublishController::class, 'updateMode'])->name('results.mode');
     Route::post('/results/unpublish', [WebResultPublishController::class, 'unpublish'])->name('results.unpublish');
     Route::post('/results/bulk-publish', [WebResultPublishController::class, 'bulkPublish'])->name('results.bulk-publish');
 });

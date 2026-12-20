@@ -42,6 +42,7 @@ class PublicResultApiController extends Controller
     public function reportPdf(Request $request): Response|JsonResponse
     {
         $validator = Validator::make($request->all(), [
+            'branchId'      => ['nullable', 'integer', 'min:1', 'exists:branches,id'],
             'sessionYearId' => ['required', 'integer', 'min:1'],
             'examId'        => ['required', 'integer', 'min:1'],
             'classId'       => ['required', 'integer', 'min:1'],
@@ -66,7 +67,8 @@ class PublicResultApiController extends Controller
             (int) $validated['examId'],
             (int) $validated['classId'],
             isset($validated['sectionId']) ? (int) $validated['sectionId'] : null,
-            (string) $validated['identifier']
+            (string) $validated['identifier'],
+            isset($validated['branchId']) ? (int) $validated['branchId'] : null
         );
 
         if (!$result['ok']) {
@@ -78,11 +80,13 @@ class PublicResultApiController extends Controller
 
         $pdfBinary = $result['pdf'];
         $filename = $result['filename'];
+        $resultMode = $result['resultMode'] ?? 'single';
 
         return response($pdfBinary, 200, array_merge(self::PRIVATE_NO_STORE_HEADERS, [
             'Content-Type'        => 'application/pdf',
             'Content-Length'      => (string) strlen($pdfBinary),
             'Content-Disposition' => sprintf('%s; filename="%s"', $disposition, $filename),
+            'X-Result-Mode'       => $resultMode,
         ]));
     }
 }

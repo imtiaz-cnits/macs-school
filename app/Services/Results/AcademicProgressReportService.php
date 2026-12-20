@@ -72,9 +72,9 @@ class AcademicProgressReportService
 
         $branchId = $displayStudent->branch_id ? (int) $displayStudent->branch_id : null;
         $schedules = $this->getClassSchedules($effectiveClassId, $branchId);
-        $topMarks = $this->getClassTopMarks((int) $sessionYear->id, $effectiveClassId, (int) $exam->id);
-        $totalClassStudents = $this->getTotalClassStudents($effectiveClassId, (int) $sessionYear->id, (int) $exam->id);
-        $meritMap = $this->getClassMeritMap((int) $sessionYear->id, $effectiveClassId, (int) $exam->id, true);
+        $topMarks = $this->getClassTopMarks((int) $sessionYear->id, $effectiveClassId, (int) $exam->id, $branchId);
+        $totalClassStudents = $this->getTotalClassStudents($effectiveClassId, (int) $sessionYear->id, (int) $exam->id, $branchId);
+        $meritMap = $this->getClassMeritMap((int) $sessionYear->id, $effectiveClassId, (int) $exam->id, true, $branchId);
 
         return $this->buildSingleReportData(
             $displayStudent,
@@ -273,6 +273,535 @@ class AcademicProgressReportService
         return $this->renderSingleReportPdf([$report], $publishDateFormatted)->output();
     }
 
+    /**
+     * Resolve the 3 terminal exams strictly inside a single `session_year_id`.
+     * Never calls `Exam::all()`, preventing future cross-session collisions.
+     *
+     * @return array{exam1: ?Exam, exam2: ?Exam, exam3: ?Exam}
+     */
+    public function resolveSessionTermExams(int $sessionYearId, ?int $preferredFinalExamId = null): array
+    {
+        $sessionExams = Exam::query()
+            ->where('session_year_id', $sessionYearId)
+            ->orderBy('id')
+            ->get();
+
+        if ($sessionExams->isEmpty()) {
+            return ['exam1' => null, 'exam2' => null, 'exam3' => null];
+        }
+
+        $exam3 = null;
+        if ($preferredFinalExamId !== null && $preferredFinalExamId > 0) {
+            $exam3 = $sessionExams->firstWhere('id', $preferredFinalExamId);
+        }
+        if (!$exam3 instanceof Exam) {
+            $exam3 = $sessionExams->first(
+                static fn (Exam $e): bool => stripos((string) $e->name, 'annual') !== false
+                    || stripos((string) $e->name, '3rd') !== false
+            ) ?? $sessionExams->first(
+                static fn (Exam $e): bool => stripos((string) $e->name, 'final') !== false
+            );
+        }
+
+        $exam3Id = $exam3 instanceof Exam ? (int) $exam3->id : null;
+
+        $exam1 = $sessionExams->first(
+            static fn (Exam $e): bool => (int) $e->id !== $exam3Id
+                && stripos((string) $e->name, '1st') !== false
+                && stripos((string) $e->name, 'term') !== false
+        ) ?? $sessionExams->first(
+            static fn (Exam $e): bool => (int) $e->id !== $exam3Id
+                && stripos((string) $e->name, '1st') !== false
+        );
+
+        $exam1Id = $exam1 instanceof Exam ? (int) $exam1->id : null;
+
+        $exam2 = $sessionExams->first(
+            static fn (Exam $e): bool => (int) $e->id !== $exam3Id
+                && (int) $e->id !== $exam1Id
+                && stripos((string) $e->name, '2nd') !== false
+                && stripos((string) $e->name, 'term') !== false
+        ) ?? $sessionExams->first(
+            static fn (Exam $e): bool => (int) $e->id !== $exam3Id
+                && (int) $e->id !== $exam1Id
+                && stripos((string) $e->name, '2nd') !== false
+        );
+
+        $usedIds = array_values(array_filter([
+            $exam1 instanceof Exam ? (int) $exam1->id : null,
+            $exam2 instanceof Exam ? (int) $exam2->id : null,
+            $exam3 instanceof Exam ? (int) $exam3->id : null,
+        ]));
+
+        foreach ($sessionExams as $candidate) {
+            if (in_array((int) $candidate->id, $usedIds, true)) {
+                continue;
+            }
+            if (!$exam1 instanceof Exam) {
+                $exam1 = $candidate;
+                $usedIds[] = (int) $candidate->id;
+            } elseif (!$exam2 instanceof Exam) {
+                $exam2 = $candidate;
+                $usedIds[] = (int) $candidate->id;
+            } elseif (!$exam3 instanceof Exam) {
+                $exam3 = $candidate;
+                $usedIds[] = (int) $candidate->id;
+            }
+        }
+
+        return [
+            'exam1' => $exam1 instanceof Exam ? $exam1 : null,
+            'exam2' => $exam2 instanceof Exam ? $exam2 : null,
+            'exam3' => $exam3 instanceof Exam ? $exam3 : null,
+        ];
+    }
+
+    /**
+     * Resolve `[exam1Id, exam2Id, exam3Id]` strictly within the given `session_year_id`.
+     *
+     * @return array{0: int, 1: int, 2: int}
+     */
+    public function resolveSessionTermExamIds(int $sessionYearId, ?int $preferredFinalExamId = null): array
+    {
+        $terms = $this->resolveSessionTermExams($sessionYearId, $preferredFinalExamId);
+
+        return [
+            $terms['exam1'] ? (int) $terms['exam1']->id : 0,
+            $terms['exam2'] ? (int) $terms['exam2']->id : 0,
+            $terms['exam3'] ? (int) $terms['exam3']->id : 0,
+        ];
+    }
+
+    /**
+     * Build a complete single-student Combined 3-Terms Academic Progress Report payload,
+     * strictly branch-scoped and supporting historical/promoted/inactive student records.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function buildCombinedStudentReport(
+        Student $student,
+        SessionYear $sessionYear,
+        ?int $preferredFinalExamId = null,
+        ?int $historicalClassId = null,
+        ?int $historicalSectionId = null,
+        ?string $historicalRollNumber = null
+    ): ?array {
+        $displayStudent = clone $student;
+        $displayStudent->loadMissing(['schoolClass', 'branch', 'section', 'shift', 'sessionYear']);
+
+        $effectiveClassId = $historicalClassId ?? (int) $displayStudent->class_id;
+
+        if ($historicalClassId !== null && (int) $displayStudent->class_id !== $historicalClassId) {
+            $historicalClass = Classes::withoutGlobalScope('custom_order')->find($historicalClassId);
+            if ($historicalClass instanceof Classes) {
+                $displayStudent->class_id = $historicalClassId;
+                $displayStudent->setRelation('schoolClass', $historicalClass);
+            }
+        }
+
+        if ($historicalSectionId !== null && (int) ($displayStudent->section_id ?? 0) !== $historicalSectionId) {
+            $historicalSection = Section::find($historicalSectionId);
+            if ($historicalSection instanceof Section) {
+                $displayStudent->section_id = $historicalSectionId;
+                $displayStudent->setRelation('section', $historicalSection);
+            }
+        }
+
+        if ($historicalRollNumber !== null && trim($historicalRollNumber) !== '') {
+            $displayStudent->roll_number = trim($historicalRollNumber);
+        }
+
+        $branchId = $displayStudent->branch_id ? (int) $displayStudent->branch_id : null;
+        $terms = $this->resolveSessionTermExams((int) $sessionYear->id, $preferredFinalExamId);
+        $exam1 = $terms['exam1'];
+        $exam2 = $terms['exam2'];
+        $exam3 = $terms['exam3'];
+
+        $exam1Id = $exam1 ? (int) $exam1->id : 0;
+        $exam2Id = $exam2 ? (int) $exam2->id : 0;
+        $exam3Id = $exam3 ? (int) $exam3->id : 0;
+        $validExamIds = array_values(array_filter([$exam1Id, $exam2Id, $exam3Id]));
+
+        if (empty($validExamIds)) {
+            return null;
+        }
+
+        $schedules = $this->getClassSchedules($effectiveClassId, $branchId);
+        $topMarksTerm3 = $exam3Id > 0
+            ? $this->getClassTopMarks((int) $sessionYear->id, $effectiveClassId, $exam3Id, $branchId)
+            : collect();
+        $combinedTopMarks = $this->getClassCombinedTopMarks(
+            (int) $sessionYear->id,
+            $effectiveClassId,
+            $validExamIds,
+            $branchId
+        );
+        $cohortFallbackExamId = $exam3Id > 0 ? $exam3Id : ($exam2Id > 0 ? $exam2Id : $exam1Id);
+        $totalClassStudents = $this->getTotalClassStudents(
+            $effectiveClassId,
+            (int) $sessionYear->id,
+            $cohortFallbackExamId,
+            $branchId
+        );
+
+        $meritMaps = [];
+        foreach ([$exam1Id, $exam2Id, $exam3Id] as $termId) {
+            if ($termId > 0) {
+                $meritMaps[$termId] = $this->getClassMeritMap(
+                    (int) $sessionYear->id,
+                    $effectiveClassId,
+                    $termId,
+                    true,
+                    $branchId
+                );
+            }
+        }
+
+        return $this->buildCombinedReportData(
+            $displayStudent,
+            $sessionYear,
+            $exam1,
+            $exam2,
+            $exam3,
+            $schedules,
+            $topMarksTerm3,
+            $combinedTopMarks,
+            $totalClassStudents,
+            $this->resolveLogoPath(),
+            $this->resolveSignaturePath(),
+            $meritMaps,
+            null,
+            null,
+            null,
+            false,
+            $effectiveClassId,
+            $branchId
+        );
+    }
+
+    /**
+     * Build combined 3-term student report data package (exact parity with ERP `/results/generate`).
+     * Filters marks strictly to the 3 resolved term exams (preventing orphan mark leakage)
+     * and scopes merit calculations to `$classIdOverride` & `$branchId`.
+     *
+     * @param  mixed  $schedules
+     * @param  mixed  $topMarksTerm3
+     * @param  mixed  $combinedTopMarks
+     * @return array<string, mixed>|null
+     */
+    public function buildCombinedReportData(
+        Student $student,
+        SessionYear $sessionYear,
+        ?Exam $exam1,
+        ?Exam $exam2,
+        ?Exam $exam3,
+        $schedules,
+        $topMarksTerm3,
+        $combinedTopMarks,
+        int $totalClassStudents,
+        string $logoSrc,
+        string $signatureSrc,
+        array $meritMaps = [],
+        ?Collection $preloadedMarks = null,
+        ?Collection $preloadedSubjects = null,
+        ?Subject $preloadedSbaSubject = null,
+        bool $sbaSubjectResolved = false,
+        ?int $classIdOverride = null,
+        ?int $branchId = null
+    ): ?array {
+        $exam1Id = $exam1 ? (int) $exam1->id : 0;
+        $exam2Id = $exam2 ? (int) $exam2->id : 0;
+        $exam3Id = $exam3 ? (int) $exam3->id : 0;
+        $validTermExamIds = array_values(array_filter([$exam1Id, $exam2Id, $exam3Id]));
+
+        if (empty($validTermExamIds)) {
+            return null;
+        }
+
+        $effectiveClassId = $classIdOverride ?? (int) $student->class_id;
+        $effectiveBranchId = $branchId !== null && $branchId > 0
+            ? $branchId
+            : ($student->branch_id ? (int) $student->branch_id : null);
+
+        if ($preloadedMarks !== null) {
+            $allStudentMarks = $preloadedMarks
+                ->filter(static fn ($m): bool => in_array((int) $m->exam_id, $validTermExamIds, true))
+                ->values();
+        } else {
+            $allStudentMarks = Mark::with('subject')
+                ->where('student_id', $student->id)
+                ->where('session_year_id', $sessionYear->id)
+                ->whereIn('exam_id', $validTermExamIds)
+                ->when($classIdOverride !== null, static fn ($q) => $q->where('class_id', $classIdOverride))
+                ->whereHas('subject')
+                ->get();
+        }
+
+        if ($allStudentMarks->isEmpty()) {
+            return null;
+        }
+
+        $marks1 = $allStudentMarks->where('exam_id', $exam1Id)->keyBy('subject_id');
+        $marks2 = $allStudentMarks->where('exam_id', $exam2Id)->keyBy('subject_id');
+        $marks3 = $allStudentMarks->where('exam_id', $exam3Id)->keyBy('subject_id');
+
+        $subjectIds = $allStudentMarks->pluck('subject_id')->unique();
+
+        // Ensure S.B.A is present in subjects list if scheduled for class
+        if (isset($schedules)) {
+            foreach ($schedules as $sSubId => $sch) {
+                $schSub = $sch->subject
+                    ?? ($preloadedSubjects ? $preloadedSubjects->get($sSubId) : null)
+                    ?? ($sbaSubjectResolved ? null : Subject::find($sSubId));
+                if ($schSub && stripos((string) $schSub->subject_name, 'S.B.A') !== false) {
+                    if (!$subjectIds->contains($sSubId)) {
+                        $subjectIds->push($sSubId);
+                    }
+                }
+            }
+        }
+        if ($preloadedSbaSubject && !$subjectIds->contains($preloadedSbaSubject->id) && isset($schedules[$preloadedSbaSubject->id])) {
+            $subjectIds->push($preloadedSbaSubject->id);
+        }
+
+        if ($preloadedSubjects !== null) {
+            $subjects = $preloadedSubjects->only($subjectIds->all());
+            $missingIds = $subjectIds->diff($subjects->keys());
+            if ($missingIds->isNotEmpty()) {
+                $extra = Subject::whereIn('id', $missingIds->all())->get()->keyBy('id');
+                $subjects = $subjects->union($extra);
+            }
+        } else {
+            $subjects = Subject::whereIn('id', $subjectIds)->get()->keyBy('id');
+        }
+
+        $combinedSubjectResults = [];
+        $grandTotalMarks = 0;
+        $totalGradePoints = 0;
+        $hasFailed = false;
+
+        $term1TotalMarks = 0.0;
+        $term2TotalMarks = 0.0;
+        $term3TotalMarks = 0.0;
+
+        $term1GradePoints = 0.0;
+        $term2GradePoints = 0.0;
+        $term3GradePoints = 0.0;
+
+        $term1GradedCount = 0;
+        $term2GradedCount = 0;
+        $term3GradedCount = 0;
+
+        $term1HasFailed = false;
+        $term2HasFailed = false;
+        $term3HasFailed = false;
+
+        foreach ($subjects as $subId => $subject) {
+            $m1 = $marks1->get($subId);
+            $m2 = $marks2->get($subId);
+            $m3 = $marks3->get($subId);
+
+            $fullMark = isset($schedules[$subId]) ? (float) $schedules[$subId]->full_marks : 100.00;
+            if ($fullMark <= 0) {
+                $fullMark = 100.00;
+            }
+
+            $t1Total = $m1 ? (float) $m1->total_mark : 0.00;
+            $t2Total = $m2 ? (float) $m2->total_mark : 0.00;
+            $t3Total = $m3 ? (float) $m3->total_mark : 0.00;
+
+            $term1Grade = $this->getGradeAndPoint($t1Total, $fullMark);
+            $term2Grade = $this->getGradeAndPoint($t2Total, $fullMark);
+            $term3Grade = $this->getGradeAndPoint($t3Total, $fullMark);
+
+            $finalTotal = $t1Total + $t2Total + $t3Total;
+            $finalFullMarks = $fullMark * 3;
+            $finalGradeInfo = $this->getGradeAndPoint($finalTotal, $finalFullMarks);
+
+            $hasAnyMarks = ($m1 !== null || $m2 !== null || $m3 !== null);
+            if ($hasAnyMarks && $finalGradeInfo['grade'] === 'F') {
+                $hasFailed = true;
+            }
+
+            $term1TotalMarks += $t1Total;
+            $term2TotalMarks += $t2Total;
+            $term3TotalMarks += $t3Total;
+
+            if ($m1 !== null) {
+                $term1GradedCount++;
+                $term1GradePoints += $term1Grade['point'];
+                if ($term1Grade['grade'] === 'F') {
+                    $term1HasFailed = true;
+                }
+            }
+            if ($m2 !== null) {
+                $term2GradedCount++;
+                $term2GradePoints += $term2Grade['point'];
+                if ($term2Grade['grade'] === 'F') {
+                    $term2HasFailed = true;
+                }
+            }
+            if ($m3 !== null) {
+                $term3GradedCount++;
+                $term3GradePoints += $term3Grade['point'];
+                if ($term3Grade['grade'] === 'F') {
+                    $term3HasFailed = true;
+                }
+            }
+
+            $combinedSubjectResults[] = [
+                'subject_name' => self::formatSubjectName($subject->subject_name),
+                'full_marks'   => (int) $fullMark,
+                'term1'        => [
+                    'ct'           => $m1 ? (float) $m1->ct_mark : 0.00,
+                    'mt'           => $m1 ? (float) $m1->mcq_mark : 0.00,
+                    'terminal'     => $m1 ? (float) $m1->written_mark : 0.00,
+                    'total'        => $t1Total,
+                    'letter_grade' => $term1Grade['grade'],
+                    'grade_point'  => $term1Grade['point'],
+                ],
+                'term2'        => [
+                    'ct'           => $m2 ? (float) $m2->ct_mark : 0.00,
+                    'mt'           => $m2 ? (float) $m2->mcq_mark : 0.00,
+                    'terminal'     => $m2 ? (float) $m2->written_mark : 0.00,
+                    'total'        => $t2Total,
+                    'letter_grade' => $term2Grade['grade'],
+                    'grade_point'  => $term2Grade['point'],
+                ],
+                'term3'        => [
+                    'ct'           => $m3 ? (float) $m3->ct_mark : 0.00,
+                    'mt'           => $m3 ? (float) $m3->mcq_mark : 0.00,
+                    'terminal'     => $m3 ? (float) $m3->written_mark : 0.00,
+                    'total'        => $t3Total,
+                    'letter_grade' => $term3Grade['grade'],
+                    'grade_point'  => $term3Grade['point'],
+                    'top_mark'     => (float) ($topMarksTerm3[$subId] ?? $t3Total),
+                ],
+                'final'        => [
+                    'total'        => $finalTotal,
+                    'letter_grade' => $finalGradeInfo['grade'],
+                    'grade_point'  => $finalGradeInfo['point'],
+                    'top_mark'     => (float) ($combinedTopMarks[$subId] ?? $finalTotal),
+                ],
+            ];
+
+            $grandTotalMarks += $finalTotal;
+            $totalGradePoints += $finalGradeInfo['point'];
+        }
+
+        // Preserve exact existing ERP Combined CGPA denominator for 100% parity
+        $subjectCount = count($combinedSubjectResults);
+        $cgpa = (!$hasFailed && $subjectCount > 0) ? round($totalGradePoints / $subjectCount, 2) : 0.00;
+        $finalGrade = $hasFailed ? 'F' : $this->getFinalGrade($cgpa);
+        $remark = $this->getRemark($cgpa, $hasFailed);
+
+        $term1HasMarks = $term1GradedCount > 0;
+        $term2HasMarks = $term2GradedCount > 0;
+        $term3HasMarks = $term3GradedCount > 0;
+
+        $term1Cgpa = ($term1HasMarks && !$term1HasFailed) ? round($term1GradePoints / $term1GradedCount, 2) : 0.00;
+        $term1FinalGrade = $term1HasMarks ? ($term1HasFailed ? 'F' : $this->getFinalGrade($term1Cgpa)) : '-';
+
+        $term2Cgpa = ($term2HasMarks && !$term2HasFailed) ? round($term2GradePoints / $term2GradedCount, 2) : 0.00;
+        $term2FinalGrade = $term2HasMarks ? ($term2HasFailed ? 'F' : $this->getFinalGrade($term2Cgpa)) : '-';
+
+        $term3Cgpa = ($term3HasMarks && !$term3HasFailed) ? round($term3GradePoints / $term3GradedCount, 2) : 0.00;
+        $term3FinalGrade = $term3HasMarks ? ($term3HasFailed ? 'F' : $this->getFinalGrade($term3Cgpa)) : '-';
+
+        $examMerits = [];
+        $activeTerms = [
+            ['exam' => $exam3, 'id' => $exam3Id],
+            ['exam' => $exam2, 'id' => $exam2Id],
+            ['exam' => $exam1, 'id' => $exam1Id],
+        ];
+
+        foreach ($activeTerms as $t) {
+            if (!$t['exam']) {
+                continue;
+            }
+            $termMeritMap = $meritMaps[$t['id']] ?? null;
+            $pos = $this->calculateMeritPositions(
+                (int) $sessionYear->id,
+                $effectiveBranchId,
+                $effectiveClassId,
+                $t['id'],
+                (int) $student->id,
+                $student->section_id,
+                $student->shift_id,
+                $termMeritMap,
+                $classIdOverride !== null
+            );
+            $examMerits[] = [
+                'exam_name'    => $t['exam']->name,
+                'section_wise' => $pos['section_wise'],
+                'shift_wise'   => $pos['shift_wise'],
+                'class_wise'   => $pos['class_wise'],
+                'working_days' => '',
+                'present'      => '',
+                'absent'       => '',
+            ];
+        }
+
+        $photoSrc = $this->resolveStudentPhotoPath($student);
+
+        return [
+            'student'                => $student,
+            'sessionYear'            => $sessionYear,
+            'finalExamName'          => $exam3 ? $exam3->name : 'Annual Exam',
+            'combinedSubjectResults' => $combinedSubjectResults,
+            'grandTotalMarks'        => $grandTotalMarks,
+            'term1TotalMarks'        => $term1TotalMarks,
+            'term2TotalMarks'        => $term2TotalMarks,
+            'term3TotalMarks'        => $term3TotalMarks,
+            'term1HasMarks'          => $term1HasMarks,
+            'term2HasMarks'          => $term2HasMarks,
+            'term3HasMarks'          => $term3HasMarks,
+            'term1Cgpa'              => $term1Cgpa,
+            'term1FinalGrade'        => $term1FinalGrade,
+            'term2Cgpa'              => $term2Cgpa,
+            'term2FinalGrade'        => $term2FinalGrade,
+            'term3Cgpa'              => $term3Cgpa,
+            'term3FinalGrade'        => $term3FinalGrade,
+            'cgpa'                   => $cgpa,
+            'finalGrade'             => $finalGrade,
+            'remark'                 => $remark,
+            'examMerits'             => $examMerits,
+            'totalClassStudents'     => $totalClassStudents,
+            'logoSrc'                => $logoSrc,
+            'photoSrc'               => $photoSrc,
+            'signatureSrc'           => $signatureSrc,
+        ];
+    }
+
+    /**
+     * Render one or more Combined 3-Terms report packages using the exact ERP A4 Landscape template.
+     *
+     * @param  list<array<string, mixed>>  $reports
+     */
+    public function renderCombinedReportPdf(array $reports, ?string $publishDateFormatted = null): DomPdfInstance
+    {
+        $resolvedPublishDate = ($publishDateFormatted !== null && trim($publishDateFormatted) !== '')
+            ? trim($publishDateFormatted)
+            : Carbon::now('Asia/Dhaka')->format('d M, Y');
+
+        $data = array_merge([
+            'reports'              => $reports,
+            'publishDateFormatted' => $resolvedPublishDate,
+        ], self::getFontPaths());
+
+        return Pdf::loadView('pages.results.marksheet_combined_pdf', $data)->setPaper('a4', 'landscape');
+    }
+
+    /**
+     * Render a single-student Combined 3-Terms report package directly to raw PDF binary bytes.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    public function renderCombinedReportPdfBinary(array $report, ?string $publishDateFormatted = null): string
+    {
+        return $this->renderCombinedReportPdf([$report], $publishDateFormatted)->output();
+    }
+
     public function getClassSchedules(int $classId, ?int $branchId = null): Collection
     {
         $schedules = ExamSchedule::with('subject')
@@ -291,32 +820,61 @@ class AcademicProgressReportService
         return $schedules;
     }
 
-    public function getClassTopMarks(int $sessionYearId, int $classId, int $examId): Collection
+    public function getClassTopMarks(int $sessionYearId, int $classId, int $examId, ?int $branchId = null): Collection
     {
         return Mark::where('session_year_id', $sessionYearId)
             ->where('class_id', $classId)
             ->where('exam_id', $examId)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->whereHas('subject')
             ->groupBy('subject_id')
             ->selectRaw('subject_id, MAX(total_mark) as top_mark')
             ->pluck('top_mark', 'subject_id');
     }
 
-    public function getTotalClassStudents(int $classId, int $sessionYearId, ?int $examId = null): int
+    /**
+     * Branch-scoped combined 3-term highest total marks per subject.
+     *
+     * @param  array<int, int|string|null>  $examIds
+     * @return array<int, float>
+     */
+    public function getClassCombinedTopMarks(int $sessionYearId, int $classId, array $examIds, ?int $branchId = null): array
+    {
+        $validExamIds = array_values(array_filter(array_map('intval', $examIds)));
+        if (empty($validExamIds)) {
+            return [];
+        }
+
+        return Mark::where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->whereIn('exam_id', $validExamIds)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
+            ->whereHas('subject')
+            ->groupBy('student_id', 'subject_id')
+            ->selectRaw('subject_id, SUM(total_mark) as sum_total')
+            ->get()
+            ->groupBy('subject_id')
+            ->map(static fn (Collection $group): float => (float) $group->max('sum_total'))
+            ->all();
+    }
+
+    public function getTotalClassStudents(int $classId, int $sessionYearId, ?int $examId = null, ?int $branchId = null): int
     {
         $activeCount = Student::where('status', 'Active')
             ->where('class_id', $classId)
             ->where('session_year_id', $sessionYearId)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->count();
 
         if ($activeCount > 0 || $examId === null) {
             return $activeCount;
         }
 
-        // Post-promotion historical cohort fallback: count distinct marked students in that exam/class
+        // Post-promotion historical cohort fallback: count distinct marked students in that exam/class/branch
         return (int) Mark::where('session_year_id', $sessionYearId)
             ->where('class_id', $classId)
             ->where('exam_id', $examId)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->distinct('student_id')
             ->count('student_id');
     }
@@ -410,7 +968,8 @@ class AcademicProgressReportService
         ?int $sessionYearId,
         ?int $classId,
         ?int $examId,
-        bool $fallbackToMarkedCohort = false
+        bool $fallbackToMarkedCohort = false,
+        ?int $branchId = null
     ): array {
         if (!$examId || !$classId || !$sessionYearId) {
             return [];
@@ -419,6 +978,7 @@ class AcademicProgressReportService
         $allMarks = Mark::where('session_year_id', $sessionYearId)
             ->where('class_id', $classId)
             ->where('exam_id', $examId)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->whereHas('subject')
             ->get();
 
@@ -429,6 +989,7 @@ class AcademicProgressReportService
         $students = Student::where('status', 'Active')
             ->where('class_id', $classId)
             ->where('session_year_id', $sessionYearId)
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->get();
 
         $usingMarkedFallback = false;
@@ -547,7 +1108,8 @@ class AcademicProgressReportService
             $sessionYearId ? (int) $sessionYearId : null,
             $classId ? (int) $classId : null,
             $examId ? (int) $examId : null,
-            $fallbackToMarkedCohort
+            $fallbackToMarkedCohort,
+            $branchId !== null && (int) $branchId > 0 ? (int) $branchId : null
         );
 
         return $map[$studentId] ?? ['class_wise' => '-', 'section_wise' => '-', 'shift_wise' => '-'];

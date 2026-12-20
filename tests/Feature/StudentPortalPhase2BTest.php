@@ -483,17 +483,21 @@ class StudentPortalPhase2BTest extends TestCase
             ->assertJsonPath('data.summary.avgGpa', null)
             ->assertJsonPath('data.exams', []);
 
-        // Publish both exams for this student's class in web_published_results
+        // Publish both exams for this student's branch/class in web_published_results
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $examUpcoming->id,
             'class_id'     => $this->schoolClass->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => now(),
             'published_by' => $this->operator->id,
         ]);
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $examPublished->id,
             'class_id'     => $this->schoolClass->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => now(),
             'published_by' => $this->operator->id,
@@ -829,15 +833,19 @@ class StudentPortalPhase2BTest extends TestCase
         ]);
 
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $examA->id,
             'class_id'     => $this->schoolClass->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => now(),
             'published_by' => $this->operator->id,
         ]);
         WebPublishedResult::create([
+            'branch_id'    => $this->branch->id,
             'exam_id'      => $examB->id,
             'class_id'     => $this->schoolClass->id,
+            'result_mode'  => WebPublishedResult::MODE_SINGLE,
             'is_published' => true,
             'published_at' => now(),
             'published_by' => $this->operator->id,
