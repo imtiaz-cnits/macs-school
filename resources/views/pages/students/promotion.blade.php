@@ -733,11 +733,32 @@
         </div>
     </div>
 
-    <!-- Directory / Preview Table Card (Rule 9 Borderless) -->
-    <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm overflow-hidden">
+    <!-- Directory / Preview Table Card (Rule 9 Standardized Borderless Layout) -->
+    <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
 
-        <!-- Table Toolbar -->
-        <div class="p-4 sm:p-5 border-b border-gray-100 dark:border-white/[0.06] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <!-- Card Header Strip (Matches SMS Report & Teachers Directory) -->
+        <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-sm font-black uppercase tracking-wider text-gray-800 dark:text-white flex items-center gap-2">
+                <svg class="w-4 h-4 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.3">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/>
+                </svg>
+                <span>Promotion Preview Directory</span>
+            </h2>
+            <div class="flex flex-wrap items-center gap-2">
+                <template x-if="hasLoaded && resolvedBasisLabel">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider whitespace-nowrap" x-text="resolvedBasisLabel"></span>
+                </template>
+                <template x-if="hasLoaded && counts.excluded_inactive > 0">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-black uppercase tracking-wider tabular-nums whitespace-nowrap" x-text="counts.excluded_inactive + ' Inactive Excluded'"></span>
+                </template>
+                <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] text-xs font-mono font-bold text-gray-600 dark:text-gray-300 tabular-nums whitespace-nowrap">
+                    <span x-text="hasLoaded ? filteredStudents().length : 0"></span>&nbsp;student(s)
+                </span>
+            </div>
+        </div>
+
+        <!-- Toolbar Seam -->
+        <div class="px-6 py-3.5 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/40 dark:bg-themeDark/20 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
             <!-- Search + Status Tabs -->
             <div class="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
                 <div class="relative w-full sm:w-72 shrink-0">
@@ -745,7 +766,7 @@
                         type="text"
                         x-model="searchQuery"
                         placeholder="Search name, ID, or roll..."
-                        class="w-full h-10 pl-9 pr-3.5 text-xs font-semibold bg-gray-50/70 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all"
+                        class="w-full h-10 pl-9 pr-3.5 text-xs font-semibold bg-white dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all"
                     >
                     <svg class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                 </div>
@@ -757,8 +778,8 @@
                             @click="statusFilter = tab.key"
                             :class="statusFilter === tab.key
                                 ? 'bg-themeBlue text-white border-themeBlue shadow-sm'
-                                : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/[0.08] hover:border-themeBlue/50'"
-                            class="px-3 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider transition-all whitespace-nowrap tabular-nums"
+                                : 'bg-white dark:bg-themeDark text-gray-600 dark:text-gray-300 border-gray-200/80 dark:border-white/[0.08] hover:border-themeBlue/50'"
+                            class="px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap tabular-nums cursor-pointer"
                             x-text="tab.label + ' (' + tab.count + ')'"
                         ></button>
                     </template>
@@ -770,21 +791,21 @@
                 <button
                     type="button"
                     @click="selectAllPassed()"
-                    class="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-themeGreen/15 border border-emerald-200 dark:border-themeGreen/30 text-[10px] font-black uppercase tracking-wider text-themeGreen dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-themeGreen/25 transition-colors whitespace-nowrap"
+                    class="h-9 px-3 rounded-lg bg-emerald-50 dark:bg-themeGreen/15 border border-themeGreen/25 text-[10px] font-black uppercase tracking-wider text-themeGreen dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-themeGreen/25 transition-colors whitespace-nowrap cursor-pointer"
                 >
                     Select Passed
                 </button>
                 <button
                     type="button"
                     @click="selectAllActive()"
-                    class="px-3 py-2 rounded-xl bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/25 text-[10px] font-black uppercase tracking-wider text-themeBlue dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-themeBlue/25 transition-colors whitespace-nowrap"
+                    class="h-9 px-3 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider text-themeBlue dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-themeBlue/25 transition-colors whitespace-nowrap cursor-pointer"
                 >
                     Select All
                 </button>
                 <button
                     type="button"
                     @click="clearSelection()"
-                    class="px-3 py-2 rounded-xl bg-gray-100 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-[10px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10 transition-colors whitespace-nowrap"
+                    class="h-9 px-3 rounded-lg bg-white dark:bg-themeDark border border-gray-200/80 dark:border-white/[0.08] text-[10px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
                 >
                     Clear
                 </button>
@@ -792,16 +813,16 @@
                     type="button"
                     x-show="manualOverrideCount > 0 && actionMode === 'promote'"
                     @click="resetCustomRolls()"
-                    class="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-colors whitespace-nowrap"
+                    class="h-9 px-3 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 transition-colors whitespace-nowrap cursor-pointer tabular-nums"
                     x-text="'Reset Custom (' + manualOverrideCount + ')'"
                 ></button>
             </div>
         </div>
 
         <!-- Table Content -->
-        <div class="overflow-x-auto">
-            <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0">
-                <table class="w-full text-left border-collapse table">
+        <div class="px-6 pb-3 pt-1">
+            <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 !rounded-none overflow-x-auto">
+                <table class="w-full text-left border-collapse table [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-3 [&>thead>tr>th]:!px-4 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-1 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-3.5 [&>tbody>tr>td]:!px-4 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-1 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/70 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                     <thead>
                         <tr class="!bg-transparent">
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 w-12 text-center">
@@ -811,122 +832,137 @@
                                     :disabled="!hasLoaded || filteredStudents().length === 0"
                                     @change="toggleAllFiltered($event.target.checked)"
                                     aria-label="Select all visible students"
-                                    class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-themeBlue focus:ring-themeBlue cursor-pointer disabled:opacity-40"
+                                    class="w-4 h-4 rounded-md border-2 border-gray-300 dark:border-gray-600 text-themeBlue focus:ring-4 focus:ring-themeBlue/10 cursor-pointer disabled:opacity-40"
                                 >
                             </th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] text-center w-20">Merit</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] min-w-[230px]">Student Profile</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] min-w-[190px]">Last Result</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] text-center w-28">Old Roll</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] text-center w-44" x-text="actionMode === 'graduate' ? 'Target Status' : 'New Roll'"></th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-400 uppercase tracking-[0.2em] text-right w-32">Action</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center w-20 whitespace-nowrap">Merit</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[260px]">Student Profile</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[200px]">Last Result</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center min-w-[220px] whitespace-nowrap" x-text="actionMode === 'graduate' ? 'Roll &amp; Status' : 'Roll Transition (Old → New)'"></th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right w-32 whitespace-nowrap">Action</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-100 dark:divide-white/[0.05]">
 
-                        <!-- Skeleton Loading Rows -->
-                        <template x-if="isLoading">
-                            <template x-for="sk in 6" :key="'sk-' + sk">
-                                <tr class="animate-pulse">
-                                    <td class="text-center"><div class="h-4 w-4 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded"></div></td>
-                                    <td class="text-center"><div class="h-4 w-10 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
-                                    <td>
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-700/60 shrink-0"></div>
-                                            <div class="space-y-1.5">
-                                                <div class="h-3.5 w-36 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
-                                                <div class="h-2.5 w-24 bg-gray-100 dark:bg-gray-800/80 rounded-md"></div>
-                                            </div>
+                    <!-- Skeleton Loading Rows (Rule 9) -->
+                    <tbody x-show="isLoading" x-cloak>
+                        <template x-for="sk in 6" :key="'sk-' + sk">
+                            <tr class="animate-pulse">
+                                <td class="text-center"><div class="h-4 w-4 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded"></div></td>
+                                <td class="text-center"><div class="h-6 w-10 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-lg"></div></td>
+                                <td>
+                                    <div class="flex items-center gap-3.5">
+                                        <div class="w-11 h-11 rounded-xl bg-gray-200 dark:bg-gray-700/60 shrink-0"></div>
+                                        <div class="space-y-2">
+                                            <div class="h-4 w-36 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
+                                            <div class="h-3 w-44 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
                                         </div>
-                                    </td>
-                                    <td><div class="h-6 w-28 bg-gray-200 dark:bg-gray-700/60 rounded-full"></div></td>
-                                    <td class="text-center"><div class="h-4 w-8 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
-                                    <td class="text-center"><div class="h-9 w-24 mx-auto bg-gray-200 dark:bg-gray-700/60 rounded-xl"></div></td>
-                                    <td class="text-right"><div class="h-6 w-16 ml-auto bg-gray-200 dark:bg-gray-700/60 rounded-full"></div></td>
-                                </tr>
-                            </template>
-                        </template>
-
-                        <!-- Initial Prompt State -->
-                        <template x-if="!isLoading && !hasLoaded">
-                            <tr>
-                                <td colspan="7" class="!py-14 text-center">
-                                    <div class="max-w-sm mx-auto space-y-2.5">
-                                        <div class="w-12 h-12 mx-auto rounded-2xl bg-sky-50 dark:bg-themeBlue/15 text-themeBlue flex items-center justify-center">
-                                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4.5h14.25M3 9h9.75M3 13.5h5.25m5.25-.75L17.25 9m0 0L21 12.75M17.25 9v12"/></svg>
-                                        </div>
-                                        <h3 class="text-sm font-black text-gray-900 dark:text-white">Ready to Rank & Promote</h3>
-                                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Select the current branch, session, and class above, then click <strong>Load Students</strong> to generate the verified merit list.</p>
                                     </div>
                                 </td>
-                            </tr>
-                        </template>
-
-                        <!-- Empty Result State -->
-                        <template x-if="!isLoading && hasLoaded && filteredStudents().length === 0">
-                            <tr>
-                                <td colspan="7" class="!py-12 text-center">
-                                    <div class="max-w-sm mx-auto space-y-2">
-                                        <h3 class="text-sm font-black text-gray-900 dark:text-white" x-text="students.length === 0 ? 'No Active Students Found' : 'No Matching Students'"></h3>
-                                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                                            <span x-show="students.length === 0 && counts.excluded_inactive > 0" x-text="counts.excluded_inactive + ' inactive/graduated student(s) in this cohort were automatically excluded.'"></span>
-                                            <span x-show="students.length === 0 && counts.excluded_inactive === 0">Try choosing a different branch, session, class, or section.</span>
-                                            <span x-show="students.length > 0">Clear the search query or switch the result filter tab.</span>
-                                        </p>
+                                <td>
+                                    <div class="space-y-2">
+                                        <div class="h-5 w-28 bg-gray-200 dark:bg-gray-700/60 rounded-lg"></div>
+                                        <div class="h-3 w-24 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
                                     </div>
                                 </td>
+                                <td>
+                                    <div class="flex items-center justify-center gap-2">
+                                        <div class="h-8 w-10 bg-gray-200 dark:bg-gray-700/60 rounded-lg"></div>
+                                        <div class="h-3 w-4 bg-gray-200 dark:bg-gray-700/60 rounded"></div>
+                                        <div class="h-9 w-20 bg-gray-200 dark:bg-gray-700/60 rounded-xl"></div>
+                                    </div>
+                                </td>
+                                <td class="text-right"><div class="h-6 w-20 ml-auto bg-gray-200 dark:bg-gray-700/60 rounded-lg"></div></td>
                             </tr>
                         </template>
+                    </tbody>
 
-                        <!-- Student Rows -->
+                    <!-- Initial Prompt State -->
+                    <tbody x-show="!isLoading && !hasLoaded">
+                        <tr>
+                            <td colspan="6" class="!py-16 !px-6 text-center">
+                                <div class="w-16 h-16 rounded-2xl bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] flex items-center justify-center mx-auto mb-4 text-themeBlue">
+                                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.7">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 4.5h14.25M3 9h9.75M3 13.5h5.25m5.25-.75L17.25 9m0 0L21 12.75M17.25 9v12"/>
+                                    </svg>
+                                </div>
+                                <h3 class="text-lg font-black text-gray-900 dark:text-white tracking-tight">Ready to Rank &amp; Promote</h3>
+                                <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto">
+                                    Select the current branch, session, and class above, then click <strong class="text-gray-700 dark:text-gray-200">Load Students</strong> to generate the verified merit list.
+                                </p>
+                            </td>
+                        </tr>
+                    </tbody>
+
+                    <!-- Empty Result State -->
+                    <tbody x-show="!isLoading && hasLoaded && filteredStudents().length === 0" x-cloak>
+                        <tr>
+                            <td colspan="6" class="!py-16 !px-6 text-center">
+                                <div class="w-16 h-16 rounded-2xl bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] flex items-center justify-center mx-auto mb-4 text-gray-400 dark:text-gray-500">
+                                    <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                    </svg>
+                                </div>
+                                <h3 class="text-lg font-black text-gray-900 dark:text-white tracking-tight" x-text="students.length === 0 ? 'No Active Students Found' : 'No Matching Students'"></h3>
+                                <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto">
+                                    <span x-show="students.length === 0 && counts.excluded_inactive > 0" x-text="counts.excluded_inactive + ' inactive/graduated student(s) in this cohort were automatically excluded.'"></span>
+                                    <span x-show="students.length === 0 && counts.excluded_inactive === 0">Try choosing a different branch, session, class, or section.</span>
+                                    <span x-show="students.length > 0">Clear the search query or switch the result filter tab.</span>
+                                </p>
+                            </td>
+                        </tr>
+                    </tbody>
+
+                    <!-- Student Rows -->
+                    <tbody x-show="!isLoading && hasLoaded && filteredStudents().length > 0" x-cloak>
                         <template x-for="student in filteredStudents()" :key="'row-' + student.id">
                             <tr
                                 class="hover:bg-gray-50/70 dark:hover:bg-themeDark/35 transition-colors"
-                                :class="!student.selected ? 'opacity-70' : ''"
+                                :class="!student.selected ? 'opacity-75' : ''"
                             >
                                 <!-- Checkbox -->
-                                <td class="text-center">
+                                <td class="text-center align-middle">
                                     <input
                                         type="checkbox"
                                         :checked="student.selected"
                                         @change="toggleStudent(student, $event.target.checked)"
                                         :aria-label="'Select ' + student.student_name"
-                                        class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-themeBlue focus:ring-themeBlue cursor-pointer"
+                                        class="w-4 h-4 rounded-md border-2 border-gray-300 dark:border-gray-600 text-themeBlue focus:ring-4 focus:ring-themeBlue/10 cursor-pointer"
                                     >
                                 </td>
 
                                 <!-- Merit Rank -->
-                                <td class="text-center font-mono font-black text-sm tabular-nums">
+                                <td class="text-center align-middle font-mono font-black text-sm tabular-nums whitespace-nowrap">
                                     <span
                                         x-show="student.merit_rank !== null"
                                         :class="student.merit_rank <= 3
-                                            ? 'inline-flex items-center justify-center min-w-[2.25rem] px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300'
-                                            : 'text-gray-600 dark:text-gray-300'"
+                                            ? 'inline-flex items-center justify-center min-w-[2.5rem] px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-black'
+                                            : 'text-gray-600 dark:text-gray-300 text-sm font-black'"
                                         x-text="'#' + student.merit_rank"
                                     ></span>
                                     <span x-show="student.merit_rank === null" class="text-gray-400 dark:text-gray-500">—</span>
                                 </td>
 
-                                <!-- Student Profile -->
-                                <td>
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-themeBlue/20 to-themeGreen/20 border border-themeBlue/20 flex items-center justify-center text-xs font-black text-themeBlue shrink-0 overflow-hidden">
+                                <!-- Student Profile (Matches Teachers Directory Avatar & Meta) -->
+                                <td class="align-middle">
+                                    <div class="flex items-center gap-3.5 min-w-0">
+                                        <div class="w-11 h-11 rounded-xl overflow-hidden border border-gray-200/80 dark:border-white/[0.08] bg-sky-50 dark:bg-themeDark shadow-sm shrink-0 flex items-center justify-center text-xs font-black text-themeBlue">
                                             <img
                                                 x-show="student.photo && !student._imgError"
                                                 :src="photoUrl(student.photo)"
                                                 :alt="student.student_name"
                                                 x-on:error="student._imgError = true"
                                                 class="w-full h-full object-cover"
+                                                loading="lazy"
                                             >
                                             <span x-show="!student.photo || student._imgError" x-text="initials(student.student_name)"></span>
                                         </div>
                                         <div class="min-w-0">
-                                            <div class="text-sm font-bold text-gray-900 dark:text-gray-100 truncate" x-text="student.student_name"></div>
-                                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                                <span class="text-[11px] font-mono font-semibold text-gray-500 dark:text-gray-400" x-text="student.student_identity || 'No ID'"></span>
+                                            <div class="text-sm font-bold text-gray-900 dark:text-white truncate leading-snug" x-text="student.student_name"></div>
+                                            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                                <span class="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-themeDark border border-gray-200/70 dark:border-white/[0.06] text-[10px] font-mono font-bold text-gray-700 dark:text-gray-200 tabular-nums" x-text="student.student_identity || 'No ID'"></span>
                                                 <span
                                                     x-show="student.current_section_name"
-                                                    class="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-white/[0.06] text-[9px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300"
+                                                    class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider text-themeBlue dark:text-sky-300"
                                                     x-text="student.current_section_name"
                                                 ></span>
                                             </div>
@@ -934,18 +970,29 @@
                                     </div>
                                 </td>
 
-                                <!-- Last Result -->
-                                <td>
-                                    <div class="flex flex-col gap-1">
-                                        <div class="flex items-center gap-2">
+                                <!-- Last Result (Matches SMS Report Semantic Dot Pills) -->
+                                <td class="align-middle">
+                                    <div class="flex flex-col gap-1.5">
+                                        <div class="flex flex-wrap items-center gap-2">
                                             <span
-                                                :class="resultBadgeClass(student.result_status)"
-                                                class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border whitespace-nowrap"
-                                                x-text="student.result_status"
-                                            ></span>
+                                                :class="student.result_status === 'Pass'
+                                                    ? 'bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 border-themeGreen/25'
+                                                    : (student.result_status === 'Fail'
+                                                        ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-200/80 dark:border-rose-500/30'
+                                                        : 'bg-gray-100 dark:bg-themeDark text-gray-600 dark:text-gray-300 border-gray-200/80 dark:border-white/[0.08]')"
+                                                class="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg inline-flex items-center gap-1.5 border whitespace-nowrap"
+                                            >
+                                                <span
+                                                    :class="student.result_status === 'Pass'
+                                                        ? 'bg-themeGreen'
+                                                        : (student.result_status === 'Fail' ? 'bg-rose-500' : 'bg-gray-400 dark:bg-gray-500')"
+                                                    class="w-1.5 h-1.5 rounded-full shrink-0"
+                                                ></span>
+                                                <span x-text="student.result_status"></span>
+                                            </span>
                                             <span
                                                 x-show="student.result_status !== 'No Marks' && student.cgpa !== null"
-                                                class="text-xs font-black text-gray-800 dark:text-gray-100 tabular-nums"
+                                                class="text-xs font-black text-gray-800 dark:text-gray-100 tabular-nums whitespace-nowrap"
                                                 x-text="'GPA ' + student.cgpa + (student.final_grade ? ' (' + student.final_grade + ')' : '')"
                                             ></span>
                                         </div>
@@ -962,68 +1009,100 @@
                                     </div>
                                 </td>
 
-                                <!-- Old Roll -->
-                                <td class="text-center font-mono font-black text-gray-500 dark:text-gray-400 text-sm tabular-nums" x-text="student.current_roll || '—'"></td>
+                                <!-- Roll Transition (Old Roll → New Roll / Target Status) -->
+                                <td class="text-center align-middle">
+                                    <div class="inline-flex flex-col items-center gap-1">
+                                        <div class="flex items-center justify-center gap-2">
+                                            <!-- Old Roll Chip -->
+                                            <span
+                                                class="inline-flex items-center justify-center min-w-[2.5rem] h-9 px-2.5 rounded-lg bg-gray-100 dark:bg-themeDark border border-gray-200/80 dark:border-white/[0.08] font-mono font-black text-sm text-gray-600 dark:text-gray-300 tabular-nums"
+                                                title="Current Roll"
+                                                x-text="student.current_roll || '—'"
+                                            ></span>
 
-                                <!-- New Roll / Target Status -->
-                                <td class="text-center">
-                                    <template x-if="actionMode === 'graduate'">
-                                        <span
-                                            :class="student.selected
-                                                ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300'
-                                                : 'bg-gray-100 dark:bg-white/[0.05] border-gray-200 dark:border-white/[0.08] text-gray-400 dark:text-gray-500'"
-                                            class="inline-flex items-center px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider"
-                                            x-text="student.selected ? 'Graduated' : 'Unchanged'"
-                                        ></span>
-                                    </template>
+                                            <!-- Transition Arrow -->
+                                            <svg class="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/>
+                                            </svg>
 
-                                    <template x-if="actionMode === 'promote'">
-                                        <div class="inline-flex flex-col items-center gap-1">
-                                            <div class="flex items-center justify-center gap-1.5" x-show="student.selected">
-                                                <input
-                                                    type="text"
-                                                    inputmode="numeric"
-                                                    :value="student.newRoll"
-                                                    @input="onManualRollInput(student, $event.target.value)"
-                                                    :class="student.rollError
-                                                        ? 'border-red-400 dark:border-red-500 bg-red-50/70 dark:bg-red-500/10 text-red-700 dark:text-red-300 focus:border-red-500 focus:ring-red-500/15'
-                                                        : (student.isManualRoll
-                                                            ? 'border-amber-300 dark:border-amber-500/60 bg-amber-50/60 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 focus:border-amber-500 focus:ring-amber-500/15'
-                                                            : 'border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-themeDark text-gray-900 dark:text-white focus:border-themeBlue focus:ring-themeBlue/15')"
-                                                    class="w-20 h-9 px-2 rounded-xl border-2 text-center font-mono font-black text-sm tabular-nums focus:outline-none focus:ring-4 transition-all"
+                                            <!-- Graduate Target Badge -->
+                                            <template x-if="actionMode === 'graduate'">
+                                                <span
+                                                    :class="student.selected
+                                                        ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-200/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-300'
+                                                        : 'bg-gray-100 dark:bg-themeDark border-gray-200/80 dark:border-white/[0.08] text-gray-400 dark:text-gray-500'"
+                                                    class="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-[10px] font-black uppercase tracking-wider whitespace-nowrap"
                                                 >
-                                                <button
-                                                    type="button"
-                                                    x-show="student.isManualRoll"
-                                                    @click="clearManualRoll(student)"
-                                                    title="Revert to auto gapless roll"
-                                                    class="w-6 h-6 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 hover:bg-amber-200 flex items-center justify-center transition-colors shrink-0"
-                                                >
-                                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                                </button>
-                                            </div>
-                                            <span x-show="!student.selected" class="font-mono text-sm font-bold text-gray-400 dark:text-gray-500">—</span>
-                                            <span x-show="student.selected && student.isManualRoll && !student.rollError" class="text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Custom</span>
-                                            <span x-show="student.selected && student.rollError" class="text-[10px] font-bold text-red-600 dark:text-red-400 leading-tight max-w-[140px]" x-text="student.rollError"></span>
+                                                    <span :class="student.selected ? 'bg-amber-500' : 'bg-gray-400 dark:bg-gray-500'" class="w-1.5 h-1.5 rounded-full shrink-0"></span>
+                                                    <span x-text="student.selected ? 'Graduated' : 'Unchanged'"></span>
+                                                </span>
+                                            </template>
+
+                                            <!-- Promote New Roll Inline Input -->
+                                            <template x-if="actionMode === 'promote'">
+                                                <div class="inline-flex items-center gap-1.5">
+                                                    <input
+                                                        x-show="student.selected"
+                                                        type="text"
+                                                        inputmode="numeric"
+                                                        aria-label="New roll number"
+                                                        :value="student.newRoll"
+                                                        @input="onManualRollInput(student, $event.target.value)"
+                                                        :class="student.rollError
+                                                            ? 'border-rose-400 dark:border-rose-500 bg-rose-50/70 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 focus:border-rose-500 focus:ring-rose-500/15'
+                                                            : (student.isManualRoll
+                                                                ? 'border-amber-300 dark:border-amber-500/60 bg-amber-50/70 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 focus:border-amber-500 focus:ring-amber-500/15'
+                                                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-themeDark text-gray-900 dark:text-white focus:border-themeBlue focus:ring-themeBlue/15')"
+                                                        class="w-20 h-9 px-2 rounded-xl border-2 text-center font-mono font-black text-sm tabular-nums focus:outline-none focus:ring-4 transition-all"
+                                                    >
+                                                    <button
+                                                        type="button"
+                                                        x-show="student.selected && student.isManualRoll"
+                                                        @click="clearManualRoll(student)"
+                                                        title="Revert to auto gapless roll"
+                                                        aria-label="Revert to auto roll"
+                                                        class="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-500/20 border border-amber-200/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-500/30 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                                                    >
+                                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                    </button>
+                                                    <span
+                                                        x-show="!student.selected"
+                                                        class="inline-flex items-center justify-center w-20 h-9 rounded-xl border border-dashed border-gray-200 dark:border-white/[0.1] font-mono text-sm font-bold text-gray-400 dark:text-gray-500"
+                                                    >—</span>
+                                                </div>
+                                            </template>
                                         </div>
-                                    </template>
+
+                                        <span
+                                            x-show="actionMode === 'promote' && student.selected && student.isManualRoll && !student.rollError"
+                                            class="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                                        >Custom</span>
+                                        <span
+                                            x-show="actionMode === 'promote' && student.selected && student.rollError"
+                                            class="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-tight max-w-[160px]"
+                                            x-text="student.rollError"
+                                        ></span>
+                                    </div>
                                 </td>
 
-                                <!-- Row Action Status -->
-                                <td class="text-right">
+                                <!-- Row Action Status (Matches SMS Report Dot Pills) -->
+                                <td class="text-right align-middle whitespace-nowrap">
                                     <span
                                         x-show="student.selected"
                                         :class="actionMode === 'graduate'
-                                            ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
-                                            : 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue border-themeBlue/25'"
-                                        class="inline-flex items-center px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider whitespace-nowrap"
-                                        x-text="actionMode === 'graduate' ? 'Graduate' : 'Promote'"
-                                    ></span>
+                                            ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/30'
+                                            : 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border-themeBlue/25'"
+                                        class="px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap"
+                                    >
+                                        <span :class="actionMode === 'graduate' ? 'bg-amber-500' : 'bg-themeBlue'" class="w-1.5 h-1.5 rounded-full shrink-0"></span>
+                                        <span x-text="actionMode === 'graduate' ? 'Graduate' : 'Promote'"></span>
+                                    </span>
                                     <span
                                         x-show="!student.selected"
-                                        class="inline-flex items-center px-2.5 py-1 rounded-full border bg-gray-100 dark:bg-white/[0.05] text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/[0.08] text-[10px] font-black uppercase tracking-wider whitespace-nowrap"
+                                        class="px-2.5 py-1 rounded-lg border bg-gray-100 dark:bg-themeDark text-gray-500 dark:text-gray-400 border-gray-200/80 dark:border-white/[0.08] text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 whitespace-nowrap"
                                     >
-                                        Stay Back
+                                        <span class="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-gray-500 shrink-0"></span>
+                                        <span>Stay Back</span>
                                     </span>
                                 </td>
                             </tr>
@@ -1033,25 +1112,31 @@
             </div>
         </div>
 
-        <!-- Sticky Summary & Submit Footer -->
+        <!-- Summary & Submit Footer Bar (Matches SMS Report Footer Seam) -->
         <div
             x-show="hasLoaded && students.length > 0"
             x-cloak
-            class="px-5 py-4 bg-gray-50/90 dark:bg-themeDark/80 border-t border-gray-100 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+            class="px-6 py-4 bg-gray-50/40 dark:bg-themeDark/25 border-t border-gray-100 dark:border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
         >
-            <div class="space-y-0.5 min-w-0">
-                <div class="text-sm font-black text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
-                    <span class="tabular-nums" x-text="selectedCount + ' student(s) selected'"></span>
+            <div class="space-y-1 min-w-0">
+                <div class="text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-2">
+                    <span>
+                        Selected:
+                        <span class="font-mono font-black text-gray-900 dark:text-white tabular-nums" x-text="selectedCount"></span>
+                        of
+                        <span class="font-mono font-black text-gray-900 dark:text-white tabular-nums" x-text="students.length"></span>
+                        student(s)
+                    </span>
                     <template x-if="actionMode === 'promote' && selectedCount > 0">
-                        <span class="text-xs font-bold text-themeBlue font-mono" x-text="'· Rolls ' + rollRangeText"></span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-[11px] font-mono font-black text-themeBlue dark:text-sky-300 tabular-nums" x-text="'Rolls ' + rollRangeText"></span>
                     </template>
                     <template x-if="actionMode === 'graduate' && selectedCount > 0">
-                        <span class="text-xs font-bold text-amber-600 dark:text-amber-400">· Mark as Graduated / Passed Out</span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Graduated / Passed Out</span>
                     </template>
                 </div>
                 <div class="text-xs font-semibold">
-                    <span x-show="rollErrorCount > 0 && actionMode === 'promote'" class="text-red-600 dark:text-red-400" x-text="rollErrorCount + ' roll conflict(s) / invalid value(s) must be fixed before confirming.'"></span>
-                    <span x-show="rollErrorCount === 0 && hasSameCohortError" class="text-red-600 dark:text-red-400">Choose a different target cohort before promoting.</span>
+                    <span x-show="rollErrorCount > 0 && actionMode === 'promote'" class="text-rose-600 dark:text-rose-400" x-text="rollErrorCount + ' roll conflict(s) / invalid value(s) must be fixed before confirming.'"></span>
+                    <span x-show="rollErrorCount === 0 && hasSameCohortError" class="text-rose-600 dark:text-rose-400">Choose a different target cohort before promoting.</span>
                     <span x-show="rollErrorCount === 0 && !hasSameCohortError && selectedCount === 0" class="text-gray-500 dark:text-gray-400">Select at least one student to continue.</span>
                     <span x-show="rollErrorCount === 0 && !hasSameCohortError && selectedCount > 0 && skippedOccupiedCount > 0 && actionMode === 'promote'" class="text-amber-700 dark:text-amber-300" x-text="'Safely skipping ' + skippedOccupiedCount + ' occupied target roll(s).'"></span>
                     <span x-show="rollErrorCount === 0 && !hasSameCohortError && selectedCount > 0 && (skippedOccupiedCount === 0 || actionMode === 'graduate')" class="text-gray-500 dark:text-gray-400">Unchecked students remain untouched in their current class.</span>
@@ -1065,7 +1150,7 @@
                 :class="actionMode === 'graduate'
                     ? 'bg-gradient-to-r from-amber-500 to-emerald-600'
                     : 'bg-gradient-to-r from-themeBlue to-themeGreen'"
-                class="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl text-white text-xs font-black uppercase tracking-[0.14em] shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap shrink-0"
+                class="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl text-white text-xs font-black uppercase tracking-[0.14em] shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
             >
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 <span x-text="actionMode === 'graduate' ? 'Review & Graduate' : 'Review & Confirm'"></span>
