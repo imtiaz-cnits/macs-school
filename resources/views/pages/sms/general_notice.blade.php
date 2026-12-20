@@ -190,7 +190,7 @@
             </div>
 
             <!-- Dynamic Filter Controls Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 
                 <!-- 1. Academic Session Custom Dropdown (Always Visible) -->
                 <div class="relative" :class="dropdownOpen === 'session' ? 'z-40' : 'z-10'" @click.away="if(dropdownOpen === 'session') dropdownOpen = null">
@@ -214,6 +214,39 @@
                                 </template>
                             </button>
                         @endforeach
+                    </div>
+                </div>
+
+                <!-- 2. Branch Custom Dropdown (Defaults to Primary Branch — Option 2B) -->
+                <div class="relative" :class="dropdownOpen === 'branch' ? 'z-40' : 'z-10'" @click.away="if(dropdownOpen === 'branch') dropdownOpen = null">
+                    <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-2 block">
+                        Branch
+                    </label>
+                    <button @click="toggleDropdown('branch')" @keydown.escape.window="dropdownOpen = null" type="button"
+                            class="w-full h-11 flex items-center justify-between px-3 text-sm font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                        <span class="truncate" x-text="getBranchLabel()"></span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="dropdownOpen === 'branch' ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div x-show="dropdownOpen === 'branch'" x-cloak x-transition
+                         class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="onBranchChange('all'); dropdownOpen = null"
+                                :class="filters.branch_id === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                class="w-full flex items-center justify-between px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                            <span>All Branches</span>
+                            <template x-if="filters.branch_id === 'all'">
+                                <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            </template>
+                        </button>
+                        <template x-for="br in branchesList" :key="br.id">
+                            <button type="button" @click="onBranchChange(String(br.id)); dropdownOpen = null"
+                                    :class="String(filters.branch_id) === String(br.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                    class="w-full flex items-center justify-between px-4 py-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                <span x-text="br.name"></span>
+                                <template x-if="String(filters.branch_id) === String(br.id)">
+                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </template>
+                            </button>
+                        </template>
                     </div>
                 </div>
 
@@ -398,8 +431,8 @@
                     </div>
                 </div>
 
-                <!-- 6. Recipient Selection Mode Custom Dropdown (Always Accessible) -->
-                <div class="relative" :class="dropdownOpen === 'selection' ? 'z-40' : 'z-10'" @click.away="if(dropdownOpen === 'selection') dropdownOpen = null">
+                <!-- 7. Recipient Selection Mode Custom Dropdown (Balanced 2-col span on lg 4-col grid) -->
+                <div class="relative lg:col-span-2" :class="dropdownOpen === 'selection' ? 'z-40' : 'z-10'" @click.away="if(dropdownOpen === 'selection') dropdownOpen = null">
                     <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-2 block">
                         Recipient Selection
                     </label>
@@ -952,7 +985,11 @@
                                 <td class="py-3 px-3">
                                     <span class="font-mono font-black text-sm text-themeBlue dark:text-blue-400" x-text="item.total_recipients"></span>
                                     <span class="text-xs font-bold text-gray-500 dark:text-gray-400">recipients</span>
-                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-400 mt-0.5" x-text="item.recipient_source"></div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                        <span class="text-[10px] font-black uppercase tracking-wider text-gray-400" x-text="item.recipient_source"></span>
+                                        <span class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[9px] font-black uppercase tracking-wider"
+                                              x-text="item.branch_name || item.filter_criteria?.branch_name || 'All Branches'"></span>
+                                    </div>
                                 </td>
 
                                 <!-- Message Excerpt -->
@@ -1322,6 +1359,13 @@
 
                     <template x-if="filters.recipient_source !== 'custom'">
                         <div class="py-2 flex justify-between items-center">
+                            <span class="text-gray-500 font-medium">Target Branch</span>
+                            <span class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 font-black" x-text="getBranchLabel()"></span>
+                        </div>
+                    </template>
+
+                    <template x-if="filters.recipient_source !== 'custom'">
+                        <div class="py-2 flex justify-between items-center">
                             <span class="text-gray-500 font-medium">Recipient Mode</span>
                             <span class="font-bold text-gray-800 dark:text-gray-200" x-text="getRecipientGroupLabel()"></span>
                         </div>
@@ -1443,6 +1487,11 @@
                     <div class="py-2 flex justify-between">
                         <span class="text-gray-500 font-medium">Recipient Source</span>
                         <span class="font-black text-themeBlue uppercase" x-text="activeScheduleDetails?.recipient_source"></span>
+                    </div>
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-gray-500 font-medium">Target Branch</span>
+                        <span class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 font-black"
+                              x-text="activeScheduleDetails?.branch_name || activeScheduleDetails?.filter_criteria?.branch_name || 'All Branches'"></span>
                     </div>
                     <div class="py-2 flex justify-between">
                         <span class="text-gray-500 font-medium">Total Unique Recipients</span>
@@ -1845,6 +1894,8 @@ function noticeBroadcastApp() {
     return {
         // Lookups from Server
         sessionsList: @json($sessions->map(fn($s) => ['id' => (string)$s->id, 'name' => $s->session_name])),
+        branchesList: @json($branches->map(fn($b) => ['id' => (string)$b->id, 'name' => $b->branch_name])),
+        defaultBranchId: @json($defaultBranchId !== null ? (string)$defaultBranchId : 'all'),
         classesList: @json($classes->map(fn($c) => ['id' => (string)$c->id, 'name' => $c->class_name])),
         sectionsList: @json($sections->map(fn($sec) => ['id' => (string)$sec->id, 'name' => $sec->section_name])),
         classSectionsMap: @json($classSections ?? []),
@@ -1876,6 +1927,7 @@ function noticeBroadcastApp() {
             recipient_source: 'students',
             custom_numbers: '',
             session_year_id: '{{ $sessions->first()->id ?? "" }}',
+            branch_id: @json($defaultBranchId !== null ? (string)$defaultBranchId : 'all'),
             recipient_group: 'all',
             class_id: 'all',
             class_ids: [],
@@ -2029,6 +2081,13 @@ function noticeBroadcastApp() {
         getSessionLabel() {
             const s = this.sessionsList.find(x => String(x.id) === String(this.filters.session_year_id));
             return s ? s.name : 'Select session';
+        },
+        getBranchLabel() {
+            if (!this.filters.branch_id || this.filters.branch_id === 'all') {
+                return 'All Branches';
+            }
+            const b = this.branchesList.find(x => String(x.id) === String(this.filters.branch_id));
+            return b ? b.name : 'Select branch';
         },
         getRecipientGroupLabel() {
             const g = this.recipientGroups.find(x => x.id === this.filters.recipient_group);
@@ -2185,6 +2244,19 @@ function noticeBroadcastApp() {
             this.onFilterChange();
         },
 
+        onBranchChange(newBranchId) {
+            this.filters.branch_id = newBranchId;
+            this.filters.selected_student_ids = [];
+            if (this.filters.section_id !== 'all') {
+                const available = this.getAvailableSections();
+                const isValid = available.some(sec => String(sec.id) === String(this.filters.section_id));
+                if (!isValid) {
+                    this.filters.section_id = 'all';
+                }
+            }
+            this.onFilterChange();
+        },
+
         onClassChange(newClassId) {
             if (newClassId === 'all') {
                 this.filters.class_ids = [];
@@ -2314,6 +2386,7 @@ function noticeBroadcastApp() {
                     },
                     body: JSON.stringify({
                         session_year_id: this.filters.session_year_id,
+                        branch_id: this.filters.branch_id,
                         class_ids: this.filters.class_ids,
                         class_id: this.filters.class_id,
                         section_id: this.filters.section_id,
@@ -2367,6 +2440,7 @@ function noticeBroadcastApp() {
                     },
                     body: JSON.stringify({
                         session_year_id: this.filters.session_year_id,
+                        branch_id: this.filters.branch_id,
                         class_ids: this.filters.class_ids,
                         class_id: this.filters.class_id,
                         section_id: this.filters.section_id,
@@ -2436,6 +2510,7 @@ function noticeBroadcastApp() {
         },
 
         resetFilters() {
+            this.filters.branch_id = this.defaultBranchId || 'all';
             this.filters.recipient_group = 'all';
             this.filters.class_ids = [];
             this.filters.class_id = 'all';
@@ -2631,6 +2706,7 @@ function noticeBroadcastApp() {
 
         getFilterSummaryText() {
             const parts = [];
+            parts.push(this.getBranchLabel());
             parts.push(this.getClassLabel());
             if (this.filters.section_id !== 'all') {
                 parts.push(this.getSectionLabel());
@@ -2658,6 +2734,7 @@ function noticeBroadcastApp() {
                     },
                     body: JSON.stringify({
                         session_year_id: this.filters.session_year_id,
+                        branch_id: this.filters.branch_id,
                         class_ids: this.filters.class_ids,
                         class_id: this.filters.class_id,
                         section_id: this.filters.section_id,
@@ -2711,6 +2788,7 @@ function noticeBroadcastApp() {
                     },
                     body: JSON.stringify({
                         session_year_id: this.filters.session_year_id,
+                        branch_id: this.filters.branch_id,
                         class_ids: this.filters.class_ids,
                         class_id: this.filters.class_id,
                         section_id: this.filters.section_id,

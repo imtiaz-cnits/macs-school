@@ -11,6 +11,7 @@ use App\Models\SmsLog;
 use App\Models\SmsSchedule;
 use App\Models\Exam;
 use App\Models\Mark;
+use App\Services\Results\AcademicProgressReportService;
 use App\Services\SmsService;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
@@ -20,13 +21,61 @@ use Illuminate\Support\Facades\Cache;
 class SmsController extends Controller
 {
     /**
+     * Resolve the default primary branch ID safely (Jalalpur Branch id=3 / name match / first branch).
+     * Note: `branches` table has no `status` column in live MySQL.
+     *
+     * @param  \Illuminate\Support\Collection<int, Branch>  $branches
+     */
+    protected function resolveDefaultBranchId($branches): ?int
+    {
+        $jalalpur = $branches->first(
+            static fn (Branch $b): bool => (int) $b->id === 3
+                || stripos((string) $b->branch_name, 'jalalpur') !== false
+        );
+
+        $chosen = $jalalpur ?? $branches->first();
+
+        return $chosen instanceof Branch ? (int) $chosen->id : null;
+    }
+
+    /**
+     * Safely parse and validate an optional `branch_id` request filter.
+     *
+     * @return array{mode: 'all'|'valid'|'invalid', branch_id: int|null, branch: Branch|null}
+     */
+    protected function parseBranchFilter(Request $request): array
+    {
+        if (!$request->filled('branch_id')) {
+            return ['mode' => 'all', 'branch_id' => null, 'branch' => null];
+        }
+
+        $raw = trim((string) $request->input('branch_id'));
+        if ($raw === '' || strtolower($raw) === 'all') {
+            return ['mode' => 'all', 'branch_id' => null, 'branch' => null];
+        }
+
+        if (!ctype_digit($raw) || (int) $raw < 1) {
+            return ['mode' => 'invalid', 'branch_id' => null, 'branch' => null];
+        }
+
+        $branchId = (int) $raw;
+        $branch = Branch::query()->find($branchId, ['id', 'branch_name']);
+        if (!$branch instanceof Branch) {
+            return ['mode' => 'invalid', 'branch_id' => null, 'branch' => null];
+        }
+
+        return ['mode' => 'valid', 'branch_id' => (int) $branch->id, 'branch' => $branch];
+    }
+
+    /**
      * Display the General Notice SMS broadcast page.
      */
     public function generalNotice(\App\Services\SmsService $smsService)
     {
         $sessions = SessionYear::orderBy('session_name', 'desc')->get();
         $classes = Classes::all(); // custom_order global scope applied automatically
-        $branches = Branch::all();
+        $branches = Branch::query()->orderBy('id')->get(['id', 'branch_name']);
+        $defaultBranchId = $this->resolveDefaultBranchId($branches);
         $sections = Section::all();
         
         $smsRate = (float) config('services.mim_sms.rate_per_sms', 0.33);
@@ -49,6 +98,7 @@ class SmsController extends Controller
             'sessions',
             'classes',
             'branches',
+            'defaultBranchId',
             'sections',
             'classSections',
             'smsRate',
@@ -120,9 +170,12 @@ class SmsController extends Controller
             }
         }
 
-        // 4. Branch filter
-        if ($request->filled('branch_id') && $request->branch_id !== 'all') {
-            $query->where('branch_id', $request->branch_id);
+        // 4. Branch filter (omitted / null / 'all' returns all branches for backwards compatibility)
+        $branchFilter = $this->parseBranchFilter($request);
+        if ($branchFilter['mode'] === 'valid') {
+            $query->where('branch_id', $branchFilter['branch_id']);
+        } elseif ($branchFilter['mode'] === 'invalid') {
+            $query->whereRaw('1 = 0');
         }
 
         // 5. Gender filter: 'all', 'Male', or 'Female' (supports 'boys', 'girls')
@@ -945,20 +998,41 @@ class SmsController extends Controller
         $todayDhaka = Carbon::today('Asia/Dhaka');
         $nowDhaka = Carbon::now('Asia/Dhaka');
 
-        // ১. কাউন্টারের জন্য রিয়েল ডাটা ক্যালকুলেশন (সফলভাবে সেন্ড হওয়া এসএমএস)
-        $todaySent = SmsLog::where('status', 'Sent')
-                           ->whereDate('created_at', $todayDhaka)
-                           ->count();
-        
-        $monthSent = SmsLog::where('status', 'Sent')
-                           ->whereYear('created_at', $nowDhaka->year)
-                           ->whereMonth('created_at', $nowDhaka->month)
-                           ->count();
-                           
-        $totalSent = SmsLog::where('status', 'Sent')->count();
-        $totalFailed = SmsLog::whereIn('status', ['Failed', 'Blocked (Test Mode)', 'Ambiguous'])->count();
+        $branches = Branch::query()->orderBy('id')->get(['id', 'branch_name']);
+        $branchFilter = $this->parseBranchFilter($request);
+        $selectedBranchId = $branchFilter['mode'] === 'valid'
+            ? (string) $branchFilter['branch_id']
+            : ($branchFilter['mode'] === 'invalid' ? (string) $request->input('branch_id') : 'all');
 
-        // ২. MiM SMS লাইভ ব্যালেন্স চেক (gateway API)
+        $applyBranchScope = static function ($q) use ($branchFilter): void {
+            if ($branchFilter['mode'] === 'valid') {
+                $branchId = $branchFilter['branch_id'];
+                $q->whereHas('student', static fn ($sq) => $sq->where('branch_id', $branchId));
+            } elseif ($branchFilter['mode'] === 'invalid') {
+                $q->whereRaw('1 = 0');
+            }
+        };
+
+        // ১. কাউন্টারের জন্য রিয়েল ডাটা ক্যালকুলেশন (ব্রাঞ্চ ফিল্টার অনুযায়ী স্কোপড)
+        $todaySentQuery = SmsLog::where('status', 'Sent')->whereDate('created_at', $todayDhaka);
+        $applyBranchScope($todaySentQuery);
+        $todaySent = $todaySentQuery->count();
+
+        $monthSentQuery = SmsLog::where('status', 'Sent')
+            ->whereYear('created_at', $nowDhaka->year)
+            ->whereMonth('created_at', $nowDhaka->month);
+        $applyBranchScope($monthSentQuery);
+        $monthSent = $monthSentQuery->count();
+
+        $totalSentQuery = SmsLog::where('status', 'Sent');
+        $applyBranchScope($totalSentQuery);
+        $totalSent = $totalSentQuery->count();
+
+        $totalFailedQuery = SmsLog::whereIn('status', ['Failed', 'Blocked (Test Mode)', 'Ambiguous']);
+        $applyBranchScope($totalFailedQuery);
+        $totalFailed = $totalFailedQuery->count();
+
+        // ২. MiM SMS লাইভ ব্যালেন্স চেক (account-wide gateway API)
         $forceRefresh = $request->boolean('refresh_balance');
         $gatewayBalance = $smsService->getBalance($forceRefresh);
 
@@ -969,6 +1043,8 @@ class SmsController extends Controller
         $logs = $query->orderBy('created_at', 'desc')->paginate(30)->withQueryString();
 
         return view('pages.sms.report', compact(
+            'branches',
+            'selectedBranchId',
             'logs',
             'todaySent',
             'monthSent',
@@ -986,7 +1062,18 @@ class SmsController extends Controller
         $todayDhaka = Carbon::today('Asia/Dhaka');
         $nowDhaka = Carbon::now('Asia/Dhaka');
 
-        $query = SmsLog::with(['student.schoolClass', 'student.section']);
+        $query = SmsLog::with(['student.schoolClass', 'student.section', 'student.branch']);
+
+        // ব্রাঞ্চ ফিল্টার (students.branch_id দিয়ে; All Branches-এ NULL student_id কাস্টম লগ অন্তর্ভুক্ত থাকে)
+        $branchFilter = $this->parseBranchFilter($request);
+        if ($branchFilter['mode'] === 'valid') {
+            $branchId = $branchFilter['branch_id'];
+            $query->whereHas('student', static function ($sq) use ($branchId): void {
+                $sq->where('branch_id', $branchId);
+            });
+        } elseif ($branchFilter['mode'] === 'invalid') {
+            $query->whereRaw('1 = 0');
+        }
 
         // সার্চ ফিল্টার (নাম, স্টুডেন্ট আইডি, মোবাইল নম্বর, মেসেজ টেক্সট)
         if ($request->filled('search')) {
@@ -1048,6 +1135,13 @@ class SmsController extends Controller
             $failedCount = (clone $query)->whereIn('status', ['Failed', 'Blocked (Test Mode)', 'Ambiguous'])->count();
             $otherCount = max(0, $totalCount - $sentCount - $failedCount);
 
+            $branchFilter = $this->parseBranchFilter($request);
+            $branchLabel = match ($branchFilter['mode']) {
+                'valid'   => (string) $branchFilter['branch']->branch_name,
+                'invalid' => 'Invalid Branch',
+                default   => 'All Branches',
+            };
+
             // Fetch all matching records in descending order
             $records = $query->orderBy('created_at', 'desc')->get()->map(function ($log) {
                 $createdAt = Carbon::parse($log->created_at, 'Asia/Dhaka');
@@ -1066,6 +1160,7 @@ class SmsController extends Controller
                     'time' => $createdAt->format('h:i A'),
                     'recipient_name' => $log->student ? $log->student->student_name : 'General Recipient',
                     'student_identity' => $log->student ? ($log->student->student_identity ?? 'N/A') : 'N/A',
+                    'branch_name' => $log->student && $log->student->branch ? $log->student->branch->branch_name : '—',
                     'class_name' => $log->student && $log->student->schoolClass ? $log->student->schoolClass->class_name : null,
                     'section_name' => $log->student && $log->student->section ? $log->student->section->section_name : null,
                     'mobile_number' => $log->mobile_number,
@@ -1106,6 +1201,7 @@ class SmsController extends Controller
             return response()->json([
                 'status' => 'success',
                 'criteria' => [
+                    'branch' => $branchLabel,
                     'date_range' => $dateFilterLabel,
                     'status' => $statusLabel,
                     'type' => $typeLabel,
@@ -1133,118 +1229,218 @@ class SmsController extends Controller
     // রেজাল্ট এসএমএস ফর্ম পেজ
     public function resultSms()
     {
+        $branches = Branch::query()->orderBy('id')->get(['id', 'branch_name']);
+        $defaultBranchId = $this->resolveDefaultBranchId($branches);
         $sessions = SessionYear::orderBy('session_name', 'desc')->get();
         $exams = Exam::orderBy('name', 'asc')->get();
         $classes = Classes::all();
         $sections = Section::all();
-        
-        return view('pages.sms.result_sms', compact('sessions', 'exams', 'classes', 'sections'));
+
+        return view('pages.sms.result_sms', compact(
+            'branches',
+            'defaultBranchId',
+            'sessions',
+            'exams',
+            'classes',
+            'sections'
+        ));
     }
 
-    // স্মার্ট রেজাল্ট এসএমএস সেন্ড লজিক
-    // public function sendResultSms(Request $request)
-    // {
-    //     $request->validate([
-    //         'session_year_id' => 'required',
-    //         'exam_id' => 'required',
-    //         'class_id' => 'required',
-    //         'message_template' => 'required|string',
-    //     ]);
+    /**
+     * Dispatch branch-isolated, idempotent Exam Result SMS via MiM `SmsService`
+     * with GPA, Grade, Total Marks, and Merit Position computed strictly through
+     * `AcademicProgressReportService` (100% parity with official printed marksheets).
+     */
+    public function sendResultSms(
+        Request $request,
+        SmsService $smsService,
+        AcademicProgressReportService $reportService
+    ) {
+        $branchCount = Branch::query()->count();
 
-    //     $exam = Exam::find($request->exam_id);
-        
-    //     // সিলেক্ট করা ক্লাস ও সেশনের স্টুডেন্টদের আনা
-    //     $query = Student::where('sms_status', 'Active')
-    //                     ->where('session_year_id', $request->session_year_id)
-    //                     ->where('class_id', $request->class_id);
+        $validated = $request->validate([
+            'branch_id'        => [$branchCount > 1 ? 'required' : 'nullable', 'integer', 'exists:branches,id'],
+            'session_year_id'  => ['required', 'integer', 'exists:session_years,id'],
+            'exam_id'          => ['required', 'integer', 'exists:exams,id'],
+            'class_id'         => ['required', 'integer', 'exists:classes,id'],
+            'section_id'       => ['nullable', 'integer', 'exists:sections,id'],
+            'message_template' => ['required', 'string', 'min:1', 'max:1000'],
+        ]);
 
-    //     if ($request->section_id) {
-    //         $query->where('section_id', $request->section_id);
-    //     }
+        $branch = isset($validated['branch_id'])
+            ? Branch::query()->findOrFail((int) $validated['branch_id'], ['id', 'branch_name'])
+            : Branch::query()->orderBy('id')->first(['id', 'branch_name']);
 
-    //     $students = $query->get();
+        if (!$branch instanceof Branch) {
+            return back()->withErrors(['branch_id' => 'A valid branch is required to send Result SMS.'])->withInput();
+        }
 
-    //     if ($students->isEmpty()) {
-    //         return back()->withErrors(['error' => 'No active students found!']);
-    //     }
+        $branchId = (int) $branch->id;
+        $sessionYearId = (int) $validated['session_year_id'];
+        $examId = (int) $validated['exam_id'];
+        $classId = (int) $validated['class_id'];
+        $sectionId = isset($validated['section_id']) ? (int) $validated['section_id'] : null;
+        $template = trim((string) $validated['message_template']);
 
-    //     $sentCount = 0;
-    //     $logData = [];
-    //     $now = Carbon::now();
-    //     $token = "107092350091707846609c0d7854830bcea7f322cd4a2f1b39a18";
-    //     $url = "https://api.bdbulksms.net/api.php?json";
+        $exam = Exam::query()->findOrFail($examId, ['id', 'name', 'session_year_id']);
+        $schoolClass = Classes::withoutGlobalScopes()->findOrFail($classId, ['id', 'class_name']);
 
-    //     // প্রত্যেক স্টুডেন্টের জন্য আলাদা লুপ (কারণ সবার রেজাল্ট আলাদা)
-    //     foreach ($students as $student) {
-            
-    //         // ওই স্টুডেন্ট এবং এক্সামের মার্কস আনা
-    //         $marks = Mark::where('student_id', $student->id)
-    //                      ->where('exam_id', $exam->id)
-    //                      ->where('session_year_id', $request->session_year_id)
-    //                      ->get();
+        $students = Student::query()
+            ->where('status', 'Active')
+            ->where('sms_status', 'Active')
+            ->where('branch_id', $branchId)
+            ->where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->when($sectionId !== null, static fn ($q) => $q->where('section_id', $sectionId))
+            ->orderByRaw('CAST(roll_number AS UNSIGNED) ASC')
+            ->orderBy('student_identity', 'asc')
+            ->get();
 
-    //         // যদি স্টুডেন্টের মার্কস এন্ট্রি করা থাকে, তবেই এসএমএস যাবে
-    //         if ($marks->count() > 0 && !empty($student->guardian_mobile)) {
-                
-    //             // ক্যালকুলেশন
-    //             $total_marks = $marks->sum('total_mark');
-    //             $is_failed = $marks->contains(function ($mark) {
-    //                 return $mark->letter_grade == 'F' || $mark->letter_grade == 'Fail';
-    //             });
-                
-    //             $cgpa = number_format($marks->sum('grade_point') / $marks->count(), 2);
-    //             $final_gpa = $is_failed ? '0.00 (Fail)' : $cgpa;
-    //             $student_name = $student->student_name ?? $student->first_name;
+        if ($students->isEmpty()) {
+            return back()
+                ->withErrors(['error' => "No active SMS-enabled students found in {$branch->branch_name} for Class {$schoolClass->class_name}."])
+                ->withInput();
+        }
 
-    //             // স্মার্ট শর্টকোড রিপ্লেসমেন্ট
-    //             $personalized_message = str_replace(
-    //                 ['[name]', '[exam]', '[gpa]', '[marks]'],
-    //                 [$student_name, $exam->name, $final_gpa, $total_marks],
-    //                 $request->message_template
-    //             );
+        $schedules = $reportService->getClassSchedules($classId, $branchId);
+        $meritMap = $reportService->getClassMeritMap($sessionYearId, $classId, $examId, false, $branchId);
 
-    //             // API কল (Single Send)
-    //             $data = [
-    //                 'to' => $student->guardian_mobile,
-    //                 'message' => $personalized_message,
-    //                 'token' => $token
-    //             ]; 
+        $marksByStudent = Mark::query()
+            ->with('subject')
+            ->whereIn('student_id', $students->pluck('id')->all())
+            ->where('branch_id', $branchId)
+            ->where('exam_id', $examId)
+            ->where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->whereHas('subject')
+            ->get()
+            ->groupBy('student_id');
 
-    //             $ch = curl_init(); 
-    //             curl_setopt($ch, CURLOPT_URL, $url);
-    //             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-    //             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
-    //             curl_setopt($ch, CURLOPT_ENCODING, '');
-    //             curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($data));
-    //             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    //             $smsresult = curl_exec($ch);
-    //             curl_close($ch);
+        if ($marksByStudent->isEmpty()) {
+            return back()
+                ->withErrors(['error' => "No marks found for {$branch->branch_name} — Class {$schoolClass->class_name} in {$exam->name}. No SMS sent."])
+                ->withInput();
+        }
 
-    //             // লগ সেভ করার জন্য এরে তৈরি
-    //             $logData[] = [
-    //                 'student_id' => $student->id,
-    //                 'mobile_number' => $student->guardian_mobile,
-    //                 'message' => $personalized_message,
-    //                 'status' => 'Sent',
-    //                 'created_at' => $now,
-    //                 'updated_at' => $now,
-    //             ];
+        $sentCount = 0;
+        $blockedCount = 0;
+        $failedCount = 0;
+        $skippedCount = 0;
+        $matchedWithMarks = 0;
 
-    //             $sentCount++;
-    //         }
-    //     }
+        foreach ($students as $student) {
+            $studentMarks = $marksByStudent->get($student->id);
+            if (!$studentMarks || $studentMarks->isEmpty()) {
+                continue;
+            }
 
-    //     // একসাথে ডাটাবেসে সেভ
-    //     if(count($logData) > 0) {
-    //         SmsLog::insert($logData);
-    //     }
+            $matchedWithMarks++;
+            $normalizedPhone = self::normalizeBangladeshiPhone($student->guardian_mobile);
+            if (!$normalizedPhone) {
+                $skippedCount++;
+                continue;
+            }
 
-    //     if ($sentCount == 0) {
-    //         return back()->withErrors(['error' => 'No marks found for the selected students in this exam. No SMS sent.']);
-    //     }
+            // Compute marks, GPA, and Grade using shared AcademicProgressReportService rules
+            $totalMarks = 0.0;
+            $totalPoints = 0.0;
+            $gradedCount = 0;
+            $hasFailed = false;
 
-    //     return back()->with('success', "Success! Personalized Result SMS sent and logged for {$sentCount} students.");
-    // }
+            foreach ($studentMarks as $mark) {
+                $subId = $mark->subject_id;
+                $fullMarks = isset($schedules[$subId]) ? (float) $schedules[$subId]->full_marks : 100.0;
+                if ($fullMarks <= 0) {
+                    $fullMarks = 100.0;
+                }
+
+                $obtained = (float) $mark->total_mark;
+                $gradeInfo = $reportService->getGradeAndPoint($obtained, $fullMarks);
+
+                $totalMarks += $obtained;
+                $totalPoints += $gradeInfo['point'];
+                $gradedCount++;
+                if ($gradeInfo['grade'] === 'F') {
+                    $hasFailed = true;
+                }
+            }
+
+            $gpaValue = (!$hasFailed && $gradedCount > 0) ? round($totalPoints / $gradedCount, 2) : 0.00;
+            $gpaText = $hasFailed ? '0.00 (Fail)' : number_format($gpaValue, 2);
+            $letterGrade = $hasFailed ? 'F' : $reportService->getFinalGrade($gpaValue);
+            $meritPos = $meritMap[$student->id]['class_wise'] ?? '-';
+            $totalMarksText = rtrim(rtrim(number_format($totalMarks, 2, '.', ''), '0'), '.');
+
+            $replacements = [
+                '{student_name}' => (string) ($student->student_name ?? 'Student'),
+                '{roll}'         => (string) ($student->roll_number ?? '-'),
+                '{class}'        => (string) $schoolClass->class_name,
+                '{exam}'         => (string) $exam->name,
+                '{total_marks}'  => $totalMarksText,
+                '{gpa}'          => $gpaText,
+                '{grade}'        => $letterGrade,
+                '{merit}'        => (string) $meritPos,
+                '{branch}'       => (string) $branch->branch_name,
+                // Backwards-compatible bracket shortcodes
+                '[name]'         => (string) ($student->student_name ?? 'Student'),
+                '[roll]'         => (string) ($student->roll_number ?? '-'),
+                '[class]'        => (string) $schoolClass->class_name,
+                '[exam]'         => (string) $exam->name,
+                '[marks]'        => $totalMarksText,
+                '[gpa]'          => $gpaText,
+                '[grade]'        => $letterGrade,
+                '[merit]'        => (string) $meritPos,
+                '[branch]'       => (string) $branch->branch_name,
+            ];
+
+            $personalizedMessage = strtr($template, $replacements);
+            $eventKey = "res_{$examId}_{$branchId}_{$student->id}";
+
+            $alreadyHandled = SmsLog::where('event_key', $eventKey)->value('status');
+            if (in_array($alreadyHandled, ['Sent', 'Blocked (Test Mode)', 'Ambiguous'], true)) {
+                $skippedCount++;
+                continue;
+            }
+
+            $sent = $smsService->sendSms(
+                $normalizedPhone,
+                $personalizedMessage,
+                (int) $student->id,
+                $eventKey,
+                'result'
+            );
+
+            $logStatus = SmsLog::where('event_key', $eventKey)->value('status');
+
+            if ($sent || $logStatus === 'Sent') {
+                $sentCount++;
+            } elseif ($logStatus === 'Blocked (Test Mode)') {
+                $blockedCount++;
+            } else {
+                $failedCount++;
+            }
+        }
+
+        if ($matchedWithMarks === 0) {
+            return back()
+                ->withErrors(['error' => "No marks found for eligible students in {$branch->branch_name} — Class {$schoolClass->class_name} ({$exam->name})."])
+                ->withInput();
+        }
+
+        $summary = "Result SMS processed for {$branch->branch_name} ({$schoolClass->class_name} · {$exam->name}): {$sentCount} sent";
+        if ($blockedCount > 0) {
+            $summary .= ", {$blockedCount} blocked (test mode)";
+        }
+        if ($skippedCount > 0) {
+            $summary .= ", {$skippedCount} skipped (invalid phone or already sent)";
+        }
+        if ($failedCount > 0) {
+            $summary .= ", {$failedCount} failed";
+        }
+        $summary .= '.';
+
+        return back()->with('success', $summary);
+    }
 
     /**
      * Store a scheduled SMS broadcast.
@@ -1365,6 +1561,12 @@ class SmsController extends Controller
             ]
         ];
 
+        $branchFilter = $this->parseBranchFilter($request);
+        $scheduleBranchId = $branchFilter['mode'] === 'valid' ? $branchFilter['branch_id'] : 'all';
+        $scheduleBranchName = $branchFilter['mode'] === 'valid'
+            ? (string) $branchFilter['branch']->branch_name
+            : 'All Branches';
+
         $schedule = SmsSchedule::create([
             'schedule_uuid'      => (string) Str::uuid(),
             'user_id'            => auth()->id(),
@@ -1373,11 +1575,13 @@ class SmsController extends Controller
             'recipient_source'   => $recipientSource,
             'filter_criteria'    => [
                 'session_year_id'      => $request->session_year_id,
+                'branch_id'            => $scheduleBranchId,
+                'branch_name'          => $scheduleBranchName,
                 'class_ids'            => $request->input('class_ids', is_array($request->class_id) ? $request->class_id : ($request->filled('class_id') && $request->class_id !== 'all' ? [$request->class_id] : [])),
                 'class_id'             => $request->class_id,
                 'section_id'           => $request->section_id,
                 'gender'               => $request->gender,
-                'selected_student_ids' => $request->student_ids,
+                'selected_student_ids' => $request->input('selected_student_ids', []),
             ],
             'recipient_snapshot' => $snapshot,
             'scheduled_at'       => $scheduledAt,
@@ -1417,6 +1621,12 @@ class SmsController extends Controller
         }
 
         $schedules = $query->paginate(10);
+        $schedules->getCollection()->transform(static function (SmsSchedule $item): SmsSchedule {
+            $criteria = is_array($item->filter_criteria) ? $item->filter_criteria : [];
+            $item->setAttribute('branch_name', (string) ($criteria['branch_name'] ?? 'All Branches'));
+
+            return $item;
+        });
 
         $counts = [
             'all'             => SmsSchedule::count(),

@@ -105,6 +105,9 @@ class DispatchScheduledSms extends Command
 
                 $studentsMap = $snapshot['students_map'] ?? []; // phone => [student_id1, ...]
                 $standaloneCustom = $snapshot['standalone_custom_phones'] ?? ($snapshot['custom_phones'] ?? []);
+                $filterCriteria = is_array($schedule->filter_criteria) ? $schedule->filter_criteria : [];
+                $rawBranchId = $filterCriteria['branch_id'] ?? null;
+                $filterBranchId = (is_numeric($rawBranchId) && (int) $rawBranchId > 0) ? (int) $rawBranchId : null;
 
                 $sentCount = 0;
                 $failedCount = 0;
@@ -113,10 +116,11 @@ class DispatchScheduledSms extends Command
 
                 // 1. Dispatch student guardian phones
                 foreach ($studentsMap as $phone => $studentIds) {
-                    // Re-check student eligibility at execution time (safety verification)
+                    // Re-check student eligibility (and branch defense-in-depth) at execution time
                     $eligibleStudents = Student::whereIn('id', (array)$studentIds)
                         ->where('status', 'Active')
                         ->where('sms_status', 'Active')
+                        ->when($filterBranchId !== null, static fn ($q) => $q->where('branch_id', $filterBranchId))
                         ->get();
 
                     if ($eligibleStudents->isEmpty()) {

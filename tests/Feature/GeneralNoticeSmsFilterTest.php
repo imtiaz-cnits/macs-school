@@ -1897,6 +1897,128 @@ class GeneralNoticeSmsFilterTest extends TestCase
             'success' => true,
         ]);
     }
+
+    public function test_branch_filter_defaults_to_jalalpur_in_ui_and_isolates_summary_preview_send_and_schedules()
+    {
+        $jalalpur = Branch::firstOrCreate(['id' => 3], ['branch_name' => 'Jalalpur Branch', 'user_id' => $this->adminUser->id]);
+        $ekdanto = Branch::firstOrCreate(['id' => 4], ['branch_name' => 'Ekdanto Branch', 'user_id' => $this->adminUser->id]);
+
+        // 1. UI renders custom Alpine Branch dropdown defaulting to Jalalpur (zero native <select>)
+        $pageRes = $this->get(route('sms.general-notice'));
+        $pageRes->assertStatus(200);
+        $html = $pageRes->getContent();
+        $this->assertDoesNotMatchRegularExpression('/<select\b/i', $html);
+        $this->assertStringContainsString('Jalalpur Branch', $html);
+        $this->assertStringContainsString('Ekdanto Branch', $html);
+        $this->assertStringContainsString('All Branches', $html);
+        $pageRes->assertViewHas('defaultBranchId', (int) $jalalpur->id);
+
+        // 2. Two active SMS students in Jalalpur, one in Ekdanto (same session/class/section)
+        $j1 = $this->makeStudent(['branch_id' => $jalalpur->id, 'guardian_mobile' => '01730000001']);
+        $j2 = $this->makeStudent(['branch_id' => $jalalpur->id, 'guardian_mobile' => '01730000002']);
+        $e1 = $this->makeStudent(['branch_id' => $ekdanto->id, 'guardian_mobile' => '01740000001']);
+
+        // Summary isolation checks
+        $this->postJson(route('sms.general-notice.recipient-summary'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => $jalalpur->id,
+            'message'         => 'Branch test',
+        ])->assertOk()->assertJsonPath('total_students', 2);
+
+        $this->postJson(route('sms.general-notice.recipient-summary'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => $ekdanto->id,
+            'message'         => 'Branch test',
+        ])->assertOk()->assertJsonPath('total_students', 1);
+
+        $this->postJson(route('sms.general-notice.recipient-summary'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => 'all',
+            'message'         => 'Branch test',
+        ])->assertOk()->assertJsonPath('total_students', 3);
+
+        // Invalid / non-existent branch_id fails closed to 0 recipients
+        $this->postJson(route('sms.general-notice.recipient-summary'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => 999999,
+            'message'         => 'Branch test',
+        ])->assertOk()->assertJsonPath('total_students', 0);
+
+        $this->postJson(route('sms.general-notice.recipient-summary'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => 'not-an-id',
+            'message'         => 'Branch test',
+        ])->assertOk()->assertJsonPath('total_students', 0);
+
+        // Preview isolation: Ekdanto returns strictly e1
+        $previewRes = $this->postJson(route('sms.general-notice.preview-recipients'), [
+            'session_year_id' => $this->session1->id,
+            'branch_id'       => $ekdanto->id,
+        ])->assertOk();
+        $this->assertSame([$e1->id], array_column($previewRes->json('data'), 'id'));
+
+        // Immediate send isolation: Ekdanto dispatches strictly to e1 (0 Jalalpur SMS!)
+        $dispatchedStudentIds = [];
+        $mockSms = $this->createMock(SmsService::class);
+        $mockSms->method('getBalance')->willReturn(['status' => 'success', 'balance' => '500.00']);
+        $mockSms->method('sendSms')->willReturnCallback(function ($phone, $msg, $studentId) use (&$dispatchedStudentIds) {
+            $dispatchedStudentIds[] = $studentId;
+            return true;
+        });
+        $this->app->instance(SmsService::class, $mockSms);
+
+        $this->postJson(route('sms.general-notice.send'), [
+            'recipient_source' => 'students',
+            'session_year_id'  => $this->session1->id,
+            'branch_id'        => $ekdanto->id,
+            'message'          => 'Ekdanto only notice',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->assertSame([$e1->id], $dispatchedStudentIds);
+
+        // Schedule stores branch_id, branch_name, AND fixed selected_student_ids
+        $future = Carbon::now('Asia/Dhaka')->addHour();
+        $this->postJson(route('sms.general-notice.schedule.store'), [
+            'session_year_id'      => $this->session1->id,
+            'branch_id'            => $jalalpur->id,
+            'recipient_selection'  => 'selective',
+            'selected_student_ids' => [$j1->id],
+            'recipient_source'     => 'students',
+            'message'              => 'Scheduled Jalalpur selective notice',
+            'scheduled_date'       => $future->format('Y-m-d'),
+            'scheduled_time'       => $future->format('H:i'),
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $schedule = SmsSchedule::latest('id')->firstOrFail();
+        $this->assertSame($jalalpur->id, $schedule->filter_criteria['branch_id'] ?? null);
+        $this->assertSame('Jalalpur Branch', $schedule->filter_criteria['branch_name'] ?? null);
+        $this->assertSame([$j1->id], $schedule->filter_criteria['selected_student_ids'] ?? null);
+
+        $listRes = $this->getJson(route('sms.general-notice.schedules'))->assertOk();
+        $this->assertSame('Jalalpur Branch', $listRes->json('schedules.data.0.branch_name'));
+
+        // Defense-in-depth: even if an Ekdanto student ID were tampered into snapshot, dispatcher skips it!
+        $snapshot = $schedule->recipient_snapshot;
+        $snapshot['students_map']['8801740000001'] = [$e1->id];
+        $schedule->update([
+            'recipient_snapshot' => $snapshot,
+            'scheduled_at'       => Carbon::now('Asia/Dhaka')->subMinute(),
+        ]);
+
+        $scheduledDispatched = [];
+        $mockDispatchSms = $this->createMock(SmsService::class);
+        $mockDispatchSms->method('sendSms')->willReturnCallback(function ($phone, $msg, $studentId) use (&$scheduledDispatched) {
+            $scheduledDispatched[] = $studentId;
+            return true;
+        });
+        $this->app->instance(SmsService::class, $mockDispatchSms);
+
+        \Illuminate\Support\Facades\Artisan::call('sms:dispatch-scheduled', ['--id' => $schedule->id]);
+
+        $this->assertSame([$j1->id], $scheduledDispatched);
+        $this->assertNotContains($j2->id, $scheduledDispatched);
+        $this->assertNotContains($e1->id, $scheduledDispatched);
+    }
 }
 
 

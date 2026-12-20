@@ -268,9 +268,21 @@
     </div>
 
     <!-- Filter Bar Card -->
+    @php
+        $selectedBranchObj = ($selectedBranchId ?? 'all') !== 'all'
+            ? $branches->firstWhere('id', (int) $selectedBranchId)
+            : null;
+        $selectedBranchLabel = $selectedBranchObj
+            ? (string) $selectedBranchObj->branch_name
+            : 'All Branches';
+        $branchOptionsJson = $branches->map(static fn ($b): array => [
+            'id'   => (string) $b->id,
+            'name' => (string) $b->branch_name,
+        ])->values();
+    @endphp
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 mb-6 shadow-sm">
         <form method="GET" action="{{ route('sms.report') }}" id="smsFilterForm">
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4 items-end">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4 items-end">
                 
                 <!-- Search Input -->
                 <div class="sm:col-span-2 lg:col-span-2">
@@ -278,6 +290,39 @@
                     <div class="relative">
                         <input type="text" name="search" value="{{ request('search') }}" placeholder="Student, ID, mobile, message..." class="form-input !h-10 !text-xs bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 transition-all pl-9">
                         <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    </div>
+                </div>
+
+                <!-- Branch Filter (Alpine Dropdown — Defaults to All Branches) -->
+                <div x-data="{
+                    open: false,
+                    selectedValue: @js((string) ($selectedBranchId ?? 'all')),
+                    selectedLabel: @js($selectedBranchLabel),
+                    options: @js($branchOptionsJson),
+                    select(label, val) {
+                        this.selectedLabel = label;
+                        this.selectedValue = val;
+                        this.open = false;
+                        document.getElementById('input_branch_id').value = val;
+                        document.getElementById('smsFilterForm').submit();
+                    }
+                }" class="relative">
+                    <label class="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1.5">Branch</label>
+                    <button @click="open = !open" type="button" class="w-full flex items-center justify-between px-3 h-10 text-xs font-semibold bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                        <span class="truncate" x-text="selectedLabel">All Branches</span>
+                        <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <input type="hidden" name="branch_id" id="input_branch_id" value="{{ $selectedBranchId ?? 'all' }}">
+
+                    <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                        <button type="button" @click="select('All Branches', 'all')" :class="selectedValue === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                            <span>All Branches</span>
+                        </button>
+                        <template x-for="br in options" :key="br.id">
+                            <button type="button" @click="select(br.name, br.id)" :class="selectedValue === br.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors cursor-pointer">
+                                <span x-text="br.name"></span>
+                            </button>
+                        </template>
                     </div>
                 </div>
 
@@ -464,6 +509,11 @@
                                             <span class="mx-1 text-gray-300 dark:text-gray-700">|</span> {{ $log->student->schoolClass->class_name }}
                                         @endif
                                     </div>
+                                    @if($log->student->branch)
+                                        <span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[9px] font-black uppercase tracking-wider">
+                                            {{ $log->student->branch->branch_name }}
+                                        </span>
+                                    @endif
                                 @else
                                     <div class="text-gray-600 dark:text-gray-400 text-sm font-semibold">General Recipient</div>
                                     <div class="text-[10px] font-mono text-gray-400 mt-0.5">ID: N/A</div>
@@ -616,7 +666,8 @@
             <table style="width: 100%; border: none !important; border-collapse: collapse; margin: 0 !important; padding: 0 !important; background: transparent !important;">
                 <tr style="border: none !important; background: transparent !important;">
                     <td style="border: none !important; padding: 1px 2px !important; font-size: 9.5px; color: #334155; font-weight: 700; text-align: left; vertical-align: middle; background: transparent !important;">
-                        Date: <strong id="printCriteriaDate" style="color: #008ED6;">{{ $initialDateLabel }}</strong>
+                        Branch: <strong id="printCriteriaBranch" style="color: #008ED6;">{{ $selectedBranchLabel }}</strong>
+                        &nbsp;&bull;&nbsp; Date: <strong id="printCriteriaDate" style="color: #008ED6;">{{ $initialDateLabel }}</strong>
                         &nbsp;&bull;&nbsp; Status: <strong id="printCriteriaStatus" style="color: #008ED6;">{{ $initialStatusLabel }}</strong>
                         &nbsp;&bull;&nbsp; Type: <strong id="printCriteriaType" style="color: #008ED6;">{{ $initialTypeLabel }}</strong>
                         <span id="printCriteriaSearchWrap" style="{{ request('search') ? 'display: inline;' : 'display: none;' }}">&nbsp;&bull;&nbsp; Search: <strong id="printCriteriaSearch" style="color: #0F1E2C;">"{{ request('search') }}"</strong></span>
@@ -760,6 +811,10 @@
 
             // 1. Update Criteria Summary
             if (data.criteria) {
+                const branchElem = document.getElementById('printCriteriaBranch');
+                if (branchElem) {
+                    branchElem.textContent = data.criteria.branch || 'All Branches';
+                }
                 document.getElementById('printCriteriaDate').textContent = data.criteria.date_range || 'All Dates';
                 document.getElementById('printCriteriaStatus').textContent = data.criteria.status || 'All Status';
                 document.getElementById('printCriteriaType').textContent = data.criteria.event_type || 'All Types';
