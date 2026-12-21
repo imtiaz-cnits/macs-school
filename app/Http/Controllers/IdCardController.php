@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Student;
 use App\Services\Results\AcademicProgressReportService;
+use App\Services\Students\StudentCohortResolver;
 use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -31,6 +32,8 @@ class IdCardController extends Controller
                   ->orWhere('roll_number', $search)
                   ->orWhere('id', $search);
             });
+
+            $students = $query->with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->get();
         } 
         // ২. যদি সার্চ বক্স ফাঁকা থাকে (বাল্ক প্রিন্টের জন্য ড্রপডাউন ফিল্টারিং)
         else {
@@ -41,25 +44,34 @@ class IdCardController extends Controller
                 'class_id.required' => 'Please select at least a Class for bulk ID card generation.'
             ]);
 
-            // ড্রপডাউন থেকে যা যা সিলেক্ট করা হবে, ঠিক সেগুলোই ফিল্টার হবে
-            $query->where('class_id', $request->class_id);
-
-            if ($request->filled('branch_id')) {
-                $query->where('branch_id', $request->branch_id);
-            }
             if ($request->filled('session_year_id')) {
-                $query->where('session_year_id', $request->session_year_id);
-            }
-            if ($request->filled('shift_id')) {
-                $query->where('shift_id', $request->shift_id);
-            }
-            if ($request->filled('section_id')) {
-                $query->where('section_id', $request->section_id);
+                $students = app(StudentCohortResolver::class)->forCohort(
+                    (int) $request->session_year_id,
+                    $request->filled('branch_id') ? (int) $request->branch_id : null,
+                    (int) $request->class_id,
+                    $request->filled('section_id') ? (int) $request->section_id : null,
+                    $request->filled('shift_id') ? (int) $request->shift_id : null,
+                    true,
+                    ['branch', 'schoolClass', 'section', 'shift', 'sessionYear']
+                );
+            } else {
+                // ড্রপডাউন থেকে যা যা সিলেক্ট করা হবে, ঠিক সেগুলোই ফিল্টার হবে
+                $query->where('class_id', $request->class_id);
+
+                if ($request->filled('branch_id')) {
+                    $query->where('branch_id', $request->branch_id);
+                }
+                if ($request->filled('shift_id')) {
+                    $query->where('shift_id', $request->shift_id);
+                }
+                if ($request->filled('section_id')) {
+                    $query->where('section_id', $request->section_id);
+                }
+
+                // রিলেশনশিপগুলো আগে থেকেই লোড করে নেওয়া হলো যাতে PDF দ্রুত জেনারেট হয় (N+1 Query Issue সলভড)
+                $students = $query->with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->get();
             }
         }
-
-        // রিলেশনশিপগুলো আগে থেকেই লোড করে নেওয়া হলো যাতে PDF দ্রুত জেনারেট হয় (N+1 Query Issue সলভড)
-        $students = $query->with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->get();
 
         // যদি এই ফিল্টারে কোনো স্টুডেন্ট না পাওয়া যায়
         if ($students->isEmpty()) {

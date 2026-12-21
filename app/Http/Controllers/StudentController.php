@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\SessionYear;
 use App\Models\Student;
 use App\Services\AdmissionInvoiceService;
 use App\Services\FeeGenerationService;
 use App\Services\FinancialTransactionRunner;
 use App\Services\StudentIdGeneratorService;
 use App\Services\StudentPhotoOptimizationService;
+use App\Services\Students\StudentCohortResolver;
 use App\Services\Students\StudentPromotionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -325,6 +327,96 @@ class StudentController extends Controller
     public function index(Request $request): \Illuminate\Http\JsonResponse
     {
         try {
+            if ($request->filled('session_year_id')) {
+                $statusFilter = $request->filled('status') && $request->status !== 'All'
+                    ? (string) $request->status
+                    : null;
+
+                $cohort = app(StudentCohortResolver::class)->forCohort(
+                    (int) $request->session_year_id,
+                    $request->filled('branch_id') ? (int) $request->branch_id : null,
+                    $request->filled('class_id') ? (int) $request->class_id : null,
+                    $request->filled('section_id') ? (int) $request->section_id : null,
+                    $request->filled('shift_id') ? (int) $request->shift_id : null,
+                    $statusFilter !== 'Active',
+                    ['branch', 'schoolClass', 'section', 'shift', 'sessionYear']
+                );
+
+                // Apply remaining filters strictly against the resolved cohort snapshot
+                if ($request->filled('search')) {
+                    $needle = mb_strtolower(trim((string) $request->search), 'UTF-8');
+                    $cohort = $cohort->filter(static function (Student $s) use ($needle): bool {
+                        foreach (['student_name', 'student_identity', 'roll_number', 'father_mobile', 'guardian_mobile', 'id'] as $field) {
+                            if (str_contains(mb_strtolower((string) ($s->{$field} ?? ''), 'UTF-8'), $needle)) {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    });
+                }
+
+                if ($request->filled('gender')) {
+                    $gender = (string) $request->gender;
+                    $cohort = $cohort->filter(static fn (Student $s): bool => (string) $s->gender === $gender);
+                }
+
+                if ($statusFilter !== null) {
+                    $cohort = $cohort->filter(static function (Student $s) use ($statusFilter): bool {
+                        if ($statusFilter === 'Active') {
+                            return (string) $s->status === 'Active' || (bool) $s->getAttribute('is_historical');
+                        }
+                        if ($statusFilter === 'Inactive') {
+                            return !(bool) $s->getAttribute('is_historical') && (string) $s->status === 'Inactive';
+                        }
+
+                        return (string) $s->status === $statusFilter;
+                    });
+                }
+
+                if ($request->filled('rfid_status')) {
+                    if ($request->rfid_status === 'synced') {
+                        $cohort = $cohort->filter(static function (Student $s): bool {
+                            $card = trim((string) ($s->card_number ?? ''));
+
+                            return $card !== '' && $card !== '0' && $card !== 'N/A';
+                        });
+                    } elseif ($request->rfid_status === 'not_synced') {
+                        $cohort = $cohort->filter(static function (Student $s): bool {
+                            $card = trim((string) ($s->card_number ?? ''));
+
+                            return $card === '' || $card === '0' || $card === 'N/A';
+                        });
+                    }
+                }
+
+                if ($request->filled('area')) {
+                    $area = mb_strtolower(trim((string) $request->area), 'UTF-8');
+                    $cohort = $cohort->filter(static function (Student $s) use ($area): bool {
+                        foreach (['present_village', 'permanent_village', 'present_post_office'] as $col) {
+                            if (str_contains(mb_strtolower((string) ($s->{$col} ?? ''), 'UTF-8'), $area)) {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    });
+                }
+
+                $sorted = $cohort->values();
+                $perPage = 15;
+                $page = max(1, (int) $request->input('page', 1));
+                $students = new \Illuminate\Pagination\LengthAwarePaginator(
+                    $sorted->forPage($page, $perPage)->values(),
+                    $sorted->count(),
+                    $perPage,
+                    $page,
+                    ['path' => $request->url(), 'query' => $request->query()]
+                );
+
+                return response()->json(['status' => 'success', 'studentData' => $students], 200);
+            }
+
             $query = $this->buildFilteredStudentQuery($request)->orderByRaw('CAST(roll_number AS UNSIGNED) ASC');
 
             // পেজিনেশন
@@ -688,20 +780,67 @@ class StudentController extends Controller
     public function show($id): JsonResponse
     {
         try {
-            $student = Student::with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->findOrFail($id);
+            $student = Student::with([
+                'branch',
+                'schoolClass',
+                'section',
+                'shift',
+                'sessionYear',
+                'academicHistories' => static fn ($q) => $q->with([
+                    'sessionYear:id,session_name',
+                    'schoolClass:id,class_name',
+                    'section:id,section_name',
+                    'branch:id,branch_name',
+                    'shift:id,name,shift_name',
+                ])->orderBy('session_year_id')->orderBy('id'),
+            ])->findOrFail($id);
             
-            // Attendance Summary Statistics
-            $attendanceCount = \App\Models\Attendance::where('student_id', $id)->count();
-            $presentCount = \App\Models\Attendance::where('student_id', $id)->where('status', 'Present')->count();
-            $absentCount = \App\Models\Attendance::where('student_id', $id)->where('status', 'Absent')->count();
-            $lateCount = \App\Models\Attendance::where('student_id', $id)->where('status', 'Late')->count();
+            // Attendance Summary Statistics (overall + per-session breakdown)
+            $attendanceRows = \App\Models\Attendance::where('student_id', $id)
+                ->select('session_year_id', 'status')
+                ->get();
+
+            $attendanceCount = $attendanceRows->count();
+            $presentCount = $attendanceRows->where('status', 'Present')->count();
+            $absentCount = $attendanceRows->where('status', 'Absent')->count();
+            $lateCount = $attendanceRows->where('status', 'Late')->count();
             $attendancePercentage = $attendanceCount > 0 ? round(($presentCount / $attendanceCount) * 100, 1) : 100;
+
+            $attendanceBySession = [
+                'all' => [
+                    'total' => $attendanceCount,
+                    'present' => $presentCount,
+                    'absent' => $absentCount,
+                    'late' => $lateCount,
+                    'percentage' => $attendancePercentage,
+                ],
+            ];
+            foreach ($attendanceRows->groupBy('session_year_id') as $attSid => $attGroup) {
+                $sidKey = (string) ((int) $attSid);
+                if ($sidKey === '0') {
+                    continue;
+                }
+                $tot = $attGroup->count();
+                $pre = $attGroup->where('status', 'Present')->count();
+                $abs = $attGroup->where('status', 'Absent')->count();
+                $lat = $attGroup->where('status', 'Late')->count();
+                $attendanceBySession[$sidKey] = [
+                    'total' => $tot,
+                    'present' => $pre,
+                    'absent' => $abs,
+                    'late' => $lat,
+                    'percentage' => $tot > 0 ? round(($pre / $tot) * 100, 1) : 100,
+                ];
+            }
             
             // Exam Marks History
             $marks = \App\Models\Mark::with(['exam', 'subject'])
                 ->where('student_id', $id)
                 ->orderBy('created_at', 'desc')
                 ->get();
+            $marks->each(static function ($m): void {
+                $m->setAttribute('resolved_session_year_id', (int) ($m->session_year_id ?? $m->exam?->session_year_id ?? 0));
+            });
 
             // Fee Invoices History (guarded cleanly for both pre-migration and post-migration schemas)
             $hasAdmissionSchema = Schema::hasTable('admission_fee_structures')
@@ -712,7 +851,7 @@ class StudentController extends Controller
                 && Schema::hasColumn('fee_payments', 'status');
             $hasActivePaymentStatus = Schema::hasColumn('fee_payments', 'status');
 
-            $invoiceRelations = ['feeSetup.category'];
+            $invoiceRelations = ['feeSetup.category', 'feeSetup.sessionYear', 'sessionYear'];
             if ($hasAdmissionSchema) {
                 $invoiceRelations[] = 'admissionFeeStructure';
                 $invoiceRelations[] = 'admissionHeadAllocations';
@@ -730,7 +869,24 @@ class StudentController extends Controller
                 if ($isAdm && $inv->status !== 'Cancelled') {
                     $hasActiveAdmissionInvoice = true;
                 }
+                $resolvedSid = (int) ($inv->session_year_id ?? $inv->feeSetup?->session_year_id ?? 0);
+                $resolvedSName = (string) ($inv->sessionYear?->session_name ?? $inv->feeSetup?->sessionYear?->session_name ?? ($inv->due_date ? substr((string) $inv->due_date, 0, 4) : ''));
+                $amountDec = bcadd((string) ($inv->amount ?? '0'), '0.00', 2);
+                $discountDec = bcadd((string) ($inv->discount ?? '0'), '0.00', 2);
+                $netDec = bcadd((string) ($inv->net_amount ?? '0'), '0.00', 2);
+                $paidDec = bcadd((string) ($inv->paid_amount ?? '0'), '0.00', 2);
+                $dueDec = bcadd((string) ($inv->due_amount ?? '0'), '0.00', 2);
+                $isWaived = $inv->status !== 'Cancelled'
+                    && bccomp($amountDec, '0.00', 2) > 0
+                    && bccomp($discountDec, $amountDec, 2) >= 0
+                    && bccomp($netDec, '0.00', 2) === 0
+                    && bccomp($paidDec, '0.00', 2) === 0
+                    && bccomp($dueDec, '0.00', 2) === 0;
+
                 $inv->setAttribute('is_admission_invoice', $isAdm);
+                $inv->setAttribute('resolved_session_year_id', $resolvedSid);
+                $inv->setAttribute('resolved_session_name', $resolvedSName);
+                $inv->setAttribute('display_status', $isWaived ? 'Waived' : (string) $inv->status);
                 $inv->setAttribute('pos_print_url', route('fees.invoice.pos_print', $inv->id));
                 if ($isAdm) {
                     $structureName = (string) ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee');
@@ -773,6 +929,69 @@ class StudentController extends Controller
             // All Active Fee Categories (for the dropdown)
             $feeCategories = \App\Models\FeeCategory::where('status', 'Active')->get();
 
+            // Dynamic Session Tabs metadata (ordered ascending from session_years table)
+            $relevantSessionIds = collect([$student->session_year_id])
+                ->merge($student->academicHistories->pluck('session_year_id'))
+                ->merge($marks->pluck('resolved_session_year_id'))
+                ->merge($invoices->pluck('resolved_session_year_id'))
+                ->merge(array_keys(array_diff_key($attendanceBySession, ['all' => true])))
+                ->map(static fn ($v): int => (int) $v)
+                ->filter(static fn (int $v): bool => $v > 0)
+                ->unique()
+                ->values()
+                ->all();
+
+            $orderedSessions = SessionYear::whereIn('id', empty($relevantSessionIds) ? [-1] : $relevantSessionIds)
+                ->orderBy('session_name', 'asc')
+                ->get();
+
+            $promotedSessionIds = $student->academicHistories
+                ->pluck('session_year_id')
+                ->map(static fn ($v): int => (int) $v)
+                ->all();
+
+            $sessionTabs = [];
+            foreach ($orderedSessions as $sess) {
+                $sid = (int) $sess->id;
+                $sidKey = (string) $sid;
+                if (!isset($attendanceBySession[$sidKey])) {
+                    $attendanceBySession[$sidKey] = [
+                        'total' => 0,
+                        'present' => 0,
+                        'absent' => 0,
+                        'late' => 0,
+                        'percentage' => 100,
+                    ];
+                }
+                $sInvCount = $invoices->filter(static fn ($i): bool => $i->status !== 'Cancelled' && (int) $i->getAttribute('resolved_session_year_id') === $sid)->count();
+                $sMarkCount = $marks->filter(static fn ($m): bool => (int) $m->getAttribute('resolved_session_year_id') === $sid)->count();
+                $badge = null;
+                if ($sid === (int) $student->session_year_id && !empty($promotedSessionIds)) {
+                    $badge = 'Current';
+                } elseif (in_array($sid, $promotedSessionIds, true) && $sid !== (int) $student->session_year_id) {
+                    $badge = 'Promoted';
+                }
+                $sessionTabs[] = [
+                    'key' => $sidKey,
+                    'label' => (string) $sess->session_name,
+                    'meta' => "{$sInvCount} Inv · {$sMarkCount} Marks",
+                    'badge' => $badge,
+                ];
+            }
+
+            $allNonCancelledCount = $invoices->where('status', '!=', 'Cancelled')->count();
+            $sessionTabs[] = [
+                'key' => 'all',
+                'label' => 'All Sessions',
+                'meta' => "{$allNonCancelledCount} Inv · {$marks->count()} Marks",
+                'badge' => null,
+            ];
+
+            $tabKeys = collect($sessionTabs)->pluck('key')->all();
+            $defaultSessionTab = ($student->session_year_id && in_array((string) $student->session_year_id, $tabKeys, true))
+                ? (string) $student->session_year_id
+                : ($orderedSessions->isNotEmpty() ? (string) $orderedSessions->last()->id : 'all');
+
             return response()->json([
                 'status' => 'success', 
                 'data' => $student,
@@ -783,9 +1002,27 @@ class StudentController extends Controller
                     'late' => $lateCount,
                     'percentage' => $attendancePercentage
                 ],
+                'attendanceBySession' => $attendanceBySession,
+                'sessionTabs' => $sessionTabs,
+                'defaultSessionTab' => $defaultSessionTab,
                 'marks' => $marks,
                 'invoices' => $invoices,
                 'customFees' => $customFees,
+                'academicHistories' => $student->academicHistories->map(static fn (StudentAcademicHistory $h): array => [
+                    'id'              => (int) $h->id,
+                    'session_year_id' => (int) $h->session_year_id,
+                    'session_name'    => (string) ($h->sessionYear?->session_name ?? 'N/A'),
+                    'class_id'        => (int) $h->class_id,
+                    'class_name'      => (string) ($h->schoolClass?->class_name ?? 'N/A'),
+                    'section_id'      => $h->section_id ? (int) $h->section_id : null,
+                    'section_name'    => (string) ($h->section?->section_name ?? 'N/A'),
+                    'branch_name'     => (string) ($h->branch?->branch_name ?? $student->branch?->branch_name ?? 'N/A'),
+                    'roll_number'     => (string) ($h->roll_number ?? 'N/A'),
+                    'total_marks'     => $h->total_marks,
+                    'cgpa_or_grade'   => $h->cgpa_or_grade,
+                    'status'          => (string) ($h->status ?? 'Promoted'),
+                    'recorded_at'     => $h->created_at?->timezone('Asia/Dhaka')->format('d M, Y'),
+                ])->values()->all(),
                 'feeCategories' => $feeCategories,
                 'admission_schema_ready' => $hasAdmissionSchema,
                 'admission_schema_warning' => $hasAdmissionSchema ? null : 'Admission schema migrations are pending. Please contact the system administrator.',

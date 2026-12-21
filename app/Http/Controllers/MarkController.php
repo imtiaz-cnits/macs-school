@@ -12,6 +12,7 @@ use App\Models\Branch;
 use App\Models\SessionYear;   
 use App\Models\Section;
 use App\Services\ActivityLogger;
+use App\Services\Students\StudentCohortResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -59,20 +60,16 @@ class MarkController extends Controller
                 $request->exam_id
             );
 
-            // নির্দিষ্ট সেশন, ব্রাঞ্চ এবং ক্লাসের 'Active' স্টুডেন্টদের আনা হচ্ছে (রোল অনুযায়ী সিরিয়াল)
-            $studentQuery = Student::where('status', 'Active')
-                ->where('session_year_id', $request->session_year_id)
-                ->where('branch_id', $request->branch_id)
-                ->where('class_id', $request->class_id);
-
-            // সেকশন ফিল্টার থাকলে নির্দিষ্ট সেকশনের স্টুডেন্ট লোড হবে
-            if ($request->filled('section_id')) {
-                $studentQuery->where('section_id', $request->section_id);
-            }
-
-            $students = $studentQuery->orderByRaw('CAST(roll_number AS UNSIGNED) ASC, roll_number ASC')
-                ->get()
-                ->map(function ($student) use ($request, $exam_schedule) {
+            // নির্দিষ্ট সেশন, ব্রাঞ্চ এবং ক্লাসের Active + প্রমোটেড (historical) স্টুডেন্টদের আনা হচ্ছে (রোল অনুযায়ী সিরিয়াল)
+            $students = app(StudentCohortResolver::class)->forCohort(
+                (int) $request->session_year_id,
+                (int) $request->branch_id,
+                (int) $request->class_id,
+                $request->filled('section_id') ? (int) $request->section_id : null,
+                null,
+                false,
+                ['section']
+            )->map(function ($student) use ($request, $exam_schedule) {
                     $mark = Mark::where('session_year_id', $request->session_year_id)
                         ->where('branch_id', $request->branch_id)
                         ->where('exam_id', $request->exam_id)

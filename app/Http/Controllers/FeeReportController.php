@@ -77,6 +77,12 @@ class FeeReportController extends Controller
         $branchId = $request->branch_id;
         $dueType = $request->input('due_type', 'period'); // 'period' (Monthly Due) | 'cumulative' (Cumulative Arrears)
 
+        $rawSessionParam = trim((string) $request->input('session_year_id', ''));
+        $selectedSessionId = ($rawSessionParam !== '' && strtolower($rawSessionParam) !== 'all' && ctype_digit($rawSessionParam))
+            ? (int) $rawSessionParam
+            : null;
+        $selectedSessionTab = $selectedSessionId !== null ? (string) $selectedSessionId : 'all';
+
         $admissionAvailable = $receiptService->admissionTablesAvailable();
         $paymentRelations = ['student.schoolClass', 'student.branch', 'invoice.feeSetup.category', 'collector'];
         $invoiceRelations = ['student.schoolClass', 'student.branch', 'feeSetup.category'];
@@ -114,24 +120,53 @@ class FeeReportController extends Controller
             $duesQuery->whereBetween('due_date', [$startDate, $endDate]);
         }
 
-        // যদি নির্দিষ্ট ব্রাঞ্চ ফিল্টার থাকে
+        // যদি নির্দিষ্ট সেশন ফিল্টার থাকে (ঐতিহাসিক fee_invoices.session_year_id ভিত্তিক)
+        if ($selectedSessionId !== null) {
+            $paymentsQuery->whereHas('invoice', static fn ($iq) => $iq->where('session_year_id', $selectedSessionId));
+            $duesQuery->where('session_year_id', $selectedSessionId);
+        }
+
+        // যদি নির্দিষ্ট ব্রাঞ্চ ফিল্টার থাকে (ঐতিহাসিক invoice.branch_id অগ্রাধিকার)
         if ($branchId) {
-            $paymentsQuery->whereHas('student', function ($q) use ($branchId) {
-                $q->where('branch_id', $branchId);
+            $branchFilterId = (int) $branchId;
+            $paymentsQuery->where(static function ($bq) use ($branchFilterId): void {
+                $bq->whereHas('invoice', static fn ($iq) => $iq->where('branch_id', $branchFilterId))
+                    ->orWhere(static function ($sub) use ($branchFilterId): void {
+                        $sub->whereHas('invoice', static fn ($iq) => $iq->whereNull('branch_id'))
+                            ->whereHas('student', static fn ($sq) => $sq->where('branch_id', $branchFilterId));
+                    });
             });
-            $duesQuery->whereHas('student', function ($q) use ($branchId) {
-                $q->where('branch_id', $branchId);
+            $duesQuery->where(static function ($bq) use ($branchFilterId): void {
+                $bq->where('branch_id', $branchFilterId)
+                    ->orWhere(static function ($sub) use ($branchFilterId): void {
+                        $sub->whereNull('branch_id')
+                            ->whereHas('student', static fn ($sq) => $sq->where('branch_id', $branchFilterId));
+                    });
             });
         }
 
-        // যদি কোনো নির্দিষ্ট ক্লাস সিলেক্ট করে সার্চ করা হয়
+        // যদি কোনো নির্দিষ্ট ক্লাস সিলেক্ট করে সার্চ করা হয় — COALESCE(fee_setups.class_id, admission_fee_structures.class_id, students.class_id)
         if ($classId) {
-            $paymentsQuery->whereHas('student', function ($q) use ($classId) {
-                $q->where('class_id', $classId);
-            });
-            $duesQuery->whereHas('student', function ($q) use ($classId) {
-                $q->where('class_id', $classId);
-            });
+            $classFilterId = (int) $classId;
+            $applyInvoiceClassFilter = static function ($iq) use ($classFilterId, $admissionAvailable): void {
+                $iq->where(static function ($cq) use ($classFilterId, $admissionAvailable): void {
+                    $cq->whereHas('feeSetup', static fn ($sq) => $sq->where('class_id', $classFilterId));
+                    if ($admissionAvailable) {
+                        $cq->orWhereHas('admissionFeeStructure', static fn ($aq) => $aq->where('class_id', $classFilterId));
+                    }
+                    $cq->orWhere(static function ($fallback) use ($classFilterId, $admissionAvailable): void {
+                        $fallback->where(static function ($nullCheck) use ($admissionAvailable): void {
+                            $nullCheck->whereNull('fee_setup_id');
+                            if ($admissionAvailable) {
+                                $nullCheck->whereNull('admission_fee_structure_id');
+                            }
+                        })->whereHas('student', static fn ($sq) => $sq->where('class_id', $classFilterId));
+                    });
+                });
+            };
+
+            $paymentsQuery->whereHas('invoice', $applyInvoiceClassFilter);
+            $applyInvoiceClassFilter($duesQuery);
         }
 
         // ডাটাবেস থেকে ডাটা আনা হচ্ছে
@@ -453,6 +488,9 @@ class FeeReportController extends Controller
         $cumulativeQuery = FeeInvoice::where('status', '!=', 'Cancelled')
             ->where('due_amount', '>', 0)
             ->where('due_date', '<=', $endDate);
+        if ($selectedSessionId !== null) {
+            $cumulativeQuery->where('session_year_id', $selectedSessionId);
+        }
         if ($branchId) {
             $cumulativeQuery->whereHas('student', fn($q) => $q->where('branch_id', $branchId));
         }
@@ -470,6 +508,9 @@ class FeeReportController extends Controller
         $periodQuery = FeeInvoice::where('status', '!=', 'Cancelled')
             ->where('due_amount', '>', 0)
             ->whereBetween('due_date', [$startDate, $endDate]);
+        if ($selectedSessionId !== null) {
+            $periodQuery->where('session_year_id', $selectedSessionId);
+        }
         if ($branchId) {
             $periodQuery->whereHas('student', fn($q) => $q->where('branch_id', $branchId));
         }
@@ -483,9 +524,29 @@ class FeeReportController extends Controller
         $periodDueInvoicesCount = (int) $periodQuery->count();
         $periodDefaulterCount = (int) $periodQuery->distinct('student_id')->count('student_id');
 
-        // ড্রপডাউনের জন্য ব্রাঞ্চ ও ক্লাসের লিস্ট
+        // ড্রপডাউনের জন্য ব্রাঞ্চ, ক্লাস ও ডায়নামিক সেশনের লিস্ট
         $branches = \App\Models\Branch::all();
         $classes = Classes::all();
+        $sessions = \App\Models\SessionYear::orderBy('session_name', 'asc')->get();
+
+        $baseQueryWithoutSession = $request->except(['session_year_id', 'page']);
+        $reportSessionTabs = [];
+        foreach ($sessions as $sess) {
+            $reportSessionTabs[] = [
+                'key' => (string) $sess->id,
+                'label' => (string) $sess->session_name,
+                'meta' => null,
+                'badge' => null,
+                'href' => route('fees.reports.index', array_merge($baseQueryWithoutSession, ['session_year_id' => $sess->id])),
+            ];
+        }
+        $reportSessionTabs[] = [
+            'key' => 'all',
+            'label' => 'All Sessions',
+            'meta' => null,
+            'badge' => null,
+            'href' => route('fees.reports.index', array_merge($baseQueryWithoutSession, ['session_year_id' => 'all'])),
+        ];
 
         // সিএসভি এক্সপোর্টের জন্য প্রস্তুতকৃত ডাটা
         $collectionExportData = $collections->map(function ($col, $index) use ($admissionReportService) {
@@ -549,6 +610,9 @@ class FeeReportController extends Controller
             'branchId',
             'branches',
             'classes',
+            'sessions',
+            'selectedSessionTab',
+            'reportSessionTabs',
             'collectionExportData',
             'defaultersExportData',
             'dueType',

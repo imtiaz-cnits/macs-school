@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\SessionYear;
 use App\Models\Classes;
 use App\Models\Section;
+use App\Services\Students\StudentCohortResolver;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -356,27 +357,95 @@ class AttendanceController extends Controller
      */
     protected function buildReportQueryData(array $filters): array
     {
-        // 1. Build Student Query in scope
-        $studentQuery = Student::where('students.status', 'Active');
-        if (!empty($filters['branch_id'])) $studentQuery->where('students.branch_id', $filters['branch_id']);
-        if (!empty($filters['session_year_id'])) $studentQuery->where('students.session_year_id', $filters['session_year_id']);
-        if (!empty($filters['class_id'])) $studentQuery->where('students.class_id', $filters['class_id']);
-        if (!empty($filters['section_id'])) $studentQuery->where('students.section_id', $filters['section_id']);
-        if (!empty($filters['search'])) {
-            $search = $filters['search'];
-            $studentQuery->where(function ($q) use ($search) {
-                $q->where('students.student_name', 'like', "%{$search}%")
-                  ->orWhere('students.student_identity', 'like', "%{$search}%")
-                  ->orWhere('students.roll_number', 'like', "%{$search}%")
-                  ->orWhere('students.guardian_mobile', 'like', "%{$search}%");
-            });
+        // 1. Build Student Cohort in scope (supports promoted/historical students via StudentCohortResolver)
+        $cohortStudents = collect();
+        $cohortById = [];
+        $sessionYearFilter = !empty($filters['session_year_id']) ? (int) $filters['session_year_id'] : null;
+        $branchFilter = !empty($filters['branch_id']) ? (int) $filters['branch_id'] : null;
+        $classFilter = !empty($filters['class_id']) ? (int) $filters['class_id'] : null;
+        $sectionFilter = !empty($filters['section_id']) ? (int) $filters['section_id'] : null;
+
+        if ($sessionYearFilter !== null) {
+            $cohortStudents = app(StudentCohortResolver::class)->forCohort(
+                $sessionYearFilter,
+                $branchFilter,
+                $classFilter,
+                $sectionFilter,
+                null,
+                true,
+                ['schoolClass', 'section', 'branch', 'sessionYear']
+            );
+
+            // Also include any student who actually has attendance rows in this exact historical scope
+            $attExtraIds = Attendance::query()
+                ->whereBetween('attendance_date', [$filters['date_from'], $filters['date_to']])
+                ->where('session_year_id', $sessionYearFilter)
+                ->when($branchFilter !== null, static fn ($q) => $q->where('branch_id', $branchFilter))
+                ->when($classFilter !== null, static fn ($q) => $q->where('class_id', $classFilter))
+                ->when($sectionFilter !== null, static fn ($q) => $q->where('section_id', $sectionFilter))
+                ->distinct()
+                ->pluck('student_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            $existingIds = $cohortStudents->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            $missingIds = array_values(array_diff($attExtraIds, $existingIds));
+            if (!empty($missingIds)) {
+                $resolver = app(StudentCohortResolver::class);
+                $extras = Student::with(['schoolClass', 'section', 'branch', 'sessionYear'])
+                    ->whereIn('id', $missingIds)
+                    ->get()
+                    ->map(static fn (Student $s): Student => $resolver->resolveForStudentSession($s, $sessionYearFilter, $classFilter));
+                $cohortStudents = $resolver->sortByRoll($cohortStudents->concat($extras));
+            }
+
+            if (!empty($filters['search'])) {
+                $needle = mb_strtolower($filters['search'], 'UTF-8');
+                $cohortStudents = $cohortStudents->filter(static function (Student $s) use ($needle): bool {
+                    foreach (['student_name', 'student_identity', 'roll_number', 'guardian_mobile'] as $field) {
+                        if (str_contains(mb_strtolower((string) ($s->{$field} ?? ''), 'UTF-8'), $needle)) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                })->values();
+            }
+
+            $allMatchingStudentIds = $cohortStudents->pluck('id')->map(static fn ($id): int => (int) $id)->values();
+            foreach ($cohortStudents as $cs) {
+                $cohortById[(int) $cs->id] = $cs;
+            }
+        } else {
+            $studentQuery = Student::where('students.status', 'Active');
+            if ($branchFilter !== null) $studentQuery->where('students.branch_id', $branchFilter);
+            if ($classFilter !== null) $studentQuery->where('students.class_id', $classFilter);
+            if ($sectionFilter !== null) $studentQuery->where('students.section_id', $sectionFilter);
+            if (!empty($filters['search'])) {
+                $search = $filters['search'];
+                $studentQuery->where(function ($q) use ($search) {
+                    $q->where('students.student_name', 'like', "%{$search}%")
+                      ->orWhere('students.student_identity', 'like', "%{$search}%")
+                      ->orWhere('students.roll_number', 'like', "%{$search}%")
+                      ->orWhere('students.guardian_mobile', 'like', "%{$search}%");
+                });
+            }
+
+            $cohortStudents = (clone $studentQuery)->with(['schoolClass', 'section', 'branch', 'sessionYear'])->get();
+            $allMatchingStudentIds = $cohortStudents->pluck('id')->map(static fn ($id): int => (int) $id)->values();
+            foreach ($cohortStudents as $cs) {
+                $cohortById[(int) $cs->id] = $cs;
+            }
         }
 
-        $allMatchingStudentIds = (clone $studentQuery)->pluck('students.id');
         $totalStudents = $allMatchingStudentIds->count();
 
-        // 2. Attendance base stats for date range
-        $attBaseQuery = Attendance::whereBetween('attendance_date', [$filters['date_from'], $filters['date_to']]);
+        // 2. Attendance base stats for date range (scoped by attendance row session/branch/class/section when set)
+        $attBaseQuery = Attendance::whereBetween('attendance_date', [$filters['date_from'], $filters['date_to']])
+            ->when($sessionYearFilter !== null, static fn ($q) => $q->where('session_year_id', $sessionYearFilter))
+            ->when($branchFilter !== null, static fn ($q) => $q->where('branch_id', $branchFilter))
+            ->when($classFilter !== null, static fn ($q) => $q->where('class_id', $classFilter))
+            ->when($sectionFilter !== null, static fn ($q) => $q->where('section_id', $sectionFilter));
         if ($allMatchingStudentIds->isNotEmpty()) {
             $attBaseQuery->whereIn('student_id', $allMatchingStudentIds);
         } else {
@@ -420,18 +489,23 @@ class AttendanceController extends Controller
                             'teacher.user'
                         ])
                         ->whereBetween('attendance_date', [$filters['date_from'], $filters['date_to']])
+                        ->when($sessionYearFilter !== null, static fn ($q) => $q->where('session_year_id', $sessionYearFilter))
+                        ->when($branchFilter !== null, static fn ($q) => $q->where('branch_id', $branchFilter))
+                        ->when($classFilter !== null, static fn ($q) => $q->where('class_id', $classFilter))
+                        ->when($sectionFilter !== null, static fn ($q) => $q->where('section_id', $sectionFilter))
                         ->whereIn('student_id', $allMatchingStudentIds)
                         ->orderBy('attendance_date', 'desc')
                         ->get();
 
-                    // Sort by roll number naturally
+                    // Sort by effective (historical when projected) roll number naturally
                     $attendances = $attendances->sortBy([
                         ['attendance_date', 'desc'],
-                        fn ($a, $b) => ((int)($a->student->roll_number ?? 999999)) <=> ((int)($b->student->roll_number ?? 999999)),
+                        fn ($a, $b) => ((int) (($cohortById[(int) $a->student_id]->roll_number ?? $a->student->roll_number) ?? 999999))
+                            <=> ((int) (($cohortById[(int) $b->student_id]->roll_number ?? $b->student->roll_number) ?? 999999)),
                     ])->values();
 
                     foreach ($attendances as $idx => $att) {
-                        $st = $att->student;
+                        $st = $cohortById[(int) $att->student_id] ?? $att->student;
                         $className = $att->class->class_name ?? ($st->schoolClass->class_name ?? 'N/A');
                         $sectionName = $att->section->section_name ?? ($st->section->section_name ?? 'N/A');
                         $teacherName = $att->teacher && $att->teacher->user ? $att->teacher->user->name : 'Biometric System';
@@ -460,11 +534,8 @@ class AttendanceController extends Controller
 
             case 'monthly':
                 if ($allMatchingStudentIds->isNotEmpty()) {
-                    $students = $studentQuery->with(['schoolClass', 'section', 'branch', 'sessionYear'])->get();
-
-                    // Sort students by class order and roll number
-                    $students = $students->sortBy([
-                        fn ($a, $b) => ((int)($a->roll_number ?? 999999)) <=> ((int)($b->roll_number ?? 999999)),
+                    $students = $cohortStudents->sortBy([
+                        fn ($a, $b) => ((int) ($a->roll_number ?? 999999)) <=> ((int) ($b->roll_number ?? 999999)),
                     ])->values();
 
                     $monthlyAggregates = Attendance::select(
@@ -475,6 +546,10 @@ class AttendanceController extends Controller
                             DB::raw("COUNT(id) as total_recorded")
                         )
                         ->whereBetween('attendance_date', [$filters['date_from'], $filters['date_to']])
+                        ->when($sessionYearFilter !== null, static fn ($q) => $q->where('session_year_id', $sessionYearFilter))
+                        ->when($branchFilter !== null, static fn ($q) => $q->where('branch_id', $branchFilter))
+                        ->when($classFilter !== null, static fn ($q) => $q->where('class_id', $classFilter))
+                        ->when($sectionFilter !== null, static fn ($q) => $q->where('section_id', $sectionFilter))
                         ->whereIn('student_id', $allMatchingStudentIds)
                         ->groupBy('student_id')
                         ->get()

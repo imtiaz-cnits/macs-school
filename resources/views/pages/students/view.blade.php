@@ -51,6 +51,39 @@
         </div>
     </div>
 
+    <!-- Dynamic Academic Session Tabs (Options 1A, 2A) -->
+    @php
+        $profileSessionModels = \App\Models\SessionYear::orderBy('session_name', 'asc')->get();
+        $initialProfileTabs = [];
+        foreach ($profileSessionModels as $pSess) {
+            $initialProfileTabs[] = [
+                'key' => (string) $pSess->id,
+                'label' => (string) $pSess->session_name,
+                'meta' => ' ',
+                'badge' => null,
+            ];
+        }
+        $initialProfileTabs[] = [
+            'key' => 'all',
+            'label' => 'All Sessions',
+            'meta' => ' ',
+            'badge' => null,
+        ];
+    @endphp
+    <div id="profile_session_tabs_card"
+         x-data="{ activeSessionTab: 'all' }"
+         @profile-set-session-tab.window="activeSessionTab = String($event.detail || 'all')"
+         class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-4 shadow-sm no-print">
+        <x-session-tabs
+            mode="alpine"
+            :tabs="$initialProfileTabs"
+            activeModel="activeSessionTab"
+            onSelect="window.applyProfileSessionTab(KEY)"
+            label="Academic Session"
+            ariaLabel="Student profile session tabs"
+        />
+    </div>
+
     <!-- ================= TOP HERO ROW: IDENTITY + ATTENDANCE + ACADEMIC INDEX ================= -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6 items-stretch">
 
@@ -282,6 +315,20 @@
     <!-- ================= FULL-WIDTH DATA TABLES & ANALYTICS (AGENTS.md Rule 9) ================= -->
     <div class="space-y-6">
 
+        <!-- 0. Academic & Promotion History Timeline Card -->
+        <div id="academic_history_card" class="hidden w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+                <h3 class="flex items-center gap-2 text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">
+                    <svg class="w-4 h-4 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4.26 10.147a60.438 60.438 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342"/></svg>
+                    Academic &amp; Promotion History
+                </h3>
+                <span id="academic_history_count" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider">0 record(s)</span>
+            </div>
+            <div class="p-6">
+                <div id="academic_history_list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+            </div>
+        </div>
+
         <!-- 1. Fees & Invoices History Table (Full Width, Rule 9) -->
         <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
             <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
@@ -370,10 +417,13 @@
         <!-- 2. Customized Fees Configuration Table (Full Width, Rule 9) -->
         <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden">
             <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-wrap justify-between items-center gap-3">
-                <h3 class="flex items-center gap-2 text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">
-                    <svg class="w-4 h-4 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9.53 16.122A3 3 0 0010.5 21.75h2.9m3.07-5.628a3 3 0 01-1.07 5.628H12.5m2.77-10.874A3 3 0 0012 3m0 0a3 3 0 00-3.27 2.25M12 3v18.75m0-18.75a3 3 0 005.27 2.25M12 21.75a3 3 0 01-3.07-5.628M12 21.75a3 3 0 00-2.9-5.628" /></svg>
-                    Customized Fees Configuration
-                </h3>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h3 class="flex items-center gap-2 text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">
+                        <svg class="w-4 h-4 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9.53 16.122A3 3 0 0010.5 21.75h2.9m3.07-5.628a3 3 0 01-1.07 5.628H12.5m2.77-10.874A3 3 0 0012 3m0 0a3 3 0 00-3.27 2.25M12 3v18.75m0-18.75a3 3 0 005.27 2.25M12 21.75a3 3 0 01-3.07-5.628M12 21.75a3 3 0 00-2.9-5.628" /></svg>
+                        Customized Fees Configuration
+                    </h3>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-gray-100 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-[10px] font-black text-gray-600 dark:text-gray-300 uppercase tracking-wider whitespace-nowrap">Profile-Level Recurring Configuration</span>
+                </div>
                 <button type="button" onclick="openCustomFeeModal()" class="h-9 px-4 bg-gradient-to-r from-themeBlue to-themeGreen hover:opacity-95 text-white text-[10px] font-black rounded-xl uppercase tracking-widest transition-all shadow-sm hover:shadow-md hover:-translate-y-0.5 flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-95">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
                     Set Custom Fee
@@ -743,6 +793,60 @@
             document.getElementById('view_section').innerText = s.section ? s.section.section_name : 'N/A';
             document.getElementById('view_shift').innerText = s.shift ? s.shift.shift_name : 'N/A';
 
+            // Academic & Promotion History Timeline Card
+            const histCard = document.getElementById('academic_history_card');
+            const histList = document.getElementById('academic_history_list');
+            const histCount = document.getElementById('academic_history_count');
+            const histories = Array.isArray(res.data.academicHistories) ? res.data.academicHistories : [];
+            if (histCard && histList && histories.length > 0) {
+                histList.replaceChildren();
+                histories.forEach((h) => {
+                    const card = document.createElement('div');
+                    card.className = 'rounded-2xl bg-gray-50/70 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] p-4 space-y-2';
+
+                    const top = document.createElement('div');
+                    top.className = 'flex items-center justify-between gap-2';
+
+                    const title = document.createElement('div');
+                    title.className = 'text-sm font-black text-gray-900 dark:text-white';
+                    title.textContent = `${h.class_name || 'N/A'} · ${h.session_name || 'N/A'}`;
+
+                    const badge = document.createElement('span');
+                    const isGrad = String(h.status || '') === 'Graduated';
+                    badge.className = isGrad
+                        ? 'px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-[10px] font-black uppercase tracking-wider'
+                        : 'px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[10px] font-black uppercase tracking-wider';
+                    badge.textContent = h.status || 'Promoted';
+
+                    top.appendChild(title);
+                    top.appendChild(badge);
+                    card.appendChild(top);
+
+                    const meta = document.createElement('div');
+                    meta.className = 'text-xs font-semibold text-gray-600 dark:text-gray-300 flex flex-wrap items-center gap-x-2 gap-y-1';
+                    meta.textContent = `${h.section_name || 'N/A'} • Roll: ${h.roll_number || 'N/A'} • ${h.branch_name || 'N/A'}`;
+                    card.appendChild(meta);
+
+                    if (h.total_marks || h.cgpa_or_grade) {
+                        const resultLine = document.createElement('div');
+                        resultLine.className = 'text-[11px] font-mono font-bold text-themeGreen dark:text-emerald-400';
+                        const parts = [];
+                        if (h.total_marks) parts.push(`Total: ${h.total_marks}`);
+                        if (h.cgpa_or_grade) parts.push(`GPA/Grade: ${h.cgpa_or_grade}`);
+                        resultLine.textContent = parts.join(' • ');
+                        card.appendChild(resultLine);
+                    }
+
+                    histList.appendChild(card);
+                });
+                if (histCount) {
+                    histCount.textContent = `${histories.length} record(s)`;
+                }
+                histCard.classList.remove('hidden');
+            } else if (histCard) {
+                histCard.classList.add('hidden');
+            }
+
             // Student Status
             let statusBadge = document.getElementById('view_status_badge');
             let statusText = document.getElementById('view_status_text');
@@ -826,24 +930,15 @@
             );
 
             // ==========================================
-            // DYNAMIC ATTENDANCE PROCESSING
-            // ==========================================
-            document.getElementById('attendance_percentage_val').innerText = attendance.percentage + '%';
-            document.getElementById('attendance_present_days').innerText = attendance.present;
-            document.getElementById('attendance_absent_days').innerText = attendance.absent;
-            document.getElementById('attendance_late_days').innerText = attendance.late;
-
-            // Animate Circle Ring
-            const circumference = 238.76;
-            const offset = circumference - (attendance.percentage / 100) * circumference;
-            document.getElementById('attendance_circle').setAttribute('stroke-dashoffset', offset);
-
-            // ==========================================
-            // DYNAMIC FEES & INVOICES PROCESSING
+            // STORE FULL DATASETS FOR DYNAMIC SESSION TABS
             // ==========================================
             window.studentProfileData = s;
-            window.studentInvoices = res.data.invoices || [];
-            let invoices = window.studentInvoices;
+            window.studentAllInvoices = res.data.invoices || [];
+            window.studentInvoices = window.studentAllInvoices;
+            window.studentAllMarks = marks;
+            window.studentAttendanceBySession = res.data.attendanceBySession || { all: attendance };
+            window.studentSessionTabsMeta = Array.isArray(res.data.sessionTabs) ? res.data.sessionTabs : [];
+            const defaultProfileTab = String(res.data.defaultSessionTab || 'all');
 
             const admWarnEl = document.getElementById('admission_schema_warning_banner');
             if (admWarnEl) {
@@ -857,7 +952,7 @@
 
             const genAdmBtn = document.getElementById('btn_generate_admission_invoice');
             const genAdmLabel = document.getElementById('btn_generate_admission_invoice_label');
-            const hasPreviousCancelledAdmission = invoices.some((inv) => inv.is_admission_invoice && inv.status === 'Cancelled');
+            const hasPreviousCancelledAdmission = window.studentAllInvoices.some((inv) => inv.is_admission_invoice && inv.status === 'Cancelled');
             window.hasCancelledAdmissionInvoice = hasPreviousCancelledAdmission;
             if (genAdmBtn) {
                 if (res.data.admission_schema_ready && res.data.can_manage_admission_invoices && !res.data.has_active_admission_invoice) {
@@ -873,33 +968,49 @@
                     genAdmBtn.classList.remove('inline-flex');
                 }
             }
+
+            // Sync session-tabs buttons to only the student's relevant sessions with live meta counts & badges
+            const tabsCard = document.getElementById('profile_session_tabs_card');
+            if (tabsCard && window.studentSessionTabsMeta.length > 0) {
+                const tabMetaMap = new Map(window.studentSessionTabsMeta.map((t) => [String(t.key), t]));
+                tabsCard.querySelectorAll('[data-session-tab]').forEach((btn) => {
+                    const key = String(btn.getAttribute('data-session-tab') || '');
+                    const meta = tabMetaMap.get(key);
+                    if (!meta) {
+                        btn.classList.add('hidden');
+                        return;
+                    }
+                    btn.classList.remove('hidden');
+                    btn.replaceChildren();
+
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'tabular-nums';
+                    labelSpan.textContent = String(meta.label || key);
+                    btn.appendChild(labelSpan);
+
+                    if (meta.badge) {
+                        const badgeSpan = document.createElement('span');
+                        badgeSpan.className = 'px-1.5 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider leading-none bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border-themeBlue/20';
+                        badgeSpan.dataset.tabBadge = '1';
+                        badgeSpan.textContent = String(meta.badge);
+                        btn.appendChild(badgeSpan);
+                    }
+
+                    if (meta.meta) {
+                        const metaSpan = document.createElement('span');
+                        metaSpan.className = 'text-[10px] font-bold font-mono tabular-nums opacity-85';
+                        metaSpan.textContent = String(meta.meta);
+                        btn.appendChild(metaSpan);
+                    }
+                });
+            }
+
             let feesBody = document.getElementById('fees_table_body');
-            
-            let totalBilled = 0;
-            let totalPaid = 0;
-            let totalDue = 0;
-
-            // Calculate totals across all active, valid invoices (excluding Cancelled invoices)
-            invoices.forEach(inv => {
-                if (inv.status === 'Cancelled') return;
-                let netAmt = inv.net_amount !== null ? parseFloat(inv.net_amount) : 0;
-                let fineAmt = inv.fine_amount !== null && inv.fine_amount !== undefined ? parseFloat(inv.fine_amount) : 0;
-                let paidAmt = inv.paid_amount !== null ? parseFloat(inv.paid_amount) : 0;
-                let dueAmt = inv.due_amount !== null ? parseFloat(inv.due_amount) : 0;
-                totalBilled += (netAmt + fineAmt);
-                totalPaid += paidAmt;
-                totalDue += dueAmt;
-            });
-
-            document.getElementById('summary_total_billed').innerText = '৳' + totalBilled.toFixed(2);
-            document.getElementById('summary_total_paid').innerText = '৳' + totalPaid.toFixed(2);
-            document.getElementById('summary_total_due').innerText = '৳' + totalDue.toFixed(2);
-
-            // Client-side pagination state
             let feesCurrentPage = 1;
             const feesItemsPerPage = 10;
 
             function renderFeesPage(page) {
+                const invoices = window.studentInvoices || [];
                 feesBody.innerHTML = '';
 
                 if (invoices.length > 0) {
@@ -1123,128 +1234,160 @@
             };
 
             document.getElementById('fees_next_btn').onclick = () => {
-                if (feesCurrentPage * feesItemsPerPage < invoices.length) {
+                if (feesCurrentPage * feesItemsPerPage < (window.studentInvoices || []).length) {
                     feesCurrentPage++;
                     renderFeesPage(feesCurrentPage);
                 }
             };
 
-            // Initial trigger
-            renderFeesPage(feesCurrentPage);
+            function renderScopedMarks(scopedMarks) {
+                const resultsBody = document.getElementById('results_table_body');
+                resultsBody.innerHTML = '';
 
-            // ==========================================
-            // DYNAMIC MARKS & RESULTS PROCESSING
-            // ==========================================
-            let resultsBody = document.getElementById('results_table_body');
-            resultsBody.innerHTML = ''; // Clear skeleton
+                let totalGPA = 0;
+                let validGpaCount = 0;
+                let subjectMarksMap = {};
 
-            let totalGPA = 0;
-            let validGpaCount = 0;
-            let subjectMarksMap = {};
+                if (scopedMarks.length > 0) {
+                    scopedMarks.forEach(m => {
+                        let examName = m.exam ? (m.exam.name || m.exam.exam_name) : 'N/A';
+                        let subjectName = m.subject ? m.subject.subject_name : 'N/A';
+                        let totalVal = m.total_mark !== null ? parseFloat(m.total_mark) : 0;
+                        let letterGrade = m.letter_grade || 'N/A';
+                        let gradePoint = m.grade_point !== null ? parseFloat(m.grade_point) : 0.0;
+                        let status = m.is_absent ? 'Absent' : (gradePoint > 0 ? 'Passed' : 'Failed');
 
-            if (marks.length > 0) {
-                marks.forEach(m => {
-                    let examName = m.exam ? (m.exam.name || m.exam.exam_name) : 'N/A';
-                    let subjectName = m.subject ? m.subject.subject_name : 'N/A';
-                    let totalVal = m.total_mark !== null ? parseFloat(m.total_mark) : 0;
-                    let letterGrade = m.letter_grade || 'N/A';
-                    let gradePoint = m.grade_point !== null ? parseFloat(m.grade_point) : 0.0;
-                    let status = m.is_absent ? 'Absent' : (gradePoint > 0 ? 'Passed' : 'Failed');
-                    
-                    // Track subject-wise averages for distribution index
-                    if (!subjectMarksMap[subjectName]) {
-                        subjectMarksMap[subjectName] = [];
-                    }
-                    subjectMarksMap[subjectName].push(totalVal);
+                        if (!subjectMarksMap[subjectName]) {
+                            subjectMarksMap[subjectName] = [];
+                        }
+                        subjectMarksMap[subjectName].push(totalVal);
 
-                    if (!m.is_absent) {
-                        totalGPA += gradePoint;
-                        validGpaCount++;
-                    }
+                        if (!m.is_absent) {
+                            totalGPA += gradePoint;
+                            validGpaCount++;
+                        }
 
-                    let statusClass = status === 'Passed'
-                        ? 'bg-emerald-50 text-themeGreen border border-emerald-200/70 dark:bg-themeGreen/15 dark:border-themeGreen/30 dark:text-emerald-400'
-                        : (status === 'Absent'
-                            ? 'bg-amber-50 text-amber-600 border border-amber-200/70 dark:bg-amber-950/35 dark:border-amber-500/25 dark:text-amber-400'
-                            : 'bg-rose-50 text-rose-600 border border-rose-200/70 dark:bg-rose-950/35 dark:border-rose-500/25 dark:text-rose-400');
+                        let statusClass = status === 'Passed'
+                            ? 'bg-emerald-50 text-themeGreen border border-emerald-200/70 dark:bg-themeGreen/15 dark:border-themeGreen/30 dark:text-emerald-400'
+                            : (status === 'Absent'
+                                ? 'bg-amber-50 text-amber-600 border border-amber-200/70 dark:bg-amber-950/35 dark:border-amber-500/25 dark:text-amber-400'
+                                : 'bg-rose-50 text-rose-600 border border-rose-200/70 dark:bg-rose-950/35 dark:border-rose-500/25 dark:text-rose-400');
 
-                    resultsBody.innerHTML += `
-                        <tr class="transition-colors">
-                            <td class="py-0 px-0 whitespace-nowrap">
-                                <span class="text-sm font-bold text-gray-900 dark:text-gray-100">${examName}</span>
-                            </td>
-                            <td class="py-0 px-0 whitespace-nowrap">
-                                <span class="text-sm font-bold text-gray-600 dark:text-gray-300">${subjectName}</span>
-                            </td>
-                            <td class="py-0 px-0 text-center whitespace-nowrap">
-                                <span class="text-sm font-bold text-gray-900 dark:text-white font-mono">${totalVal.toFixed(1)}</span>
-                            </td>
-                            <td class="py-0 px-0 text-center whitespace-nowrap">
-                                <span class="inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg bg-gray-100/80 dark:bg-themeDark/60 text-xs font-black font-mono text-gray-800 dark:text-gray-200">${letterGrade}</span>
-                            </td>
-                            <td class="py-0 px-0 text-center whitespace-nowrap">
-                                <span class="text-sm font-black text-themeBlue dark:text-blue-400 font-mono">${gradePoint.toFixed(2)}</span>
-                            </td>
-                            <td class="py-0 px-0 text-center whitespace-nowrap">
-                                <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-lg ${statusClass}">${status}</span>
-                            </td>
+                        resultsBody.innerHTML += `
+                            <tr class="transition-colors">
+                                <td class="py-0 px-0 whitespace-nowrap">
+                                    <span class="text-sm font-bold text-gray-900 dark:text-gray-100">${examName}</span>
+                                </td>
+                                <td class="py-0 px-0 whitespace-nowrap">
+                                    <span class="text-sm font-bold text-gray-600 dark:text-gray-300">${subjectName}</span>
+                                </td>
+                                <td class="py-0 px-0 text-center whitespace-nowrap">
+                                    <span class="text-sm font-bold text-gray-900 dark:text-white font-mono">${totalVal.toFixed(1)}</span>
+                                </td>
+                                <td class="py-0 px-0 text-center whitespace-nowrap">
+                                    <span class="inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg bg-gray-100/80 dark:bg-themeDark/60 text-xs font-black font-mono text-gray-800 dark:text-gray-200">${letterGrade}</span>
+                                </td>
+                                <td class="py-0 px-0 text-center whitespace-nowrap">
+                                    <span class="text-sm font-black text-themeBlue dark:text-blue-400 font-mono">${gradePoint.toFixed(2)}</span>
+                                </td>
+                                <td class="py-0 px-0 text-center whitespace-nowrap">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-lg ${statusClass}">${status}</span>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                } else {
+                    resultsBody.innerHTML = `
+                        <tr>
+                            <td colspan="6"><div class="py-8 text-center text-xs font-semibold text-gray-400 dark:text-gray-500">No Exam Marks Recorded For This Session.</div></td>
                         </tr>
                     `;
-                });
-            } else {
-                resultsBody.innerHTML = `
-                    <tr>
-                        <td colspan="6"><div class="py-8 text-center text-xs font-semibold text-gray-400 dark:text-gray-500">No Exam Marks Recorded Yet.</div></td>
-                    </tr>
-                `;
+                }
+
+                let avgGpa = validGpaCount > 0 ? (totalGPA / validGpaCount) : 0.0;
+                document.getElementById('gpa_aggregate').innerText = avgGpa.toFixed(2);
+                document.getElementById('gpa_bar').style.width = ((avgGpa / 5.0) * 100) + '%';
+
+                let evalLabel = 'Needs Review';
+                if (avgGpa >= 4.0) evalLabel = 'Excellent';
+                else if (avgGpa >= 3.0) evalLabel = 'Good';
+                else if (avgGpa >= 2.0) evalLabel = 'Average';
+                document.getElementById('evaluation_label').innerText = evalLabel;
+
+                let distContainer = document.getElementById('subjects_distribution_container');
+                distContainer.innerHTML = '';
+                let subjectsList = Object.keys(subjectMarksMap);
+                if (subjectsList.length > 0) {
+                    subjectsList.forEach(subjectName => {
+                        let values = subjectMarksMap[subjectName];
+                        let avgMark = values.reduce((a, b) => a + b, 0) / values.length;
+                        let barWidth = Math.min(avgMark, 100);
+                        let colorClass = avgMark >= 80 ? 'bg-themeGreen' : (avgMark >= 50 ? 'bg-themeBlue' : 'bg-red-500');
+                        distContainer.innerHTML += `
+                            <div>
+                                <div class="flex justify-between items-center text-xs font-semibold mb-1">
+                                    <span class="text-gray-700 dark:text-gray-300 font-bold">${subjectName}</span>
+                                    <span class="font-mono text-gray-500 dark:text-gray-400">${avgMark.toFixed(1)} Avg</span>
+                                </div>
+                                <div class="w-full bg-gray-50 dark:bg-themeDark h-1.5 rounded-full overflow-hidden border border-gray-100/50 dark:border-white/[0.04]">
+                                    <div class="${colorClass} h-full rounded-full transition-all duration-500" style="width: ${barWidth}%"></div>
+                                </div>
+                            </div>
+                        `;
+                    });
+                } else {
+                    distContainer.innerHTML = `<span class="text-xs font-semibold text-gray-400 dark:text-gray-500">No Subject Distribution Stats Available.</span>`;
+                }
             }
 
-            // Calculate & Set Average GPA
-            let avgGpa = validGpaCount > 0 ? (totalGPA / validGpaCount) : 0.0;
-            document.getElementById('gpa_aggregate').innerText = avgGpa.toFixed(2);
-            
-            // Update GPA aggregate progress line
-            let gpaPercentage = (avgGpa / 5.0) * 100;
-            document.getElementById('gpa_bar').style.width = gpaPercentage + '%';
+            window.applyProfileSessionTab = function (sessionKey) {
+                const key = String(sessionKey || 'all');
 
-            // Eval details
-            let evalLabel = 'Needs Review';
-            if (avgGpa >= 4.0) evalLabel = 'Excellent';
-            else if (avgGpa >= 3.0) evalLabel = 'Good';
-            else if (avgGpa >= 2.0) evalLabel = 'Average';
-            document.getElementById('evaluation_label').innerText = evalLabel;
+                // 1. Attendance Ring & Breakdown
+                const attData = (window.studentAttendanceBySession && window.studentAttendanceBySession[key])
+                    || { total: 0, present: 0, absent: 0, late: 0, percentage: 100 };
+                document.getElementById('attendance_percentage_val').innerText = attData.percentage + '%';
+                document.getElementById('attendance_present_days').innerText = attData.present;
+                document.getElementById('attendance_absent_days').innerText = attData.absent;
+                document.getElementById('attendance_late_days').innerText = attData.late;
+                const circumference = 238.76;
+                document.getElementById('attendance_circle').setAttribute('stroke-dashoffset', circumference - (attData.percentage / 100) * circumference);
 
-            // ==========================================
-            // DYNAMIC SUBJECT PERFORMANCE DISTRIBUTION
-            // ==========================================
-            let distContainer = document.getElementById('subjects_distribution_container');
-            distContainer.innerHTML = ''; // Clear skeleton
+                // 2. Fees & Invoices + Accurate Summary KPIs
+                window.studentInvoices = (key === 'all')
+                    ? window.studentAllInvoices
+                    : window.studentAllInvoices.filter((inv) => String(inv.resolved_session_year_id ?? inv.session_year_id ?? '') === key);
 
-            let subjectsList = Object.keys(subjectMarksMap);
-            if (subjectsList.length > 0) {
-                subjectsList.forEach(subjectName => {
-                    let values = subjectMarksMap[subjectName];
-                    let avgMark = values.reduce((a, b) => a + b, 0) / values.length;
-                    
-                    // Cap at 100
-                    let barWidth = Math.min(avgMark, 100);
-                    let colorClass = avgMark >= 80 ? 'bg-themeGreen' : (avgMark >= 50 ? 'bg-themeBlue' : 'bg-red-500');
-
-                    distContainer.innerHTML += `
-                        <div>
-                            <div class="flex justify-between items-center text-xs font-semibold mb-1">
-                                <span class="text-gray-700 dark:text-gray-300 font-bold">${subjectName}</span>
-                                <span class="font-mono text-gray-500 dark:text-gray-450">${avgMark.toFixed(1)} Avg</span>
-                            </div>
-                            <div class="w-full bg-gray-50 dark:bg-themeDark h-1.5 rounded-full overflow-hidden border border-gray-100/50 dark:border-white/[0.04]">
-                                <div class="${colorClass} h-full rounded-full transition-all duration-500" style="width: ${barWidth}%"></div>
-                            </div>
-                        </div>
-                    `;
+                let totalBilled = 0;
+                let totalPaid = 0;
+                let totalDue = 0;
+                window.studentInvoices.forEach((inv) => {
+                    if (inv.status === 'Cancelled') return;
+                    let netAmt = inv.net_amount !== null ? parseFloat(inv.net_amount) : 0;
+                    let fineAmt = inv.fine_amount !== null && inv.fine_amount !== undefined ? parseFloat(inv.fine_amount) : 0;
+                    let paidAmt = inv.paid_amount !== null ? parseFloat(inv.paid_amount) : 0;
+                    let dueAmt = inv.due_amount !== null ? parseFloat(inv.due_amount) : 0;
+                    totalBilled += (netAmt + fineAmt);
+                    totalPaid += paidAmt;
+                    totalDue += dueAmt;
                 });
-            } else {
-                distContainer.innerHTML = `<span class="text-xs font-semibold text-gray-400 dark:text-gray-500">No Subject Distribution Stats Available.</span>`;
-            }
+                document.getElementById('summary_total_billed').innerText = '৳' + totalBilled.toFixed(2);
+                document.getElementById('summary_total_paid').innerText = '৳' + totalPaid.toFixed(2);
+                document.getElementById('summary_total_due').innerText = '৳' + totalDue.toFixed(2);
+
+                feesCurrentPage = 1;
+                renderFeesPage(feesCurrentPage);
+
+                // 3. Exam Marks, GPA & Subject Performance Distribution
+                const scopedMarks = (key === 'all')
+                    ? window.studentAllMarks
+                    : window.studentAllMarks.filter((m) => String(m.resolved_session_year_id ?? m.session_year_id ?? '') === key);
+                renderScopedMarks(scopedMarks);
+            };
+
+            // Initialize active tab to student's current/default session (Option 1A)
+            window.dispatchEvent(new CustomEvent('profile-set-session-tab', { detail: defaultProfileTab }));
+            window.applyProfileSessionTab(defaultProfileTab);
 
             // ==========================================
             // DYNAMIC CUSTOMIZED FEES PROCESSING

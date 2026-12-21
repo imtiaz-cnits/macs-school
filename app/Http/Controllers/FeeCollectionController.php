@@ -21,6 +21,7 @@ use App\Services\AdmissionPaymentReversalService;
 use App\Services\FeeReceiptService;
 use App\Services\FinancialTransactionRunner;
 use App\Services\LateFineService;
+use App\Services\Students\StudentCohortResolver;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -39,7 +40,12 @@ class FeeCollectionController extends Controller
     {
         $student = null;
         $invoices = collect();
+        $paidInvoices = collect();
         $paymentHistory = collect(); // নাম পরিবর্তন করে paymentHistory রাখা হলো
+        $studentSessionTabs = [];
+        $sessionSummaries = [];
+        $defaultSessionTab = 'all';
+        $studentBannerMeta = null;
         /** @var FeeReceiptService $receiptService */
         $receiptService = app(FeeReceiptService::class);
         $hasAdmissionSchema = $this->collectionAdmissionSchemaReady($receiptService);
@@ -59,30 +65,43 @@ class FeeCollectionController extends Controller
                               ->where('student_identity', $search)
                               ->first();
 
-            // ২. আইডি না মিললে রোল নম্বর দিয়ে ফিল্টার চেক
+            // ২. আইডি না মিললে রোল নম্বর দিয়ে ফিল্টার চেক (current + promoted history cohort)
             if (!$student && is_numeric($search) && strlen($search) <= 5) {
-                $rollQuery = Student::with(['schoolClass', 'section', 'branch']);
+                $targetRolls = array_values(array_unique([
+                    $search,
+                    (string) (int) $search,
+                    sprintf('%02d', (int) $search),
+                ]));
 
-                if ($request->filled('branch_id')) {
-                    $rollQuery->where('branch_id', $request->branch_id);
-                }
                 if ($request->filled('session_year_id')) {
-                    $rollQuery->where('session_year_id', $request->session_year_id);
-                }
-                if ($request->filled('class_id')) {
-                    $rollQuery->where('class_id', $request->class_id);
-                }
-                if ($request->filled('section_id')) {
-                    $rollQuery->where('section_id', $request->section_id);
-                }
+                    $matchedRollStudents = app(StudentCohortResolver::class)
+                        ->forCohort(
+                            (int) $request->session_year_id,
+                            $request->filled('branch_id') ? (int) $request->branch_id : null,
+                            $request->filled('class_id') ? (int) $request->class_id : null,
+                            $request->filled('section_id') ? (int) $request->section_id : null,
+                            null,
+                            true,
+                            ['schoolClass', 'section', 'branch']
+                        )
+                        ->filter(static fn (Student $st): bool => in_array(trim((string) $st->roll_number), $targetRolls, true))
+                        ->values();
+                } else {
+                    $rollQuery = Student::with(['schoolClass', 'section', 'branch']);
 
-                $rollQuery->where(function($q) use ($search) {
-                    $q->where('roll_number', $search)
-                      ->orWhere('roll_number', (string)(int)$search)
-                      ->orWhere('roll_number', sprintf('%02d', (int)$search));
-                });
+                    if ($request->filled('branch_id')) {
+                        $rollQuery->where('branch_id', $request->branch_id);
+                    }
+                    if ($request->filled('class_id')) {
+                        $rollQuery->where('class_id', $request->class_id);
+                    }
+                    if ($request->filled('section_id')) {
+                        $rollQuery->where('section_id', $request->section_id);
+                    }
 
-                $matchedRollStudents = $rollQuery->get();
+                    $rollQuery->whereIn('roll_number', $targetRolls);
+                    $matchedRollStudents = $rollQuery->get();
+                }
                 if ($matchedRollStudents->count() === 1) {
                     $student = $matchedRollStudents->first();
                 } elseif ($matchedRollStudents->count() > 1) {
@@ -118,73 +137,70 @@ class FeeCollectionController extends Controller
             }
 
             if ($student) {
-                $invoiceRelations = ['feeSetup.category'];
-                $paymentRelations = ['invoice.feeSetup.category', 'collector'];
-                if ($hasAdmissionSchema) {
-                    $invoiceRelations[] = 'admissionFeeStructure';
-                    $invoiceRelations[] = 'admissionHeadAllocations';
-                    $paymentRelations[] = 'reversedBy';
-                    $paymentRelations[] = 'invoice.admissionFeeStructure';
-                    $paymentRelations[] = 'invoice.admissionHeadAllocations';
-                    $paymentRelations[] = 'admissionHeadAllocations';
+                $matchedFromHistoricalCohort = (bool) $student->getAttribute('is_historical');
+                $matchedHistoricalClass = $matchedFromHistoricalCohort ? ($student->schoolClass?->class_name ?? null) : null;
+                $matchedHistoricalSession = $matchedFromHistoricalCohort ? ($student->sessionYear?->session_name ?? null) : null;
+                $matchedHistoricalRoll = $matchedFromHistoricalCohort ? ($student->roll_number ?? null) : null;
+
+                // Always display the live student placement in the header banner (never lie with projected fields)
+                if ($matchedFromHistoricalCohort) {
+                    $student = Student::with([
+                        'schoolClass',
+                        'section',
+                        'branch',
+                        'sessionYear',
+                        'academicHistories' => static fn ($q) => $q->with(['sessionYear', 'schoolClass'])->orderBy('session_year_id')->orderBy('id'),
+                    ])->findOrFail($student->id);
+                } else {
+                    $student->loadMissing([
+                        'schoolClass',
+                        'section',
+                        'branch',
+                        'sessionYear',
+                        'academicHistories' => static fn ($q) => $q->with(['sessionYear', 'schoolClass'])->orderBy('session_year_id')->orderBy('id'),
+                    ]);
                 }
 
-                // ১. স্টুডেন্টের আনপেইড বা আংশিক পেইড ইনভয়েসগুলো (বকেয়া - লেটেস্ট মাস সবার উপরে)
-                $invoices = FeeInvoice::with($invoiceRelations)
-                                      ->where('student_id', $student->id)
-                                      ->whereIn('status', ['Unpaid', 'Partial'])
-                                      ->where('due_amount', '>', 0)
-                                      ->orderBy('due_date', 'desc')
-                                      ->orderBy('id', 'desc')
-                                      ->get();
+                $preferredSessionId = ($request->filled('session_year_id') && ctype_digit((string) $request->input('session_year_id')))
+                    ? (int) $request->input('session_year_id')
+                    : null;
 
-                $this->annotatePendingInvoices($invoices);
+                $ledger = $this->buildStudentSessionLedgerData(
+                    $student,
+                    $sessions,
+                    $preferredSessionId,
+                    $hasAdmissionSchema,
+                    $receiptService
+                );
 
-                if ($hasAdmissionSchema) {
-                    $invoices->each(function (FeeInvoice $inv): void {
-                        if ($inv->isAdmissionInvoice()) {
-                            $sortedHeads = $inv->admissionHeadAllocations
-                                ->sort(fn ($a, $b): int => [$a->sort_order, $a->id] <=> [$b->sort_order, $b->id])
-                                ->map(static fn ($h): array => [
-                                    'id' => (int) $h->id,
-                                    'head_name' => (string) $h->head_name_snapshot,
-                                    'category_name' => (string) $h->fee_category_name_snapshot,
-                                    'amount' => bcadd((string) $h->amount, '0.00', 2),
-                                    'discount' => bcadd((string) $h->discount, '0.00', 2),
-                                    'net_amount' => bcadd((string) $h->net_amount, '0.00', 2),
-                                    'allocated_paid_amount' => bcadd((string) $h->allocated_paid_amount, '0.00', 2),
-                                    'due_amount' => bcadd((string) $h->due_amount, '0.00', 2),
-                                    'is_discountable' => (bool) $h->is_discountable,
-                                    'is_tuition_head' => (bool) $h->is_tuition_head,
-                                    'sort_order' => (int) $h->sort_order,
-                                ])
-                                ->values()
-                                ->all();
-                            $inv->setAttribute('prepared_admission_heads', $sortedHeads);
-                            $inv->setAttribute('prepared_structure_name', (string) ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee Package'));
-                        }
-                    });
-                }
+                $invoices = $ledger['pendingInvoices'];
+                $paidInvoices = $ledger['paidInvoices'];
+                $paymentHistory = $ledger['paymentHistory'];
+                $studentSessionTabs = $ledger['sessionTabs'];
+                $sessionSummaries = $ledger['sessionSummaries'];
+                $defaultSessionTab = $ledger['defaultSessionTab'];
 
-                // ২. স্টুডেন্টের পেমেন্ট হিস্ট্রি (পেমেন্ট টেবিল থেকে এনে গ্রুপ করা হচ্ছে)
-                $rawPayments = FeePayment::with($paymentRelations)
-                                          ->where('student_id', $student->id)
-                                          ->orderBy('created_at', 'desc')
-                                          ->orderBy('id', 'desc')
-                                          ->get();
+                $promotedFromLabels = $student->academicHistories
+                    ->filter(static fn ($h) => (int) $h->session_year_id !== (int) $student->session_year_id)
+                    ->map(static function ($h): string {
+                        $cls = (string) ($h->schoolClass?->class_name ?? 'Class');
+                        $sess = (string) ($h->sessionYear?->session_name ?? '');
+                        return trim("{$cls} {$sess}");
+                    })
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
 
-                if ($hasAdmissionSchema) {
-                    $rawPayments->each(function (FeePayment $pay) use ($receiptService): void {
-                        if ($pay->invoice && $pay->invoice->isAdmissionInvoice()) {
-                            $pay->setAttribute('prepared_alloc_selection', $receiptService->selectOrderedPaymentHeadAllocations($pay));
-                        }
-                    });
-                }
-
-                // একই মাস্টার রিসিটের পেমেন্টগুলোকে একটি গ্রুপে (Single Row) আনা হচ্ছে (REC-BULK- ও REC- উভয় সহ)
-                $paymentHistory = $rawPayments->groupBy(function (FeePayment $item): string {
-                    return FeePayment::extractMasterReceiptNo($item->receipt_no);
-                });
+                $studentBannerMeta = [
+                    'live_session_name' => (string) ($student->sessionYear?->session_name ?? 'N/A'),
+                    'live_class_name' => (string) ($student->schoolClass?->class_name ?? 'N/A'),
+                    'is_historical_lookup' => $matchedFromHistoricalCohort,
+                    'matched_historical_label' => $matchedFromHistoricalCohort
+                        ? trim(($matchedHistoricalClass ?? '') . ' ' . ($matchedHistoricalSession ?? '') . ($matchedHistoricalRoll ? " (Roll {$matchedHistoricalRoll})" : ''))
+                        : null,
+                    'promoted_from_labels' => $promotedFromLabels,
+                ];
             }
         }
 
@@ -195,16 +211,33 @@ class FeeCollectionController extends Controller
                 ->whereIn('status', ['Unpaid', 'Partial'])
                 ->where('due_amount', '>', 0);
 
-            $query->whereHas('student', function($q) use ($request) {
-                $q->where('branch_id', $request->branch_id)
-                  ->where('class_id', $request->class_id);
-                if ($request->filled('section_id')) {
-                    $q->where('section_id', $request->section_id);
-                }
+            $sectionCohortIds = $request->filled('section_id')
+                ? app(StudentCohortResolver::class)->resolveCohortIds(
+                    (int) $request->session_year_id,
+                    (int) $request->branch_id,
+                    (int) $request->class_id,
+                    (int) $request->section_id,
+                    null,
+                    true
+                )
+                : null;
+
+            $query->where(static function ($q) use ($request): void {
+                $q->where('fee_invoices.branch_id', $request->branch_id)
+                    ->orWhere(static function ($sub) use ($request): void {
+                        $sub->whereNull('fee_invoices.branch_id')
+                            ->whereHas('student', static fn ($sq) => $sq->where('branch_id', $request->branch_id));
+                    });
             });
 
+            if ($sectionCohortIds !== null) {
+                $query->whereIn('fee_invoices.student_id', empty($sectionCohortIds) ? [-1] : $sectionCohortIds);
+            }
+
+            // Historical Class Rule: match fee_setups.class_id (never drifting students.class_id post-promotion)
             $query->whereHas('feeSetup', function($q) use ($request) {
                 $q->where('session_year_id', $request->session_year_id)
+                  ->where('class_id', $request->class_id)
                   ->where('fee_category_id', $request->fee_category_id);
                 if ($request->filled('fee_month')) {
                     $q->where(function($sub) use ($request) {
@@ -244,17 +277,26 @@ class FeeCollectionController extends Controller
                           ->where('due_amount', '>', 0);
                     }], 'due_amount');
 
-                if ($request->filled('branch_id')) {
-                    $query->where('branch_id', $request->branch_id);
-                }
                 if ($request->filled('session_year_id')) {
-                    $query->where('session_year_id', $request->session_year_id);
-                }
-                if ($request->filled('class_id')) {
-                    $query->where('class_id', $request->class_id);
-                }
-                if ($request->filled('section_id')) {
-                    $query->where('section_id', $request->section_id);
+                    $cohortIds = app(StudentCohortResolver::class)->resolveCohortIds(
+                        (int) $request->session_year_id,
+                        $request->filled('branch_id') ? (int) $request->branch_id : null,
+                        $request->filled('class_id') ? (int) $request->class_id : null,
+                        $request->filled('section_id') ? (int) $request->section_id : null,
+                        null,
+                        true
+                    );
+                    $query->whereIn('id', empty($cohortIds) ? [-1] : $cohortIds);
+                } else {
+                    if ($request->filled('branch_id')) {
+                        $query->where('branch_id', $request->branch_id);
+                    }
+                    if ($request->filled('class_id')) {
+                        $query->where('class_id', $request->class_id);
+                    }
+                    if ($request->filled('section_id')) {
+                        $query->where('section_id', $request->section_id);
+                    }
                 }
 
                 $isNumeric = is_numeric($search);
@@ -472,8 +514,13 @@ class FeeCollectionController extends Controller
         // ভিউ ফাইল লোড করা
         return view('pages.fees.collection', compact(
             'student', 
-            'invoices', 
-            'paymentHistory', 
+            'invoices',
+            'paidInvoices',
+            'paymentHistory',
+            'studentSessionTabs',
+            'sessionSummaries',
+            'defaultSessionTab',
+            'studentBannerMeta',
             'branches', 
             'classes', 
             'sections', 
@@ -816,17 +863,47 @@ class FeeCollectionController extends Controller
         $query = FeePayment::with($paymentRelations)
                            ->orderBy('id', 'desc');
 
-        // Apply Branch filter
+        // Apply Academic Session filter (strictly via fee_invoices.session_year_id)
+        $rawSessionParam = trim((string) $request->input('session_year_id', ''));
+        $selectedSessionId = ($rawSessionParam !== '' && strtolower($rawSessionParam) !== 'all' && ctype_digit($rawSessionParam))
+            ? (int) $rawSessionParam
+            : null;
+        $selectedSessionTab = $selectedSessionId !== null ? (string) $selectedSessionId : 'all';
+
+        if ($selectedSessionId !== null) {
+            $query->whereHas('invoice', static fn ($iq) => $iq->where('session_year_id', $selectedSessionId));
+        }
+
+        // Apply Branch filter (prefer invoice/payment historical branch snapshot)
         if ($request->filled('branch_id')) {
-            $query->whereHas('student', function($q) use ($request) {
-                $q->where('branch_id', $request->branch_id);
+            $branchFilterId = (int) $request->branch_id;
+            $query->where(static function ($bq) use ($branchFilterId): void {
+                $bq->whereHas('invoice', static fn ($iq) => $iq->where('branch_id', $branchFilterId))
+                    ->orWhere(static function ($sub) use ($branchFilterId): void {
+                        $sub->whereHas('invoice', static fn ($iq) => $iq->whereNull('branch_id'))
+                            ->whereHas('student', static fn ($sq) => $sq->where('branch_id', $branchFilterId));
+                    });
             });
         }
 
-        // Apply Class filter
+        // Apply Class filter using COALESCE(fee_setups.class_id, admission_fee_structures.class_id, students.class_id)
         if ($request->filled('class_id')) {
-            $query->whereHas('student', function($q) use ($request) {
-                $q->where('class_id', $request->class_id);
+            $classFilterId = (int) $request->class_id;
+            $query->whereHas('invoice', static function ($iq) use ($classFilterId, $admissionSchemaReady): void {
+                $iq->where(static function ($cq) use ($classFilterId, $admissionSchemaReady): void {
+                    $cq->whereHas('feeSetup', static fn ($sq) => $sq->where('class_id', $classFilterId));
+                    if ($admissionSchemaReady) {
+                        $cq->orWhereHas('admissionFeeStructure', static fn ($aq) => $aq->where('class_id', $classFilterId));
+                    }
+                    $cq->orWhere(static function ($fallback) use ($classFilterId, $admissionSchemaReady): void {
+                        $fallback->where(static function ($nullCheck) use ($admissionSchemaReady): void {
+                            $nullCheck->whereNull('fee_setup_id');
+                            if ($admissionSchemaReady) {
+                                $nullCheck->whereNull('admission_fee_structure_id');
+                            }
+                        })->whereHas('student', static fn ($sq) => $sq->where('class_id', $classFilterId));
+                    });
+                });
             });
         }
 
@@ -938,11 +1015,34 @@ class FeeCollectionController extends Controller
 
         $branches = Branch::all();
         $classes = Classes::all();
+        $sessions = SessionYear::orderBy('session_name', 'asc')->get();
+
+        $baseQueryWithoutSession = $request->except(['session_year_id', 'page']);
+        $paymentSessionTabs = [];
+        foreach ($sessions as $sess) {
+            $paymentSessionTabs[] = [
+                'key' => (string) $sess->id,
+                'label' => (string) $sess->session_name,
+                'meta' => null,
+                'badge' => null,
+                'href' => route('fees.payments.index', array_merge($baseQueryWithoutSession, ['session_year_id' => $sess->id])),
+            ];
+        }
+        $paymentSessionTabs[] = [
+            'key' => 'all',
+            'label' => 'All Sessions',
+            'meta' => null,
+            'badge' => null,
+            'href' => route('fees.payments.index', array_merge($baseQueryWithoutSession, ['session_year_id' => 'all'])),
+        ];
 
         return view('pages.fees.payments', compact(
             'payments',
             'branches',
             'classes',
+            'sessions',
+            'selectedSessionTab',
+            'paymentSessionTabs',
             'statusFilter',
             'admissionSchemaReady',
             'hasPaymentStatusColumn',
@@ -1449,11 +1549,7 @@ class FeeCollectionController extends Controller
                 ];
             });
 
-            $allPendingInvoices = FeeInvoice::where('student_id', $result['student_id'])
-                ->whereIn('status', ['Unpaid', 'Partial'])
-                ->get();
-
-            $summary = $this->buildPendingSummary($allPendingInvoices);
+            $summaryBundle = $this->buildSessionSummariesForStudent((int) $result['student_id']);
 
             return response()->json([
                 'success' => true,
@@ -1461,7 +1557,8 @@ class FeeCollectionController extends Controller
                 'category_id' => $result['category_id'],
                 'new_amount' => $newAmountStr,
                 'updated_invoices' => $result['updated_invoices'],
-                'summary' => $summary,
+                'summary' => $summaryBundle['all'],
+                'session_summaries' => $summaryBundle['by_session'],
             ]);
         } catch (ValidationException $e) {
             $firstMessage = collect($e->errors())->flatten()->first() ?? $e->getMessage();
@@ -1790,11 +1887,7 @@ class FeeCollectionController extends Controller
                 ];
             });
 
-            $allPendingInvoices = FeeInvoice::where('student_id', $result['student_id'])
-                ->whereIn('status', ['Unpaid', 'Partial'])
-                ->get();
-
-            $summary = $this->buildPendingSummary($allPendingInvoices);
+            $summaryBundle = $this->buildSessionSummariesForStudent((int) $result['student_id']);
 
             return response()->json([
                 'success' => true,
@@ -1803,7 +1896,8 @@ class FeeCollectionController extends Controller
                     : "Fee for {$result['month_name']} adjusted successfully.",
                 'scope' => $scope,
                 'updated_invoices' => $result['updated_invoices'],
-                'summary' => $summary,
+                'summary' => $summaryBundle['all'],
+                'session_summaries' => $summaryBundle['by_session'],
             ]);
         } catch (ValidationException $e) {
             $firstMessage = collect($e->errors())->flatten()->first() ?? $e->getMessage();
@@ -1844,9 +1938,7 @@ class FeeCollectionController extends Controller
                 (int) $actor->id
             );
 
-            $allPendingInvoices = FeeInvoice::where('student_id', (int) $updatedInvoice->student_id)
-                ->whereIn('status', ['Unpaid', 'Partial'])
-                ->get();
+            $summaryBundle = $this->buildSessionSummariesForStudent((int) $updatedInvoice->student_id);
 
             return response()->json([
                 'success' => true,
@@ -1864,7 +1956,8 @@ class FeeCollectionController extends Controller
                     'due_amount'  => bcadd((string) $updatedInvoice->due_amount, '0.00', 2),
                     'status'      => (string) $updatedInvoice->status,
                 ],
-                'summary' => $this->buildPendingSummary($allPendingInvoices),
+                'summary' => $summaryBundle['all'],
+                'session_summaries' => $summaryBundle['by_session'],
             ], 200);
         } catch (AuthorizationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
@@ -1905,9 +1998,7 @@ class FeeCollectionController extends Controller
                 (int) $actor->id
             );
 
-            $allPendingInvoices = FeeInvoice::where('student_id', (int) $waivedInvoice->student_id)
-                ->whereIn('status', ['Unpaid', 'Partial'])
-                ->get();
+            $summaryBundle = $this->buildSessionSummariesForStudent((int) $waivedInvoice->student_id);
 
             return response()->json([
                 'success' => true,
@@ -1923,7 +2014,8 @@ class FeeCollectionController extends Controller
                     'due_amount'          => bcadd((string) $waivedInvoice->due_amount, '0.00', 2),
                     'status'              => (string) $waivedInvoice->status,
                 ],
-                'summary' => $this->buildPendingSummary($allPendingInvoices),
+                'summary' => $summaryBundle['all'],
+                'session_summaries' => $summaryBundle['by_session'],
             ], 200);
         } catch (AuthorizationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
@@ -2133,6 +2225,310 @@ class FeeCollectionController extends Controller
         }
 
         return $normalized;
+    }
+
+    private function isWaivedZeroNetInvoice(FeeInvoice $inv): bool
+    {
+        if ($inv->status === 'Cancelled') {
+            return false;
+        }
+
+        $amount = bcadd((string) ($inv->amount ?? '0'), '0.00', 2);
+        $discount = bcadd((string) ($inv->discount ?? '0'), '0.00', 2);
+        $net = bcadd((string) ($inv->net_amount ?? '0'), '0.00', 2);
+        $paid = bcadd((string) ($inv->paid_amount ?? '0'), '0.00', 2);
+        $due = bcadd((string) ($inv->due_amount ?? '0'), '0.00', 2);
+
+        return bccomp($amount, '0.00', 2) > 0
+            && bccomp($discount, $amount, 2) >= 0
+            && bccomp($net, '0.00', 2) === 0
+            && bccomp($paid, '0.00', 2) === 0
+            && bccomp($due, '0.00', 2) === 0;
+    }
+
+    private function buildSummaryMetricsForScope($scopeInvoices, $scopeActivePayments): array
+    {
+        $totalBill = '0.00';
+        $totalFine = '0.00';
+        $totalDiscount = '0.00';
+        $totalDue = '0.00';
+        $pendingCount = 0;
+        $paidCount = 0;
+        $waivedCount = 0;
+
+        foreach ($scopeInvoices as $inv) {
+            if ($inv->status === 'Cancelled') {
+                continue;
+            }
+            $invPayable = method_exists($inv, 'totalPayableAmount')
+                ? $inv->totalPayableAmount()
+                : bcadd((string) ($inv->net_amount ?? '0'), '0.00', 2);
+            $invFine = method_exists($inv, 'fineAmountDecimal')
+                ? $inv->fineAmountDecimal()
+                : bcadd((string) ($inv->fine_amount ?? '0'), '0.00', 2);
+            $invDue = bcadd((string) ($inv->due_amount ?? '0'), '0.00', 2);
+            $invDiscount = bcadd((string) ($inv->discount ?? '0'), '0.00', 2);
+
+            $totalBill = bcadd($totalBill, $invPayable, 2);
+            $totalFine = bcadd($totalFine, $invFine, 2);
+            $totalDiscount = bcadd($totalDiscount, $invDiscount, 2);
+
+            if (in_array($inv->status, ['Unpaid', 'Partial'], true) && bccomp($invDue, '0.00', 2) > 0) {
+                $totalDue = bcadd($totalDue, $invDue, 2);
+                $pendingCount++;
+            } else {
+                $paidCount++;
+                if ($this->isWaivedZeroNetInvoice($inv)) {
+                    $waivedCount++;
+                }
+            }
+        }
+
+        $totalPaid = '0.00';
+        foreach ($scopeActivePayments as $pay) {
+            $totalPaid = bcadd($totalPaid, bcadd((string) ($pay->paid_amount ?? '0'), '0.00', 2), 2);
+        }
+
+        $totalInvoiceCount = $pendingCount + $paidCount;
+
+        return [
+            'invoices_count'     => $totalInvoiceCount,
+            'invoice_count'      => $totalInvoiceCount,
+            'pending_count'      => $pendingCount,
+            'paid_count'         => $paidCount,
+            'waived_count'       => $waivedCount,
+            'total_bill'         => number_format((float) $totalBill, 2),
+            'total_bill_raw'     => $totalBill,
+            'total_fine'         => number_format((float) $totalFine, 2),
+            'total_fine_raw'     => $totalFine,
+            'total_discount'     => number_format((float) $totalDiscount, 2),
+            'total_discount_raw' => $totalDiscount,
+            'total_paid'         => number_format((float) $totalPaid, 2),
+            'total_paid_raw'     => $totalPaid,
+            'total_due'          => number_format((float) $totalDue, 2),
+            'total_due_raw'      => $totalDue,
+        ];
+    }
+
+    private function buildSessionSummariesForStudent(int $studentId): array
+    {
+        $allInvoices = FeeInvoice::with(['sessionYear:id,session_name', 'feeSetup:id,session_year_id'])
+            ->where('student_id', $studentId)
+            ->where('status', '!=', 'Cancelled')
+            ->get();
+
+        $allActivePayments = FeePayment::with(['invoice:id,session_year_id,status'])
+            ->where('student_id', $studentId)
+            ->when(Schema::hasColumn('fee_payments', 'status'), static fn ($q) => $q->where('status', 'Active'))
+            ->get()
+            ->filter(static fn (FeePayment $p): bool => $p->invoice !== null && $p->invoice->status !== 'Cancelled')
+            ->values();
+
+        $sessionKeys = $allInvoices
+            ->map(static fn (FeeInvoice $inv): string => (string) ($inv->session_year_id ?? $inv->feeSetup?->session_year_id ?? 0))
+            ->unique()
+            ->values()
+            ->all();
+
+        $bySession = [];
+        foreach ($sessionKeys as $key) {
+            if ($key === '0') {
+                continue;
+            }
+            $sInvoices = $allInvoices->filter(
+                static fn (FeeInvoice $inv): bool => (string) ($inv->session_year_id ?? $inv->feeSetup?->session_year_id ?? 0) === $key
+            );
+            $sPayments = $allActivePayments->filter(
+                static fn (FeePayment $p): bool => (string) ($p->invoice?->session_year_id ?? 0) === $key
+            );
+            $bySession[$key] = $this->buildSummaryMetricsForScope($sInvoices, $sPayments);
+        }
+
+        $allSummary = $this->buildSummaryMetricsForScope($allInvoices, $allActivePayments);
+        $bySession['all'] = $allSummary;
+
+        return [
+            'all' => $allSummary,
+            'by_session' => $bySession,
+        ];
+    }
+
+    private function buildStudentSessionLedgerData(
+        Student $student,
+        $sessions,
+        ?int $preferredSessionId,
+        bool $hasAdmissionSchema,
+        FeeReceiptService $receiptService
+    ): array {
+        $invoiceRelations = ['feeSetup.category', 'feeSetup.sessionYear', 'sessionYear'];
+        $paymentRelations = ['invoice.feeSetup.category', 'invoice.sessionYear', 'collector'];
+        if ($hasAdmissionSchema) {
+            $invoiceRelations[] = 'admissionFeeStructure';
+            $invoiceRelations[] = 'admissionHeadAllocations';
+            $paymentRelations[] = 'reversedBy';
+            $paymentRelations[] = 'invoice.admissionFeeStructure';
+            $paymentRelations[] = 'invoice.admissionHeadAllocations';
+            $paymentRelations[] = 'admissionHeadAllocations';
+        }
+
+        $sessionNameById = $sessions->pluck('session_name', 'id')
+            ->map(static fn ($name): string => (string) $name)
+            ->all();
+
+        $allNonCancelledInvoices = FeeInvoice::with($invoiceRelations)
+            ->where('student_id', $student->id)
+            ->where('status', '!=', 'Cancelled')
+            ->orderBy('due_date', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $allNonCancelledInvoices->each(function (FeeInvoice $inv) use ($sessionNameById, $hasAdmissionSchema): void {
+            $sid = (int) ($inv->session_year_id ?? $inv->feeSetup?->session_year_id ?? 0);
+            $sName = $inv->sessionYear?->session_name
+                ?? $inv->feeSetup?->sessionYear?->session_name
+                ?? ($sessionNameById[$sid] ?? ($inv->due_date ? substr((string) $inv->due_date, 0, 4) : 'Other'));
+            $inv->setAttribute('resolved_session_year_id', $sid);
+            $inv->setAttribute('resolved_session_name', (string) $sName);
+            $inv->setAttribute('display_status', $this->isWaivedZeroNetInvoice($inv) ? 'Waived' : (string) $inv->status);
+
+            if ($hasAdmissionSchema && $inv->isAdmissionInvoice()) {
+                $sortedHeads = $inv->admissionHeadAllocations
+                    ->sort(fn ($a, $b): int => [$a->sort_order, $a->id] <=> [$b->sort_order, $b->id])
+                    ->map(static fn ($h): array => [
+                        'id' => (int) $h->id,
+                        'head_name' => (string) $h->head_name_snapshot,
+                        'category_name' => (string) $h->fee_category_name_snapshot,
+                        'amount' => bcadd((string) $h->amount, '0.00', 2),
+                        'discount' => bcadd((string) $h->discount, '0.00', 2),
+                        'net_amount' => bcadd((string) $h->net_amount, '0.00', 2),
+                        'allocated_paid_amount' => bcadd((string) $h->allocated_paid_amount, '0.00', 2),
+                        'due_amount' => bcadd((string) $h->due_amount, '0.00', 2),
+                        'is_discountable' => (bool) $h->is_discountable,
+                        'is_tuition_head' => (bool) $h->is_tuition_head,
+                        'sort_order' => (int) $h->sort_order,
+                    ])
+                    ->values()
+                    ->all();
+                $inv->setAttribute('prepared_admission_heads', $sortedHeads);
+                $inv->setAttribute('prepared_structure_name', (string) ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee Package'));
+            }
+        });
+
+        $pendingInvoices = $allNonCancelledInvoices
+            ->filter(static fn (FeeInvoice $inv): bool => in_array($inv->status, ['Unpaid', 'Partial'], true) && bccomp(bcadd((string) ($inv->due_amount ?? '0'), '0.00', 2), '0.00', 2) > 0)
+            ->values();
+        $this->annotatePendingInvoices($pendingInvoices);
+
+        $paidInvoices = $allNonCancelledInvoices
+            ->filter(static fn (FeeInvoice $inv): bool => !in_array($inv->status, ['Unpaid', 'Partial'], true) || bccomp(bcadd((string) ($inv->due_amount ?? '0'), '0.00', 2), '0.00', 2) <= 0)
+            ->values();
+
+        $rawPayments = FeePayment::with($paymentRelations)
+            ->where('student_id', $student->id)
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        $rawPayments->each(function (FeePayment $pay) use ($hasAdmissionSchema, $receiptService, $sessionNameById): void {
+            $sid = (int) ($pay->invoice?->session_year_id ?? 0);
+            $sName = $pay->invoice?->sessionYear?->session_name
+                ?? ($sessionNameById[$sid] ?? ($pay->payment_date ? substr((string) $pay->payment_date, 0, 4) : 'Other'));
+            $pay->setAttribute('resolved_session_year_id', $sid);
+            $pay->setAttribute('resolved_session_name', (string) $sName);
+
+            if ($hasAdmissionSchema && $pay->invoice && $pay->invoice->isAdmissionInvoice()) {
+                $pay->setAttribute('prepared_alloc_selection', $receiptService->selectOrderedPaymentHeadAllocations($pay));
+            }
+        });
+
+        $activePaymentsForSummary = $rawPayments->filter(
+            static fn (FeePayment $pay): bool => !$pay->isReversed() && $pay->invoice !== null && $pay->invoice->status !== 'Cancelled'
+        )->values();
+
+        $paymentHistory = $rawPayments->groupBy(
+            static fn (FeePayment $item): string => FeePayment::extractMasterReceiptNo($item->receipt_no)
+        );
+
+        // Collect all dynamic sessions relevant to this student (sorted ascending by session_name)
+        $relevantSessionIds = collect([$student->session_year_id])
+            ->merge($student->academicHistories->pluck('session_year_id'))
+            ->merge($allNonCancelledInvoices->pluck('resolved_session_year_id'))
+            ->merge($rawPayments->pluck('resolved_session_year_id'))
+            ->when($preferredSessionId !== null, static fn ($c) => $c->push($preferredSessionId))
+            ->map(static fn ($v): int => (int) $v)
+            ->filter(static fn (int $v): bool => $v > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $orderedSessions = SessionYear::whereIn('id', empty($relevantSessionIds) ? [-1] : $relevantSessionIds)
+            ->orderBy('session_name', 'asc')
+            ->get();
+
+        $promotedSessionIds = $student->academicHistories
+            ->pluck('session_year_id')
+            ->map(static fn ($v): int => (int) $v)
+            ->all();
+
+        $sessionSummaries = [];
+        $sessionTabs = [];
+
+        foreach ($orderedSessions as $sess) {
+            $sidStr = (string) $sess->id;
+            $sInvoices = $allNonCancelledInvoices->filter(
+                static fn (FeeInvoice $inv): bool => (int) $inv->getAttribute('resolved_session_year_id') === (int) $sess->id
+            );
+            $sActivePayments = $activePaymentsForSummary->filter(
+                static fn (FeePayment $pay): bool => (int) $pay->getAttribute('resolved_session_year_id') === (int) $sess->id
+            );
+            $summary = $this->buildSummaryMetricsForScope($sInvoices, $sActivePayments);
+            $sessionSummaries[$sidStr] = $summary;
+
+            $badge = null;
+            if ((int) $sess->id === (int) $student->session_year_id && !empty($promotedSessionIds)) {
+                $badge = 'Current';
+            } elseif (in_array((int) $sess->id, $promotedSessionIds, true) && (int) $sess->id !== (int) $student->session_year_id) {
+                $badge = 'Promoted';
+            }
+
+            $sessionTabs[] = [
+                'key' => $sidStr,
+                'label' => (string) $sess->session_name,
+                'meta' => "{$summary['pending_count']} Due · {$summary['paid_count']} Paid",
+                'badge' => $badge,
+                'href' => null,
+            ];
+        }
+
+        $allSummary = $this->buildSummaryMetricsForScope($allNonCancelledInvoices, $activePaymentsForSummary);
+        $sessionSummaries['all'] = $allSummary;
+        $sessionTabs[] = [
+            'key' => 'all',
+            'label' => 'All Sessions',
+            'meta' => "{$allSummary['pending_count']} Due · {$allSummary['paid_count']} Paid",
+            'badge' => null,
+            'href' => null,
+        ];
+
+        $tabKeys = collect($sessionTabs)->pluck('key')->all();
+        if ($preferredSessionId !== null && in_array((string) $preferredSessionId, $tabKeys, true)) {
+            $defaultSessionTab = (string) $preferredSessionId;
+        } elseif ($student->session_year_id && in_array((string) $student->session_year_id, $tabKeys, true)) {
+            $defaultSessionTab = (string) $student->session_year_id;
+        } elseif ($orderedSessions->isNotEmpty()) {
+            $defaultSessionTab = (string) $orderedSessions->last()->id;
+        } else {
+            $defaultSessionTab = 'all';
+        }
+
+        return [
+            'pendingInvoices' => $pendingInvoices,
+            'paidInvoices' => $paidInvoices,
+            'paymentHistory' => $paymentHistory,
+            'sessionTabs' => $sessionTabs,
+            'sessionSummaries' => $sessionSummaries,
+            'defaultSessionTab' => $defaultSessionTab,
+        ];
     }
 
     private function buildPendingSummary($allPendingInvoices): array

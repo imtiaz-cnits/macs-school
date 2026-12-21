@@ -552,9 +552,23 @@
     $macsLogoSrc = file_exists($macsLogoPath) ? asset('img/macs_logo.jpeg') : (file_exists(public_path('img/logo.png')) ? asset('img/logo.png') : '');
     @endphp
 
+    <!-- Dynamic Academic Session Tabs (Options 1A, 2A) -->
+    @if(!empty($reportSessionTabs))
+        <div class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-3.5 shadow-sm no-print">
+            <x-session-tabs
+                mode="link"
+                :tabs="$reportSessionTabs"
+                :active="$selectedSessionTab ?? 'all'"
+                label="Academic Session"
+                ariaLabel="Filter financial reports by academic session"
+            />
+        </div>
+    @endif
+
     <!-- Filter Card (Rule 7 Dropdowns, Specific Month Selector & Rule 10 DatePickers) -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-6 mb-8 relative z-20 no-print shadow-sm hover:shadow-md transition-all duration-300" x-data="reportFilter()" @manual-date-picked.window="clearMonthSelection()">
         <form action="{{ route('fees.reports.index') }}" method="GET" id="reportFilterForm" class="space-y-4">
+            <input type="hidden" name="session_year_id" value="{{ ($selectedSessionTab ?? 'all') !== 'all' ? $selectedSessionTab : '' }}">
             <input type="hidden" name="branch_id" :value="form.branch_id">
             <input type="hidden" name="class_id" :value="form.class_id">
             <input type="hidden" name="due_type" :value="form.due_type">

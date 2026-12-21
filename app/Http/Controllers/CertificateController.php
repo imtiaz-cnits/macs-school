@@ -7,6 +7,7 @@ use App\Models\Classes;
 use App\Models\Section;
 use App\Models\SessionYear;
 use App\Models\Student;
+use App\Services\Students\StudentCohortResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -150,40 +151,58 @@ class CertificateController extends Controller
                 ->take(50)
                 ->values();
         } else {
-            $query->where('status', 'Active');
-
             $sessionId = trim((string) $request->input('session_year_id', ''));
-            if ($sessionId !== '' && ctype_digit($sessionId)) {
-                $query->where('session_year_id', (int) $sessionId);
-            }
-
             $branchId = trim((string) $request->input('branch_id', ''));
-            if ($branchId !== '' && ctype_digit($branchId)) {
-                $query->where('branch_id', (int) $branchId);
-            }
-
             $classId = trim((string) $request->input('class_id', ''));
-            if ($classId !== '' && ctype_digit($classId)) {
-                $query->where('class_id', (int) $classId);
-            }
-
             $rawSection = trim((string) $request->input('section_id', ''));
-            if ($rawSection !== '' && strtolower($rawSection) !== 'all' && ctype_digit($rawSection)) {
-                $query->where('section_id', (int) $rawSection);
-            }
 
-            if ($request->filled('search')) {
-                $search = $this->normalizeDigits((string) $request->input('search'));
-                if ($search !== '') {
-                    $query->where(static function ($q) use ($search): void {
-                        $q->where('student_name', 'like', "%{$search}%")
-                            ->orWhere('roll_number', $search)
-                            ->orWhere('student_identity', 'like', "%{$search}%");
-                    });
+            if ($sessionId !== '' && ctype_digit($sessionId)) {
+                $students = app(StudentCohortResolver::class)->forCohort(
+                    (int) $sessionId,
+                    ($branchId !== '' && ctype_digit($branchId)) ? (int) $branchId : null,
+                    ($classId !== '' && ctype_digit($classId)) ? (int) $classId : null,
+                    ($rawSection !== '' && strtolower($rawSection) !== 'all' && ctype_digit($rawSection)) ? (int) $rawSection : null,
+                    null,
+                    false,
+                    ['schoolClass', 'section', 'sessionYear', 'branch']
+                );
+
+                if ($request->filled('search')) {
+                    $search = mb_strtolower($this->normalizeDigits((string) $request->input('search')), 'UTF-8');
+                    if ($search !== '') {
+                        $students = $students->filter(static function (Student $candidate) use ($search): bool {
+                            return str_contains(mb_strtolower((string) $candidate->student_name, 'UTF-8'), $search)
+                                || trim((string) $candidate->roll_number) === $search
+                                || str_contains(mb_strtolower((string) $candidate->student_identity, 'UTF-8'), $search);
+                        })->values();
+                    }
                 }
-            }
+            } else {
+                $query->where('status', 'Active');
 
-            $students = $query->get();
+                if ($branchId !== '' && ctype_digit($branchId)) {
+                    $query->where('branch_id', (int) $branchId);
+                }
+                if ($classId !== '' && ctype_digit($classId)) {
+                    $query->where('class_id', (int) $classId);
+                }
+                if ($rawSection !== '' && strtolower($rawSection) !== 'all' && ctype_digit($rawSection)) {
+                    $query->where('section_id', (int) $rawSection);
+                }
+
+                if ($request->filled('search')) {
+                    $search = $this->normalizeDigits((string) $request->input('search'));
+                    if ($search !== '') {
+                        $query->where(static function ($q) use ($search): void {
+                            $q->where('student_name', 'like', "%{$search}%")
+                                ->orWhere('roll_number', $search)
+                                ->orWhere('student_identity', 'like', "%{$search}%");
+                        });
+                    }
+                }
+
+                $students = $query->get();
+            }
 
             if ($request->filled('roll_number')) {
                 $normalizedRoll = $this->normalizeDigits((string) $request->input('roll_number'));
@@ -266,24 +285,43 @@ class CertificateController extends Controller
                 $student = Student::with(['schoolClass', 'section', 'sessionYear', 'branch'])
                     ->find((int) $normalizedStudentId);
             }
+
+            if ($student instanceof Student && !empty($validated['session_year_id'])) {
+                $student = app(StudentCohortResolver::class)->resolveForStudentSession(
+                    $student,
+                    (int) $validated['session_year_id'],
+                    !empty($validated['class_id']) ? (int) $validated['class_id'] : null
+                );
+            }
         }
-        // 2. Search by class_id and roll_number (scoped strictly to Active + Session/Branch/Section)
+        // 2. Search by class_id and roll_number (current + historical promoted cohort when session is provided)
         elseif (!empty($validated['class_id']) && $normalizedRoll !== '') {
-            $query = Student::with(['schoolClass', 'section', 'sessionYear', 'branch'])
-                ->where('status', 'Active')
-                ->where('class_id', (int) $validated['class_id']);
-
             if (!empty($validated['session_year_id'])) {
-                $query->where('session_year_id', (int) $validated['session_year_id']);
-            }
-            if (!empty($validated['branch_id'])) {
-                $query->where('branch_id', (int) $validated['branch_id']);
-            }
-            if ($selectedSection) {
-                $query->where('section_id', $selectedSection->id);
+                $pool = app(StudentCohortResolver::class)->forCohort(
+                    (int) $validated['session_year_id'],
+                    !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null,
+                    (int) $validated['class_id'],
+                    $selectedSection?->id !== null ? (int) $selectedSection->id : null,
+                    null,
+                    false,
+                    ['schoolClass', 'section', 'sessionYear', 'branch']
+                );
+            } else {
+                $query = Student::with(['schoolClass', 'section', 'sessionYear', 'branch'])
+                    ->where('status', 'Active')
+                    ->where('class_id', (int) $validated['class_id']);
+
+                if (!empty($validated['branch_id'])) {
+                    $query->where('branch_id', (int) $validated['branch_id']);
+                }
+                if ($selectedSection) {
+                    $query->where('section_id', $selectedSection->id);
+                }
+
+                $pool = $query->get();
             }
 
-            $candidates = $query->get()
+            $candidates = $pool
                 ->filter(fn (Student $candidate): bool => $this->matchesRollNumber($candidate->roll_number, $normalizedRoll))
                 ->values();
 

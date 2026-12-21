@@ -13,6 +13,7 @@ use App\Models\ExamSchedule;
 use App\Models\Attendance;
 use App\Services\Results\AcademicProgressReportService;
 use App\Services\Results\CombinedTabulationService;
+use App\Services\Students\StudentCohortResolver;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -136,15 +137,15 @@ class ResultController extends Controller
                 $selectedSection = Section::find($request->section_id);
             }
 
-            $students = Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
-                ->where('status', 'Active')
-                ->where('class_id', $class->id)
-                ->where('session_year_id', $request->session_year_id)
-                ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
-                ->when($selectedSection, fn($q) => $q->where('section_id', $selectedSection->id))
-                ->orderByRaw('CAST(roll_number AS UNSIGNED) ASC')
-                ->orderBy('student_identity', 'asc')
-                ->get();
+            $students = app(StudentCohortResolver::class)->forCohort(
+                (int) $request->session_year_id,
+                $request->filled('branch_id') ? (int) $request->branch_id : null,
+                (int) $class->id,
+                $selectedSection?->id !== null ? (int) $selectedSection->id : null,
+                null,
+                false,
+                ['schoolClass', 'branch', 'section', 'shift', 'sessionYear']
+            );
 
             if ($students->isEmpty()) {
                 $sectionName = $selectedSection ? " ({$selectedSection->section_name})" : "";
@@ -156,7 +157,7 @@ class ResultController extends Controller
                 : ($students->first()->branch_id ? (int) $students->first()->branch_id : null);
             $schedules = $this->getClassSchedules($class->id, $firstBranchId);
             $topMarks = $this->getClassTopMarks($request->session_year_id, $class->id, $exam->id, $firstBranchId);
-            $totalClassStudents = $students->count();
+            $totalClassStudents = $this->getTotalClassStudents($class->id, $request->session_year_id, $firstBranchId);
             $meritMap = $this->getClassMeritMap($request->session_year_id, $class->id, $exam->id, $firstBranchId);
 
             $studentIds = $students->pluck('id')->all();
@@ -319,15 +320,15 @@ class ResultController extends Controller
                 $selectedSection = Section::find($request->section_id);
             }
 
-            $students = Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
-                ->where('status', 'Active')
-                ->where('class_id', $class->id)
-                ->where('session_year_id', $request->session_year_id)
-                ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', $request->branch_id))
-                ->when($selectedSection, fn($q) => $q->where('section_id', $selectedSection->id))
-                ->orderByRaw('CAST(roll_number AS UNSIGNED) ASC')
-                ->orderBy('student_identity', 'asc')
-                ->get();
+            $students = app(StudentCohortResolver::class)->forCohort(
+                (int) $request->session_year_id,
+                $request->filled('branch_id') ? (int) $request->branch_id : null,
+                (int) $class->id,
+                $selectedSection?->id !== null ? (int) $selectedSection->id : null,
+                null,
+                false,
+                ['schoolClass', 'branch', 'section', 'shift', 'sessionYear']
+            );
 
             if ($students->isEmpty()) {
                 $sectionName = $selectedSection ? " ({$selectedSection->section_name})" : "";
@@ -342,7 +343,7 @@ class ResultController extends Controller
                 ? $this->getClassTopMarks($request->session_year_id, $class->id, $exam3Id, $firstBranchId)
                 : collect();
             $combinedTopMarks = $this->getClassCombinedTopMarks($request->session_year_id, $class->id, $validTermExamIds, $firstBranchId);
-            $totalClassStudents = $students->count();
+            $totalClassStudents = $this->getTotalClassStudents($class->id, $request->session_year_id, $firstBranchId);
 
             $meritMaps = [
                 $exam1Id => $this->getClassMeritMap($request->session_year_id, $class->id, $exam1Id, $firstBranchId),
@@ -504,20 +505,48 @@ class ResultController extends Controller
      */
     protected function findStudent(Request $request)
     {
-        return Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
-            ->when($request->filled('branch_id'), fn($q) => $q->where('branch_id', (int) $request->input('branch_id')))
-            ->where(function ($q) use ($request) {
-                $q->where('student_identity', $request->student_identity)
-                    ->orWhere('id', $request->student_identity);
-                if ($request->filled('class_id')) {
-                    $q->orWhere(function ($sub) use ($request) {
-                        $sub->where('class_id', $request->class_id)
-                            ->when($request->filled('section_id') && $request->section_id !== 'all', fn($sq) => $sq->where('section_id', $request->section_id))
-                            ->where('roll_number', (string)$request->student_identity);
-                    });
+        $resolver = app(StudentCohortResolver::class);
+        $rawIdentifier = trim((string) $request->student_identity);
+        $sessionYearId = $request->filled('session_year_id') ? (int) $request->input('session_year_id') : null;
+        $branchId = $request->filled('branch_id') ? (int) $request->input('branch_id') : null;
+        $classId = $request->filled('class_id') ? (int) $request->input('class_id') : null;
+        $sectionId = ($request->filled('section_id') && $request->section_id !== 'all') ? (int) $request->input('section_id') : null;
+
+        // 1. Direct lookup by student_identity or DB id (then project historical session snapshot if applicable)
+        $direct = Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
+            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
+            ->where(static function ($q) use ($rawIdentifier): void {
+                $q->where('student_identity', $rawIdentifier);
+                if (ctype_digit($rawIdentifier)) {
+                    $q->orWhere('id', (int) $rawIdentifier);
                 }
             })
             ->first();
+
+        if ($direct instanceof Student) {
+            return $sessionYearId !== null
+                ? $resolver->resolveForStudentSession($direct, $sessionYearId, $classId)
+                : $direct;
+        }
+
+        // 2. Fallback lookup by (session, branch, class, section, roll_number) across current + promoted history
+        if ($classId !== null && $sessionYearId !== null) {
+            $cohort = $resolver->forCohort(
+                $sessionYearId,
+                $branchId,
+                $classId,
+                $sectionId,
+                null,
+                true,
+                ['schoolClass', 'branch', 'section', 'shift', 'sessionYear']
+            );
+
+            return $cohort->first(
+                static fn (Student $s): bool => trim((string) $s->roll_number) === $rawIdentifier
+            );
+        }
+
+        return null;
     }
 
     /**
@@ -768,16 +797,15 @@ class ResultController extends Controller
             $selectedSection = Section::find($request->section_id);
         }
 
-        $studentsQuery = Student::where('status', 'Active')
-            ->where('session_year_id', $request->session_year_id)
-            ->where('branch_id', $branch->id)
-            ->where('class_id', $schoolClass->id);
-
-        if ($selectedSection) {
-            $studentsQuery->where('section_id', $selectedSection->id);
-        }
-
-        $students = $studentsQuery->get();
+        $students = app(StudentCohortResolver::class)->forCohort(
+            (int) $request->session_year_id,
+            (int) $branch->id,
+            (int) $schoolClass->id,
+            $selectedSection?->id !== null ? (int) $selectedSection->id : null,
+            null,
+            false,
+            ['section']
+        );
 
         if ($students->isEmpty()) {
             $msg = $selectedSection

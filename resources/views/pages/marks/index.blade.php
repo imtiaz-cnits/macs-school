@@ -333,7 +333,16 @@
                         <tr data-student-id="{{ $student->id }}" class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors border-b border-gray-100 dark:border-white/[0.04]">
                             <td class="py-3.5 px-4 text-center font-mono font-black text-gray-555 dark:text-gray-400 text-sm">{{ $student->roll_number ?? '—' }}</td>
                             <td class="py-3.5 px-4 text-center font-mono font-black text-gray-555 dark:text-gray-400 text-sm">{{ $student->student_identity ?? $student->id }}</td>
-                            <td class="py-3.5 px-4 text-sm font-bold text-gray-900 dark:text-gray-100">{{ $student->student_name ?? 'Unknown' }}</td>
+                            <td class="py-3.5 px-4 text-sm font-bold text-gray-900 dark:text-gray-100">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span>{{ $student->student_name ?? 'Unknown' }}</span>
+                                    @if($student->getAttribute('is_historical'))
+                                        <span class="px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border border-themeBlue/20 text-[9px] font-black uppercase tracking-wider whitespace-nowrap">
+                                            {{ $student->getAttribute('historical_status') === 'Graduated' ? 'Graduated' : ('Promoted → ' . ($student->getAttribute('promoted_to_label') ?? 'Next Session')) }}
+                                        </span>
+                                    @endif
+                                </div>
+                            </td>
                             
                             @if($isClassTen)
                                 <td class="py-3.5 px-4 text-center">

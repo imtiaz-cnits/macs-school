@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\User;
 use App\Models\Website\WebPublishedResult;
 use App\Services\ActivityLogger;
+use App\Services\Students\StudentCohortResolver;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -88,15 +89,28 @@ class WebResultPublishService
 
         $classes = Classes::query()->get(['id', 'class_name']);
 
-        // 1. Active student counts per class strictly inside the selected branch
-        $activeStudentsByClass = Student::query()
-            ->where('status', 'Active')
-            ->when($branchId !== null, static function ($query) use ($branchId): void {
-                $query->where('branch_id', $branchId);
-            })
-            ->selectRaw('class_id, COUNT(*) as cnt')
-            ->groupBy('class_id')
-            ->pluck('cnt', 'class_id');
+        // 1. Eligible student counts per class strictly inside the selected (branch, exam session) — Active + Promoted/Graduated history
+        $examSessionId = $exam->session_year_id ? (int) $exam->session_year_id : null;
+        $cohortResolver = app(StudentCohortResolver::class);
+        $activeStudentsByClass = collect();
+        if ($examSessionId !== null && $examSessionId > 0) {
+            foreach ($classes as $cls) {
+                $clsId = (int) $cls->id;
+                $activeStudentsByClass->put(
+                    $clsId,
+                    count($cohortResolver->resolveCohortIds($examSessionId, $branchId, $clsId, null, null, false))
+                );
+            }
+        } else {
+            $activeStudentsByClass = Student::query()
+                ->where('status', 'Active')
+                ->when($branchId !== null, static function ($query) use ($branchId): void {
+                    $query->where('branch_id', $branchId);
+                })
+                ->selectRaw('class_id, COUNT(*) as cnt')
+                ->groupBy('class_id')
+                ->pluck('cnt', 'class_id');
+        }
 
         // 2. Marks aggregates per class strictly inside the selected branch for this exam
         $marksByClass = Mark::query()
@@ -636,11 +650,14 @@ class WebResultPublishService
     {
         $branchId = (int) $branch->id;
 
-        $activeStudentsCount = Student::query()
-            ->where('status', 'Active')
-            ->where('class_id', $class->id)
-            ->where('branch_id', $branchId)
-            ->count();
+        $examSessionId = $exam->session_year_id ? (int) $exam->session_year_id : null;
+        $activeStudentsCount = ($examSessionId !== null && $examSessionId > 0)
+            ? count(app(StudentCohortResolver::class)->resolveCohortIds($examSessionId, $branchId, (int) $class->id, null, null, false))
+            : Student::query()
+                ->where('status', 'Active')
+                ->where('class_id', $class->id)
+                ->where('branch_id', $branchId)
+                ->count();
 
         $markStats = Mark::query()
             ->where('exam_id', $exam->id)

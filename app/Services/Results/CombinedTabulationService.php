@@ -11,6 +11,7 @@ use App\Models\Section;
 use App\Models\SessionYear;
 use App\Models\Student;
 use App\Models\Subject;
+use App\Services\Students\StudentCohortResolver;
 use Illuminate\Support\Collection;
 
 /**
@@ -58,14 +59,16 @@ class CombinedTabulationService
             $termColumns
         ));
 
-        // Query 1: Active students in the requested cohort
-        $students = Student::with('section')
-            ->where('status', 'Active')
-            ->where('session_year_id', $session->id)
-            ->where('branch_id', $branch->id)
-            ->where('class_id', $class->id)
-            ->when($section !== null, static fn ($q) => $q->where('section_id', $section->id))
-            ->get();
+        // Query 1: Active + historical (promoted/graduated) students in the requested cohort
+        $students = app(StudentCohortResolver::class)->forCohort(
+            (int) $session->id,
+            (int) $branch->id,
+            (int) $class->id,
+            $section?->id !== null ? (int) $section->id : null,
+            null,
+            false,
+            ['section']
+        );
 
         if ($students->isEmpty()) {
             return [

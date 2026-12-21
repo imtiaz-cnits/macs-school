@@ -10,6 +10,7 @@ use App\Models\Section;
 use App\Models\SessionYear;
 use App\Models\Student;
 use App\Models\Subject;
+use App\Services\Students\StudentCohortResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdfInstance;
 use Carbon\Carbon;
@@ -860,23 +861,29 @@ class AcademicProgressReportService
 
     public function getTotalClassStudents(int $classId, int $sessionYearId, ?int $examId = null, ?int $branchId = null): int
     {
-        $activeCount = Student::where('status', 'Active')
-            ->where('class_id', $classId)
-            ->where('session_year_id', $sessionYearId)
-            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
-            ->count();
+        $cohortIds = app(StudentCohortResolver::class)->resolveCohortIds(
+            $sessionYearId,
+            ($branchId !== null && $branchId > 0) ? $branchId : null,
+            $classId,
+            null,
+            null,
+            false
+        );
 
-        if ($activeCount > 0 || $examId === null) {
-            return $activeCount;
+        if ($examId !== null) {
+            $markedIds = Mark::where('session_year_id', $sessionYearId)
+                ->where('class_id', $classId)
+                ->where('exam_id', $examId)
+                ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
+                ->distinct()
+                ->pluck('student_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            $cohortIds = array_values(array_unique(array_merge($cohortIds, $markedIds)));
         }
 
-        // Post-promotion historical cohort fallback: count distinct marked students in that exam/class/branch
-        return (int) Mark::where('session_year_id', $sessionYearId)
-            ->where('class_id', $classId)
-            ->where('exam_id', $examId)
-            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
-            ->distinct('student_id')
-            ->count('student_id');
+        return count($cohortIds);
     }
 
     /**
@@ -986,18 +993,36 @@ class AcademicProgressReportService
             return [];
         }
 
-        $students = Student::where('status', 'Active')
-            ->where('class_id', $classId)
-            ->where('session_year_id', $sessionYearId)
-            ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
-            ->get();
+        $cohortResolver = app(StudentCohortResolver::class);
+        $students = $cohortResolver->forCohort(
+            $sessionYearId,
+            ($branchId !== null && $branchId > 0) ? $branchId : null,
+            $classId,
+            null,
+            null,
+            false,
+            ['section', 'shift']
+        )->keyBy(static fn (Student $s): int => (int) $s->id);
 
-        $usingMarkedFallback = false;
-        if ($students->isEmpty() && $fallbackToMarkedCohort) {
-            $markedStudentIds = $allMarks->pluck('student_id')->unique()->values();
-            $students = Student::whereIn('id', $markedStudentIds)->get();
-            $usingMarkedFallback = true;
+        $fallbackStudentIds = [];
+        if ($fallbackToMarkedCohort) {
+            $missingMarkedIds = $allMarks->pluck('student_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->reject(static fn (int $id): bool => $students->has($id))
+                ->values()
+                ->all();
+
+            if (!empty($missingMarkedIds)) {
+                $fallbackStudentIds = array_fill_keys($missingMarkedIds, true);
+                $extras = Student::whereIn('id', $missingMarkedIds)->get();
+                foreach ($extras as $extra) {
+                    $students->put((int) $extra->id, $cohortResolver->resolveForStudentSession($extra, $sessionYearId, $classId));
+                }
+            }
         }
+
+        $students = $students->values();
 
         $marksByStudent = $allMarks->groupBy('student_id');
         $scores = [];
@@ -1018,7 +1043,7 @@ class AcademicProgressReportService
 
             $scores[] = [
                 'student_id' => $st->id,
-                'section_id' => $usingMarkedFallback ? ($firstMarkSectionId ?? $st->section_id) : $st->section_id,
+                'section_id' => isset($fallbackStudentIds[(int) $st->id]) ? ($firstMarkSectionId ?? $st->section_id) : $st->section_id,
                 'shift_id'   => $st->shift_id,
                 'failed'     => $failed,
                 'gpa'        => $gpa,

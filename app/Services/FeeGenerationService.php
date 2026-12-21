@@ -394,7 +394,7 @@ class FeeGenerationService
                                     'net_amount'   => $netAmount,
                                     'due_amount'   => $netAmount,
                                     'paid_amount'  => 0.00,
-                                    'status'       => 'Unpaid',
+                                    'status'       => bccomp(number_format((float) $netAmount, 2, '.', ''), '0.00', 2) === 0 ? 'Paid' : 'Unpaid',
                                     'due_date'     => $computedDueDate,
                                     'user_id'      => $userId,
                                 ]);
@@ -746,7 +746,7 @@ class FeeGenerationService
             'net_amount'   => $amount,
             'due_amount'   => $amount,
             'paid_amount'  => 0.00,
-            'status'       => 'Unpaid',
+            'status'       => bccomp(number_format((float) $amount, 2, '.', ''), '0.00', 2) === 0 ? 'Paid' : 'Unpaid',
             'due_date'     => $dueDate,
             'user_id'      => $resolvedUserId,
         ]);

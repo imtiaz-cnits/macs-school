@@ -65,10 +65,24 @@
         </div>
     @endif
 
+    <!-- Dynamic Academic Session Tabs (Options 1A, 2A) -->
+    @if(!empty($paymentSessionTabs))
+        <div class="mb-5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-3.5 shadow-sm no-print">
+            <x-session-tabs
+                mode="link"
+                :tabs="$paymentSessionTabs"
+                :active="$selectedSessionTab ?? 'all'"
+                label="Academic Session"
+                ariaLabel="Filter payment receipts by academic session"
+            />
+        </div>
+    @endif
+
     <!-- Filters Card (Using Custom Alpine Dropdowns & DatePickers) -->
     <div class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm no-print" x-data="paymentReceiptsFilter()">
         <form action="{{ route('fees.payments.index') }}" method="GET" class="space-y-4" @submit="window.dispatchEvent(new CustomEvent('trigger-loader'))">
             
+            <input type="hidden" name="session_year_id" value="{{ ($selectedSessionTab ?? 'all') !== 'all' ? $selectedSessionTab : '' }}">
             <input type="hidden" name="branch_id" :value="form.branch_id">
             <input type="hidden" name="class_id" :value="form.class_id">
             <input type="hidden" name="payment_method" :value="form.payment_method">

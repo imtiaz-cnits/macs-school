@@ -1075,13 +1075,23 @@
                 let safeIdentity = (item.student_identity || '').replace(/'/g, "\\'");
                 let safeDiscMonth = item.discontinued_month || '';
 
-                let statusBadge = item.status === 'Inactive'
-                    ? `<button type="button" onclick="toggleStudentStatus(${item.id}, 'Active', '${safeStudentName}', '${safeIdentity}', '${safeDiscMonth}')" title="Click to reactivate student" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-450 border border-rose-200 dark:border-rose-500/20 hover:scale-105 transition-all cursor-pointer">
-                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Inactive
-                       </button>${discBadge}`
-                    : `<button type="button" onclick="toggleStudentStatus(${item.id}, 'Inactive', '${safeStudentName}', '${safeIdentity}', '${safeDiscMonth}')" title="Click to discontinue & reconcile invoices" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-450 border border-emerald-200 dark:border-emerald-500/20 hover:scale-105 transition-all cursor-pointer">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active
-                       </button>`;
+                let historicalBadge = '';
+                if (item.is_historical) {
+                    let hLabel = item.historical_status === 'Graduated'
+                        ? 'Graduated'
+                        : ('Promoted → ' + (item.promoted_to_label || 'Next Session'));
+                    historicalBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-sky-50 text-themeBlue dark:bg-themeBlue/15 dark:text-sky-300 border border-themeBlue/25 whitespace-nowrap">${hLabel}</span>`;
+                }
+
+                let statusBadge = item.is_historical
+                    ? historicalBadge
+                    : (item.status === 'Inactive'
+                        ? `<button type="button" onclick="toggleStudentStatus(${item.id}, 'Active', '${safeStudentName}', '${safeIdentity}', '${safeDiscMonth}')" title="Click to reactivate student" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 hover:scale-105 transition-all cursor-pointer">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Inactive
+                           </button>${discBadge}`
+                        : `<button type="button" onclick="toggleStudentStatus(${item.id}, 'Inactive', '${safeStudentName}', '${safeIdentity}', '${safeDiscMonth}')" title="Click to discontinue & reconcile invoices" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20 hover:scale-105 transition-all cursor-pointer">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active
+                           </button>`);
 
                 let row = `
                     <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">

@@ -279,7 +279,11 @@
                     </div>
 
                     <!-- Academic & Contact Metadata Chips -->
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 xl:flex xl:items-center xl:gap-3">
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 xl:flex xl:items-center xl:gap-3">
+                        <div class="rounded-2xl bg-gray-50/80 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] px-3.5 py-2">
+                            <div class="text-[9px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500">Session</div>
+                            <div class="text-xs font-mono font-black text-themeBlue mt-0.5 whitespace-nowrap">{{ $studentBannerMeta['live_session_name'] ?? ($student->sessionYear->session_name ?? 'N/A') }}</div>
+                        </div>
                         <div class="rounded-2xl bg-gray-50/80 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] px-3.5 py-2">
                             <div class="text-[9px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500">Class</div>
                             <div class="text-xs font-black text-gray-800 dark:text-gray-100 mt-0.5 whitespace-nowrap">{{ $student->schoolClass->class_name ?? 'N/A' }}</div>
@@ -298,6 +302,20 @@
                         </div>
                     </div>
                 </div>
+                @if(!empty($studentBannerMeta['promoted_from_labels']) || !empty($studentBannerMeta['is_historical_lookup']))
+                    <div class="mt-3 pt-3 border-t border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center gap-2">
+                        @if(!empty($studentBannerMeta['promoted_from_labels']))
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-themeBlue dark:text-sky-300 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                                Promoted from {{ implode(', ', $studentBannerMeta['promoted_from_labels']) }}
+                            </span>
+                        @endif
+                        @if(!empty($studentBannerMeta['is_historical_lookup']) && !empty($studentBannerMeta['matched_historical_label']))
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                                Matched Cohort: {{ $studentBannerMeta['matched_historical_label'] }} &rarr; Live: {{ $studentBannerMeta['live_class_name'] }} &middot; {{ $studentBannerMeta['live_session_name'] }}
+                            </span>
+                        @endif
+                    </div>
+                @endif
             </div>
 
             @if(($student->status ?? 'Active') === 'Inactive')
@@ -316,88 +334,139 @@
             </div>
             @endif
 
-            <!-- Full-Width Pending Dues Table (AGENTS.md Rule 9) -->
+            @php
+                $initSessionTab = (string) ($defaultSessionTab ?? 'all');
+                $initSummaries = $sessionSummaries ?? [];
+                $initActiveSummary = $initSummaries[$initSessionTab] ?? ($initSummaries['all'] ?? [
+                    'invoice_count' => $invoices->count(),
+                    'pending_count' => $invoices->count(),
+                    'paid_count' => 0,
+                    'waived_count' => 0,
+                    'total_bill' => '0.00',
+                    'total_bill_raw' => '0.00',
+                    'total_discount' => '0.00',
+                    'total_discount_raw' => '0.00',
+                    'total_paid' => '0.00',
+                    'total_paid_raw' => '0.00',
+                    'total_due' => '0.00',
+                    'total_due_raw' => '0.00',
+                ]);
+                $settledInvoices = $paidInvoices ?? collect();
+            @endphp
+
+            <div id="studentLedgerSessionRoot"
+                 class="space-y-6"
+                 x-data="{
+                    activeSessionTab: {{ \Illuminate\Support\Js::from($initSessionTab) }},
+                    invoiceViewMode: 'pending',
+                    sessionSummaries: {{ \Illuminate\Support\Js::from($initSummaries) }},
+                    get activeSummary() {
+                        return this.sessionSummaries[String(this.activeSessionTab)] || this.sessionSummaries['all'] || {
+                            invoice_count: 0, pending_count: 0, paid_count: 0, waived_count: 0,
+                            total_bill: '0.00', total_discount: '0.00', total_discount_raw: '0.00',
+                            total_paid: '0.00', total_due: '0.00'
+                        };
+                    }
+                 }"
+                 @fee-summaries-updated.window="if ($event.detail) { sessionSummaries = $event.detail; }">
+
+            <!-- Dynamic Academic Session Tabs (Options 1A, 2A, 4A) -->
+            <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-4 shadow-sm">
+                <x-session-tabs
+                    mode="alpine"
+                    :tabs="$studentSessionTabs ?? []"
+                    activeModel="activeSessionTab"
+                    onSelect="window.applyFeeSessionTabFilter(KEY)"
+                    label="Academic Session"
+                    ariaLabel="Student fee session tabs"
+                />
+            </div>
+
+            <!-- Full-Width Pending Dues / Paid & Waived Card (AGENTS.md Rule 9) -->
             <form action="{{ route('fees.collection.bulk_store') }}" method="POST" id="bulkPaymentForm" class="w-full min-w-0">
                 @csrf
                 <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden relative">
-                    <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
-                        <h3 class="text-sm font-black text-red-600 dark:text-red-400 uppercase tracking-wider flex items-center whitespace-nowrap">
-                            <svg class="w-5 h-5 mr-2 text-red-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                            Pending Dues
-                        </h3>
-
-                        <!-- Important Financial Summary Badges -->
+                    <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3">
                         <div class="flex flex-wrap items-center gap-2">
-                            @php
-                                $pendingInvoicesCount = $invoices->count();
-                                $totalNetBill = '0.00';
-                                $totalDueAmount = '0.00';
-                                $totalDiscount = '0.00';
-                                foreach ($invoices as $sumInv) {
-                                    $invPayable = method_exists($sumInv, 'totalPayableAmount')
-                                        ? $sumInv->totalPayableAmount()
-                                        : bcadd((string) ($sumInv->net_amount ?? '0'), '0.00', 2);
-                                    $totalNetBill = bcadd($totalNetBill, $invPayable, 2);
-                                    $totalDueAmount = bcadd($totalDueAmount, bcadd((string) ($sumInv->due_amount ?? '0'), '0.00', 2), 2);
-                                    $totalDiscount = bcadd($totalDiscount, bcadd((string) ($sumInv->discount ?? '0'), '0.00', 2), 2);
-                                }
-                                $totalLifetimePaid = '0.00';
-                                foreach ($paymentHistory->flatten()->filter(fn ($pay) => !$pay->isReversed()) as $activePay) {
-                                    $totalLifetimePaid = bcadd($totalLifetimePaid, bcadd((string) $activePay->paid_amount, '0.00', 2), 2);
-                                }
-                            @endphp
+                            <button type="button"
+                                    @click="invoiceViewMode = 'pending'"
+                                    :class="invoiceViewMode === 'pending' ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-500/30 shadow-sm' : 'bg-gray-50 dark:bg-themeDark/50 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/[0.08] hover:border-rose-200'"
+                                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer">
+                                <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <span>Pending Dues</span>
+                                <span class="px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-black/20 font-mono text-[10px] tabular-nums" x-text="activeSummary.pending_count">{{ $initActiveSummary['pending_count'] }}</span>
+                            </button>
+                            <button type="button"
+                                    @click="invoiceViewMode = 'settled'"
+                                    :class="invoiceViewMode === 'settled' ? 'bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 border-emerald-200 dark:border-themeGreen/30 shadow-sm' : 'bg-gray-50 dark:bg-themeDark/50 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/[0.08] hover:border-emerald-200'"
+                                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer">
+                                <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <span>Paid &amp; Waived</span>
+                                <span class="px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-black/20 font-mono text-[10px] tabular-nums" x-text="activeSummary.paid_count">{{ $initActiveSummary['paid_count'] }}</span>
+                            </button>
+                        </div>
 
+                        <!-- Accurate Per-Session Financial Summary Badges (Total Bill = Total Paid + Total Due) -->
+                        <div class="flex flex-wrap items-center gap-2">
                             <!-- Dynamic Selected Amount (shown when checkboxes are checked) -->
                             <div id="headerSelectedPill" class="hidden px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-themeBlue to-indigo-600 text-white shadow-md shadow-themeBlue/20 text-xs font-black flex items-center gap-1.5 transition-all whitespace-nowrap">
                                 <span class="text-[10px] font-black uppercase tracking-wider opacity-90">Selected:</span>
-                                <span class="font-mono text-xs font-black">৳ <span id="headerSelectedDisplay">0.00</span></span>
+                                <span class="font-mono text-xs font-black tabular-nums">৳ <span id="headerSelectedDisplay">0.00</span></span>
                             </div>
 
-                            <!-- Invoices Count -->
-                            <div class="px-3 py-1.5 rounded-xl bg-gray-50/80 dark:bg-themeDark border border-gray-150 dark:border-white/[0.08] text-xs font-semibold flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-                                <span class="text-[10px] font-black uppercase tracking-wider text-gray-400 dark:text-gray-500">Invoices:</span>
-                                <span id="summaryInvoicesCount" class="font-black text-gray-800 dark:text-gray-200">{{ $pendingInvoicesCount }}</span>
+                            <!-- Total Non-Cancelled Invoices Count -->
+                            <div class="px-3 py-1.5 rounded-xl bg-gray-50/80 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-xs font-semibold flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Invoices:</span>
+                                <span id="summaryInvoicesCount" class="font-black font-mono tabular-nums text-gray-800 dark:text-gray-200" x-text="activeSummary.invoice_count">{{ $initActiveSummary['invoice_count'] }}</span>
                             </div>
 
-                            <!-- Total Bill -->
-                            <div class="px-3 py-1.5 rounded-xl bg-gray-50/80 dark:bg-themeDark border border-gray-150 dark:border-white/[0.08] text-xs font-semibold flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-                                <span class="text-[10px] font-black uppercase tracking-wider text-gray-400 dark:text-gray-500">Total Bill:</span>
-                                <span id="summaryTotalBill" class="font-black font-mono text-gray-900 dark:text-white">৳ {{ number_format($totalNetBill, 2) }}</span>
+                            <!-- Total Bill (all non-cancelled invoices in active session) -->
+                            <div class="px-3 py-1.5 rounded-xl bg-gray-50/80 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-xs font-semibold flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Total Bill:</span>
+                                <span id="summaryTotalBill" class="font-black font-mono tabular-nums text-gray-900 dark:text-white" x-text="'৳ ' + activeSummary.total_bill">৳ {{ $initActiveSummary['total_bill'] }}</span>
                             </div>
 
-                            <!-- Total Discount -->
-                            <div id="summaryDiscountWrapper" class="{{ $totalDiscount > 0 ? '' : 'hidden' }} px-3 py-1.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 text-xs font-semibold flex items-center gap-1.5 shadow-sm text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                            <!-- Total Discount (all non-cancelled invoices in active session) -->
+                            <div id="summaryDiscountWrapper" x-show="parseFloat(String(activeSummary.total_discount_raw || '0')) > 0" class="{{ ((float) ($initActiveSummary['total_discount_raw'] ?? 0)) > 0 ? '' : 'hidden' }} px-3 py-1.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 text-xs font-semibold flex items-center gap-1.5 shadow-sm text-amber-700 dark:text-amber-400 whitespace-nowrap">
                                 <span class="text-[10px] font-black uppercase tracking-wider opacity-80">Discount:</span>
-                                <span id="summaryDiscount" class="font-black font-mono">৳ {{ number_format($totalDiscount, 2) }}</span>
+                                <span id="summaryDiscount" class="font-black font-mono tabular-nums" x-text="'৳ ' + activeSummary.total_discount">৳ {{ $initActiveSummary['total_discount'] }}</span>
                             </div>
 
-                            <!-- Total Paid (Active Only) -->
+                            <!-- Total Paid (Active payments for active session) -->
                             <div class="px-3 py-1.5 rounded-xl bg-green-50/70 dark:bg-themeGreen/10 border border-green-200/60 dark:border-green-800/40 text-xs font-semibold flex items-center gap-1.5 shadow-sm text-themeGreen whitespace-nowrap">
                                 <span class="text-[10px] font-black uppercase tracking-wider opacity-80">Total Paid:</span>
-                                <span class="font-black font-mono">৳ {{ number_format($totalLifetimePaid, 2) }}</span>
+                                <span id="summaryTotalPaid" class="font-black font-mono tabular-nums" x-text="'৳ ' + activeSummary.total_paid">৳ {{ $initActiveSummary['total_paid'] }}</span>
                             </div>
 
                             <!-- Total Pending Due (Prominent Red Badge) -->
                             <div class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md shadow-red-500/20 text-xs font-black flex items-center gap-1.5 whitespace-nowrap">
                                 <span class="uppercase tracking-wider text-[10px] opacity-90">Total Due:</span>
-                                <span id="summaryTotalDue" class="font-mono text-xs sm:text-sm font-black tracking-tight">৳ {{ number_format($totalDueAmount, 2) }}</span>
+                                <span id="summaryTotalDue" class="font-mono text-xs sm:text-sm font-black tracking-tight tabular-nums" x-text="'৳ ' + activeSummary.total_due">৳ {{ $initActiveSummary['total_due'] }}</span>
                             </div>
                         </div>
                     </div>
 
-                    <div class="px-6 pb-4 pt-1">
+                    <div x-show="invoiceViewMode === 'pending'" class="px-6 pb-4 pt-1">
+                        <div x-show="String(activeSessionTab) === 'all'" x-cloak class="mt-2 mb-1 px-3.5 py-2 rounded-xl bg-sky-50/80 dark:bg-themeBlue/10 border border-themeBlue/20 text-[11px] font-semibold text-themeBlue dark:text-sky-300 flex items-center gap-2">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+                            <span>Select a specific session tab to use <strong>Select All</strong> or bulk-collect fees for that year.</span>
+                        </div>
                         <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 !rounded-none overflow-x-auto">
                             <table class="w-full text-left border-collapse table [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-3 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                                 <thead>
                                     <tr class="!bg-transparent">
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-center w-10">
-                                            <input type="checkbox" id="selectAllDues" class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer">
+                                            <input type="checkbox"
+                                                   id="selectAllDues"
+                                                   :disabled="String(activeSessionTab) === 'all'"
+                                                   :title="String(activeSessionTab) === 'all' ? 'Select a session tab to bulk-select' : 'Select all due invoices in active session'"
+                                                   class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
                                         </th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Fee Description</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Month</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Net Bill</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Fee Description</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Month</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Net Bill</th>
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-themeGreen dark:text-themeGreen uppercase tracking-[0.18em] text-right whitespace-nowrap">Due Amt (৳)</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Action</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -417,18 +486,33 @@
                                         $fineSource = $inv->fine_source ?? null;
                                         $fineReason = $inv->fine_reason ?? null;
                                         $invCategoryId = $inv->feeSetup->fee_category_id ?? '';
+                                        $invSessionId = (string) ($inv->resolved_session_year_id ?? $inv->session_year_id ?? '');
+                                        $invSessionName = (string) ($inv->resolved_session_name ?? '');
                                         $invTitle = $isAdmInv
                                             ? ('Admission Fee Package — ' . ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
                                             : ($inv->feeSetup?->category?->name ?? 'Fee Payment');
                                     @endphp
-                                    <tr id="inv-row-{{ $inv->id }}" data-category-id="{{ $invCategoryId }}" class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
+                                    <tr id="inv-row-{{ $inv->id }}"
+                                        data-category-id="{{ $invCategoryId }}"
+                                        data-session-id="{{ $invSessionId }}"
+                                        class="pending-due-row hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
                                         <td class="py-0 px-0 text-center">
-                                            <input type="checkbox" id="checkbox-{{ $inv->id }}" name="invoice_ids[]" value="{{ $inv->id }}" data-invoice-id="{{ $inv->id }}" data-amount="{{ $inv->due_amount }}" class="due-checkbox w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer">
+                                            <input type="checkbox"
+                                                   id="checkbox-{{ $inv->id }}"
+                                                   name="invoice_ids[]"
+                                                   value="{{ $inv->id }}"
+                                                   data-invoice-id="{{ $inv->id }}"
+                                                   data-session-id="{{ $invSessionId }}"
+                                                   data-amount="{{ $inv->due_amount }}"
+                                                   class="due-checkbox w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer">
                                         </td>
                                         <td class="py-0 px-0">
                                             <div>
                                                 <div class="font-bold text-gray-900 dark:text-gray-100 text-sm flex flex-wrap items-center gap-2">
                                                     <span class="whitespace-nowrap">{{ $invTitle }}</span>
+                                                    @if($invSessionName !== '')
+                                                        <span x-show="String(activeSessionTab) === 'all'" class="inline-flex items-center px-2 py-0.5 bg-gray-100 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-gray-600 dark:text-gray-300 text-[9px] font-mono font-black uppercase tracking-wider rounded-lg whitespace-nowrap">{{ $invSessionName }}</span>
+                                                    @endif
                                                     @if($isAdmInv)
                                                         <span class="inline-flex items-center px-2 py-0.5 bg-indigo-50 dark:bg-themeBlue/15 border border-indigo-100 dark:border-themeBlue/30 text-themeBlue text-[9px] font-black uppercase tracking-wider rounded-lg whitespace-nowrap">Admission</span>
                                                     @elseif($hasLateFine)
@@ -518,6 +602,90 @@
                                         </td>
                                     </tr>
                                     @endforelse
+                                    <tr id="pendingSessionEmptyRow" class="hidden">
+                                        <td colspan="6" class="py-12 text-center text-themeGreen dark:text-themeGreen font-black text-sm uppercase tracking-wider">
+                                            <svg class="w-12 h-12 mx-auto mb-3 text-themeGreen opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                            All Clear! No pending dues for this session.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Paid & Waived Invoices View (Per-Session) -->
+                    <div x-show="invoiceViewMode === 'settled'" x-cloak class="px-6 pb-4 pt-1">
+                        <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 !rounded-none overflow-x-auto">
+                            <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-1 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-3 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-1 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
+                                <thead>
+                                    <tr class="!bg-transparent">
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Fee Description</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Month</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Gross / Disc</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Paid (৳)</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-center whitespace-nowrap">Status</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($settledInvoices as $sInv)
+                                        @php
+                                            $sIsAdm = method_exists($sInv, 'isAdmissionInvoice') && $sInv->isAdmissionInvoice();
+                                            $sTitle = $sIsAdm
+                                                ? ('Admission Fee Package — ' . ($sInv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
+                                                : ($sInv->feeSetup?->category?->name ?? 'Fee Payment');
+                                            $sSessionId = (string) ($sInv->resolved_session_year_id ?? $sInv->session_year_id ?? '');
+                                            $sSessionName = (string) ($sInv->resolved_session_name ?? '');
+                                            $sDisplayStatus = (string) ($sInv->display_status ?? $sInv->status ?? 'Paid');
+                                            $isWaived = $sDisplayStatus === 'Waived';
+                                        @endphp
+                                        <tr data-session-id="{{ $sSessionId }}" class="settled-invoice-row hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
+                                            <td class="py-0 px-0">
+                                                <div class="font-bold text-gray-900 dark:text-gray-100 text-sm flex flex-wrap items-center gap-2">
+                                                    <span class="whitespace-nowrap">{{ $sTitle }}</span>
+                                                    @if($sSessionName !== '')
+                                                        <span x-show="String(activeSessionTab) === 'all'" class="inline-flex items-center px-2 py-0.5 bg-gray-100 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-gray-600 dark:text-gray-300 text-[9px] font-mono font-black uppercase tracking-wider rounded-lg whitespace-nowrap">{{ $sSessionName }}</span>
+                                                    @endif
+                                                </div>
+                                                <div class="text-[11px] text-gray-400 dark:text-gray-500 font-mono mt-0.5 whitespace-nowrap">{{ $sInv->invoice_no }}</div>
+                                            </td>
+                                            <td class="py-0 px-0 whitespace-nowrap">
+                                                <span class="inline-flex items-center px-2.5 py-1 bg-sky-50/70 dark:bg-themeDark border border-sky-100 dark:border-white/[0.06] text-themeBlue text-[10px] font-black uppercase tracking-wider rounded-lg whitespace-nowrap">{{ $sInv->month_name }}</span>
+                                            </td>
+                                            <td class="py-0 px-0 text-right font-mono whitespace-nowrap">
+                                                <div class="text-xs font-bold text-gray-700 dark:text-gray-300">৳ {{ number_format((float) $sInv->amount, 2) }}</div>
+                                                @if((float) $sInv->discount > 0)
+                                                    <div class="text-[10px] font-bold text-amber-600 dark:text-amber-400">- ৳ {{ number_format((float) $sInv->discount, 2) }}</div>
+                                                @endif
+                                            </td>
+                                            <td class="py-0 px-0 text-right font-mono whitespace-nowrap">
+                                                <span class="text-sm font-black {{ $isWaived ? 'text-gray-400 dark:text-gray-500' : 'text-themeGreen dark:text-emerald-400' }}">৳ {{ number_format((float) $sInv->paid_amount, 2) }}</span>
+                                            </td>
+                                            <td class="py-0 px-0 text-center whitespace-nowrap">
+                                                @if($isWaived)
+                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-sky-200 dark:border-themeBlue/30 text-themeBlue dark:text-sky-300 text-[10px] font-black uppercase tracking-wider">Waived (100%)</span>
+                                                @else
+                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-themeGreen/15 border border-emerald-200 dark:border-themeGreen/30 text-themeGreen dark:text-emerald-400 text-[10px] font-black uppercase tracking-wider">Paid</span>
+                                                @endif
+                                            </td>
+                                            <td class="py-0 px-0 text-right whitespace-nowrap">
+                                                <a href="{{ route('fees.invoice.pos_print', $sInv->id) }}" target="_blank" class="h-8 px-3 bg-sky-50 hover:bg-themeBlue text-themeBlue hover:text-white border border-sky-200/70 dark:bg-themeBlue/10 dark:border-themeBlue/25 dark:hover:bg-themeBlue text-[10px] font-black rounded-lg transition-all uppercase tracking-widest inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                                    POS Print
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="6" class="py-10 text-center text-gray-500 dark:text-gray-400 font-bold text-xs uppercase tracking-wider">
+                                                No paid or waived invoices yet.
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                    <tr id="settledSessionEmptyRow" class="hidden">
+                                        <td colspan="6" class="py-10 text-center text-gray-500 dark:text-gray-400 font-bold text-xs uppercase tracking-wider">
+                                            No paid or waived invoices for this session.
+                                        </td>
+                                    </tr>
                                 </tbody>
                             </table>
                         </div>
@@ -572,7 +740,7 @@
                         <svg class="w-5 h-5 mr-2 text-themeGreen flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>
                         Payment History
                     </h3>
-                    <span class="text-xs font-mono font-bold text-gray-400 dark:text-gray-500 whitespace-nowrap">{{ $paymentHistory->count() }} receipt(s)</span>
+                    <span id="paymentHistoryCountLabel" class="text-xs font-mono font-bold text-gray-400 dark:text-gray-500 whitespace-nowrap">{{ $paymentHistory->count() }} receipt(s)</span>
                 </div>
 
                 <div class="px-6 pb-4 pt-1">
@@ -580,10 +748,10 @@
                         <table class="w-full text-left border-collapse table [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-3 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                             <thead>
                                 <tr class="!bg-transparent">
-                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Paid Items</th>
-                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Date &amp; Method</th>
-                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Total Paid</th>
-                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Action</th>
+                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Paid Items</th>
+                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Date &amp; Method</th>
+                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Total Paid</th>
+                                    <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -592,9 +760,15 @@
                                     $activeGroupPayments = $payments->filter(fn ($pay) => !$pay->isReversed());
                                     $reversedGroupPayments = $payments->filter(fn ($pay) => $pay->isReversed());
                                     $totalPaid = '0.00';
+                                    $sessionTotalsMap = [];
                                     foreach ($activeGroupPayments as $activePay) {
                                         $totalPaid = \App\Helpers\NumberToWords::add($totalPaid, $activePay->paid_amount);
+                                        $pSid = (string) ($activePay->resolved_session_year_id ?? $activePay->invoice?->session_year_id ?? 0);
+                                        $sessionTotalsMap[$pSid] = \App\Helpers\NumberToWords::add($sessionTotalsMap[$pSid] ?? '0.00', $activePay->paid_amount);
                                     }
+                                    $sessionTotalsMap['all'] = $totalPaid;
+                                    $receiptSessionIds = $payments->map(fn ($p) => (string) ($p->resolved_session_year_id ?? $p->invoice?->session_year_id ?? 0))->unique()->values()->all();
+                                    $receiptSessionNames = $payments->map(fn ($p) => (string) ($p->resolved_session_name ?? ''))->filter()->unique()->values()->all();
                                     $totalReversed = '0.00';
                                     foreach ($reversedGroupPayments as $reversedPay) {
                                         $totalReversed = \App\Helpers\NumberToWords::add($totalReversed, $reversedPay->reversed_amount ?: $reversedPay->paid_amount);
@@ -605,7 +779,9 @@
                                     $isGroupFullyReversed = $activeGroupPayments->isEmpty() && $reversedGroupPayments->isNotEmpty();
                                 @endphp
 
-                                <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
+                                <tr class="payment-history-row hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors"
+                                    data-session-ids="{{ json_encode($receiptSessionIds) }}"
+                                    data-session-totals="{{ json_encode($sessionTotalsMap) }}">
                                     <td class="py-0 px-0">
                                         <div class="space-y-1.5 mb-2">
                                             @foreach($payments as $p)
@@ -683,8 +859,8 @@
                                     </td>
 
                                     <td class="py-0 px-0 text-right whitespace-nowrap">
-                                        <div class="font-black {{ $isGroupFullyReversed ? 'text-rose-600 dark:text-rose-400' : 'text-themeGreen dark:text-themeGreen' }} text-base font-mono whitespace-nowrap">
-                                            ৳ {{ \App\Helpers\NumberToWords::formatDecimal($totalPaid) }}
+                                        <div class="font-black {{ $isGroupFullyReversed ? 'text-rose-600 dark:text-rose-400' : 'text-themeGreen dark:text-themeGreen' }} text-base font-mono tabular-nums whitespace-nowrap">
+                                            ৳ <span class="receipt-amount-display">{{ \App\Helpers\NumberToWords::formatDecimal($totalPaid) }}</span>
                                         </div>
                                         @if($reversedGroupPayments->isNotEmpty())
                                             <div class="text-[10px] font-bold text-rose-500 line-through mt-0.5 whitespace-nowrap">
@@ -707,11 +883,17 @@
                                     </td>
                                 </tr>
                                 @endforelse
+                                <tr id="paymentSessionEmptyRow" class="hidden">
+                                    <td colspan="4" class="py-12 text-center text-gray-500 dark:text-gray-400 font-bold text-xs uppercase tracking-wider">
+                                        No payment history for this session.
+                                    </td>
+                                </tr>
                             </tbody>
                         </table>
                     </div>
                 </div>
             </div>
+            </div> <!-- /#studentLedgerSessionRoot -->
         </div>
         @else
             @php
@@ -2302,13 +2484,18 @@
                             });
                         }
 
-                        // Update summary badges
-                        if (data.summary) {
+                        // Update per-session & global summary badges reactively
+                        if (data.session_summaries) {
+                            window.dispatchEvent(new CustomEvent('fee-summaries-updated', { detail: data.session_summaries }));
+                        } else if (data.summary) {
                             const billEl = document.getElementById('summaryTotalBill');
                             if (billEl) billEl.innerText = '৳ ' + data.summary.total_bill;
 
                             const dueEl = document.getElementById('summaryTotalDue');
                             if (dueEl) dueEl.innerText = '৳ ' + data.summary.total_due;
+
+                            const paidEl = document.getElementById('summaryTotalPaid');
+                            if (paidEl && data.summary.total_paid !== undefined) paidEl.innerText = '৳ ' + data.summary.total_paid;
 
                             const discWrap = document.getElementById('summaryDiscountWrapper');
                             const discEl = document.getElementById('summaryDiscount');
@@ -2434,13 +2621,18 @@
                     });
                 }
 
-                // Update summary badges
-                if (data.summary) {
+                // Update per-session & global summary badges reactively
+                if (data.session_summaries) {
+                    window.dispatchEvent(new CustomEvent('fee-summaries-updated', { detail: data.session_summaries }));
+                } else if (data.summary) {
                     const billEl = document.getElementById('summaryTotalBill');
                     if (billEl) billEl.innerText = '৳ ' + data.summary.total_bill;
 
                     const dueEl = document.getElementById('summaryTotalDue');
                     if (dueEl) dueEl.innerText = '৳ ' + data.summary.total_due;
+
+                    const paidEl = document.getElementById('summaryTotalPaid');
+                    if (paidEl && data.summary.total_paid !== undefined) paidEl.innerText = '৳ ' + data.summary.total_paid;
 
                     const discWrap = document.getElementById('summaryDiscountWrapper');
                     const discEl = document.getElementById('summaryDiscount');
@@ -2483,64 +2675,160 @@
 
 
     document.addEventListener('DOMContentLoaded', function() {
-        const checkboxes = document.querySelectorAll('.due-checkbox');
+        const checkboxes = Array.from(document.querySelectorAll('.due-checkbox'));
+        const pendingRows = Array.from(document.querySelectorAll('.pending-due-row'));
+        const settledRows = Array.from(document.querySelectorAll('.settled-invoice-row'));
+        const paymentRows = Array.from(document.querySelectorAll('.payment-history-row'));
         const selectAll = document.getElementById('selectAllDues');
         const bulkBar = document.getElementById('bulkPaymentBar');
         const bulkTotal = document.getElementById('bulkTotalDisplay');
         const headerSelectedPill = document.getElementById('headerSelectedPill');
         const headerSelectedDisplay = document.getElementById('headerSelectedDisplay');
+        const pendingEmptyRow = document.getElementById('pendingSessionEmptyRow');
+        const settledEmptyRow = document.getElementById('settledSessionEmptyRow');
+        const paymentEmptyRow = document.getElementById('paymentSessionEmptyRow');
+        const paymentCountLabel = document.getElementById('paymentHistoryCountLabel');
+
+        let currentSessionKey = {{ \Illuminate\Support\Js::from((string) ($defaultSessionTab ?? 'all')) }};
+
+        function getVisibleCheckboxes() {
+            return checkboxes.filter((box) => {
+                const row = box.closest('tr');
+                return row && !row.classList.contains('hidden');
+            });
+        }
+
+        function formatBdt(amount) {
+            const num = Number(amount || 0);
+            return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
 
         function calculateTotal() {
+            const visibleBoxes = getVisibleCheckboxes();
             let total = 0;
             let checkedCount = 0;
-            
-            checkboxes.forEach(box => {
-                if(box.checked) {
-                    total += parseFloat(box.dataset.amount);
+
+            checkboxes.forEach((box) => {
+                if (box.checked) {
+                    total += parseFloat(box.dataset.amount || '0');
                     checkedCount++;
                 }
             });
 
-            if (bulkTotal) {
-                bulkTotal.innerText = total.toFixed(2);
-            }
+            if (bulkTotal) bulkTotal.innerText = total.toFixed(2);
+            if (headerSelectedDisplay) headerSelectedDisplay.innerText = total.toFixed(2);
 
-            if (headerSelectedDisplay) {
-                headerSelectedDisplay.innerText = total.toFixed(2);
+            if (bulkBar) {
+                bulkBar.classList.toggle('hidden', checkedCount === 0);
             }
-            
-            if(bulkBar) {
-                if(checkedCount > 0) {
-                    bulkBar.classList.remove('hidden');
-                } else {
-                    bulkBar.classList.add('hidden');
-                }
-            }
-
             if (headerSelectedPill) {
-                if (checkedCount > 0) {
-                    headerSelectedPill.classList.remove('hidden');
-                } else {
-                    headerSelectedPill.classList.add('hidden');
-                }
+                headerSelectedPill.classList.toggle('hidden', checkedCount === 0);
             }
-            
-            if(selectAll) {
-                selectAll.checked = (checkedCount === checkboxes.length && checkboxes.length > 0);
+
+            if (selectAll) {
+                if (currentSessionKey === 'all') {
+                    selectAll.checked = false;
+                    selectAll.disabled = true;
+                } else {
+                    selectAll.disabled = visibleBoxes.length === 0;
+                    const visibleChecked = visibleBoxes.filter((b) => b.checked).length;
+                    selectAll.checked = (visibleBoxes.length > 0 && visibleChecked === visibleBoxes.length);
+                }
             }
         }
 
+        function applyFeeSessionTabFilter(sessionKey) {
+            currentSessionKey = String(sessionKey || 'all');
+
+            // Reset selected invoices on tab change so cross-year checkout cannot happen (Option 4A)
+            checkboxes.forEach((box) => {
+                box.checked = false;
+            });
+
+            let visiblePending = 0;
+            pendingRows.forEach((row) => {
+                const match = currentSessionKey === 'all' || String(row.dataset.sessionId) === currentSessionKey;
+                row.classList.toggle('hidden', !match);
+                if (match) visiblePending++;
+            });
+            if (pendingEmptyRow) {
+                pendingEmptyRow.classList.toggle('hidden', visiblePending > 0);
+            }
+
+            let visibleSettled = 0;
+            settledRows.forEach((row) => {
+                const match = currentSessionKey === 'all' || String(row.dataset.sessionId) === currentSessionKey;
+                row.classList.toggle('hidden', !match);
+                if (match) visibleSettled++;
+            });
+            if (settledEmptyRow) {
+                settledEmptyRow.classList.toggle('hidden', visibleSettled > 0 || settledRows.length === 0);
+            }
+
+            let visiblePayments = 0;
+            paymentRows.forEach((row) => {
+                let sIds = [];
+                let sTotals = {};
+                try { sIds = JSON.parse(row.dataset.sessionIds || '[]'); } catch (e) {}
+                try { sTotals = JSON.parse(row.dataset.sessionTotals || '{}'); } catch (e) {}
+                const match = currentSessionKey === 'all' || sIds.map(String).includes(currentSessionKey);
+                row.classList.toggle('hidden', !match);
+                if (match) {
+                    visiblePayments++;
+                    const amtEl = row.querySelector('.receipt-amount-display');
+                    if (amtEl) {
+                        const rawAmt = currentSessionKey === 'all' ? (sTotals.all ?? '0.00') : (sTotals[currentSessionKey] ?? '0.00');
+                        amtEl.textContent = formatBdt(rawAmt);
+                    }
+                }
+            });
+            if (paymentEmptyRow) {
+                paymentEmptyRow.classList.toggle('hidden', visiblePayments > 0);
+            }
+            if (paymentCountLabel) {
+                paymentCountLabel.textContent = `${visiblePayments} receipt(s)`;
+            }
+
+            calculateTotal();
+        }
+
         window.calculateSingleTotal = calculateTotal;
+        window.applyFeeSessionTabFilter = applyFeeSessionTabFilter;
 
-        checkboxes.forEach(box => {
-            box.addEventListener('change', calculateTotal);
-        });
-
-        if(selectAll) {
-            selectAll.addEventListener('change', function() {
-                checkboxes.forEach(box => box.checked = this.checked);
+        checkboxes.forEach((box) => {
+            box.addEventListener('change', function () {
+                if (this.checked && currentSessionKey === 'all') {
+                    const checkedSessions = new Set(
+                        checkboxes.filter((b) => b.checked).map((b) => String(b.dataset.sessionId || ''))
+                    );
+                    if (checkedSessions.size > 1) {
+                        this.checked = false;
+                        if (typeof showDanger === 'function') {
+                            showDanger('Mixed Sessions Blocked', 'Please select a specific session tab to collect invoices from one academic year at a time.');
+                        }
+                        calculateTotal();
+                        return;
+                    }
+                }
                 calculateTotal();
             });
+        });
+
+        if (selectAll) {
+            selectAll.addEventListener('change', function () {
+                if (currentSessionKey === 'all') {
+                    this.checked = false;
+                    return;
+                }
+                getVisibleCheckboxes().forEach((box) => {
+                    box.checked = this.checked;
+                });
+                calculateTotal();
+            });
+        }
+
+        if (pendingRows.length > 0 || settledRows.length > 0 || paymentRows.length > 0) {
+            applyFeeSessionTabFilter(currentSessionKey);
         }
         
         // Listen for all page transition link clicks (pagination, switcher tabs, action buttons)
