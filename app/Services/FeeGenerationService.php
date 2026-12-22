@@ -319,6 +319,7 @@ class FeeGenerationService
                         }
 
                         $targetMonthNum = (int) $paddedMonth;
+                        $hasCustomFeeSessionCol = Schema::hasColumn('student_custom_fees', 'session_year_id');
                         $coveredTuitionStudentMap = [];
                         if (self::isMonthlyTuitionCategoryName($catName) && $targetMonthNum >= 1 && $targetMonthNum <= 12) {
                             $coveredStudentIds = $this->getStudentsCoveredByAdmissionTuition(
@@ -370,10 +371,13 @@ class FeeGenerationService
                             $lastSerial++;
                             $invoiceNo = $prefix . str_pad((string)$lastSerial, 4, '0', STR_PAD_LEFT);
 
-                            // Student Custom Fee Waiver Snapshot
-                            $customFee = StudentCustomFee::where('student_id', $student->id)
-                                ->where('fee_category_id', $feeSetup->fee_category_id)
-                                ->first();
+                            // Student Custom Fee Waiver Snapshot (strictly scoped to target session)
+                            $customFeeQuery = StudentCustomFee::where('student_id', $student->id)
+                                ->where('fee_category_id', $feeSetup->fee_category_id);
+                            if ($hasCustomFeeSessionCol) {
+                                $customFeeQuery->where('session_year_id', (int) $feeSetup->session_year_id);
+                            }
+                            $customFee = $customFeeQuery->first();
 
                             $setupAmount = round((float)$feeSetup->amount, 2);
                             $netAmount = $setupAmount;
@@ -714,10 +718,13 @@ class FeeGenerationService
 
         // 3. Resolve Amount & Custom Fees
         $amount = (float)$admissionSetup->amount;
-        $customFee = \Illuminate\Support\Facades\DB::table('student_custom_fees')
+        $customFeeQuery = \Illuminate\Support\Facades\DB::table('student_custom_fees')
             ->where('student_id', $student->id)
-            ->where('fee_category_id', $admissionSetup->fee_category_id)
-            ->value('amount');
+            ->where('fee_category_id', $admissionSetup->fee_category_id);
+        if (Schema::hasColumn('student_custom_fees', 'session_year_id')) {
+            $customFeeQuery->where('session_year_id', (int) $student->session_year_id);
+        }
+        $customFee = $customFeeQuery->value('amount');
 
         if ($customFee !== null && (float)$customFee >= 0) {
             $amount = (float)$customFee;

@@ -925,8 +925,9 @@ class StudentController extends Controller
                 && $actor->hasAccess('fees.invoices.generate');
 
             // Custom Fees History
-            $customFees = \App\Models\StudentCustomFee::with('category')
+            $customFees = \App\Models\StudentCustomFee::with(['category', 'sessionYear'])
                 ->where('student_id', $id)
+                ->orderByDesc('session_year_id')
                 ->orderBy('created_at', 'desc')
                 ->get();
 
@@ -1045,8 +1046,9 @@ class StudentController extends Controller
     public function getCustomFees($studentId): JsonResponse
     {
         try {
-            $fees = \App\Models\StudentCustomFee::with('category')
+            $fees = \App\Models\StudentCustomFee::with(['category', 'sessionYear'])
                 ->where('student_id', $studentId)
+                ->orderByDesc('session_year_id')
                 ->orderBy('created_at', 'desc')
                 ->get();
             return response()->json(['status' => 'success', 'data' => $fees], 200);
@@ -1056,32 +1058,46 @@ class StudentController extends Controller
     }
 
     /**
-     * Create or update customized fee for a student
+     * Create or update customized fee for a student strictly within a single academic session.
      */
     public function saveCustomFee(Request $request, $studentId): JsonResponse
     {
         $request->validate([
             'fee_category_id' => 'required|exists:fee_categories,id',
+            'session_year_id' => 'nullable|integer|exists:session_years,id',
             'amount' => 'required|numeric|min:0'
         ]);
 
         try {
+            $student = Student::findOrFail($studentId);
+            $hasSessionCol = \Illuminate\Support\Facades\Schema::hasColumn('student_custom_fees', 'session_year_id');
+            $targetSessionId = (int) ($request->input('session_year_id') ?: $student->session_year_id);
+
+            $lookup = [
+                'student_id' => $studentId,
+                'fee_category_id' => $request->fee_category_id,
+            ];
+            if ($hasSessionCol && $targetSessionId > 0) {
+                $lookup['session_year_id'] = $targetSessionId;
+            }
+
             $customFee = \App\Models\StudentCustomFee::updateOrCreate(
-                [
-                    'student_id' => $studentId,
-                    'fee_category_id' => $request->fee_category_id
-                ],
+                $lookup,
                 [
                     'amount' => $request->amount
                 ]
             );
 
-            // Find all unpaid or partially paid active invoices for this student and category and update their balances
+            // Strictly recalculate legacy Unpaid/Partial invoices in the target session (never historical sessions or Admission packages)
             $unpaidInvoices = \App\Models\FeeInvoice::with('feeSetup')
                 ->where('student_id', $studentId)
+                ->whereNull('admission_fee_structure_id')
                 ->whereIn('status', ['Unpaid', 'Partial'])
-                ->whereHas('feeSetup', function($q) use ($request) {
+                ->whereHas('feeSetup', function ($q) use ($request, $targetSessionId) {
                     $q->where('fee_category_id', $request->fee_category_id);
+                    if ($targetSessionId > 0) {
+                        $q->where('session_year_id', $targetSessionId);
+                    }
                 })
                 ->get();
 
@@ -1097,7 +1113,7 @@ class StudentController extends Controller
                 $invoice->save();
             }
 
-            $customFee->load('category');
+            $customFee->load(['category', 'sessionYear']);
 
             return response()->json(['status' => 'success', 'data' => $customFee, 'message' => 'Customized fee saved successfully.'], 200);
         } catch (Exception $e) {
@@ -1106,35 +1122,78 @@ class StudentController extends Controller
     }
 
     /**
-     * Delete a customized fee mapping
+     * Delete a customized fee mapping and revert strictly that session's Unpaid/Partial legacy invoices.
      */
     public function deleteCustomFee($customFeeId): JsonResponse
     {
         try {
             $customFee = \App\Models\StudentCustomFee::findOrFail($customFeeId);
-            $studentId = $customFee->student_id;
-            $feeCategoryId = $customFee->fee_category_id;
+            $student = Student::find($customFee->student_id);
+            $studentId = (int) $customFee->student_id;
+            $feeCategoryId = (int) $customFee->fee_category_id;
+            $targetSessionId = $customFee->session_year_id ? (int) $customFee->session_year_id : null;
 
             $customFee->delete();
 
-            // Revert all unpaid/partially paid active invoices for this student and category to setup standard rates
             $unpaidInvoices = \App\Models\FeeInvoice::with('feeSetup')
                 ->where('student_id', $studentId)
+                ->whereNull('admission_fee_structure_id')
                 ->whereIn('status', ['Unpaid', 'Partial'])
-                ->whereHas('feeSetup', function($q) use ($feeCategoryId) {
+                ->whereHas('feeSetup', function ($q) use ($feeCategoryId, $targetSessionId) {
                     $q->where('fee_category_id', $feeCategoryId);
+                    if ($targetSessionId !== null && $targetSessionId > 0) {
+                        $q->where('session_year_id', $targetSessionId);
+                    }
                 })
                 ->get();
 
+            $actorId = Auth::id();
             foreach ($unpaidInvoices as $invoice) {
-                $feeSetupAmount = floatval($invoice->feeSetup->amount);
-                $fineAmt = floatval($invoice->fineAmountDecimal());
+                $prevAmount = bcadd((string) $invoice->amount, '0.00', 2);
+                $prevDiscount = bcadd((string) $invoice->discount, '0.00', 2);
+                $prevNet = bcadd((string) $invoice->net_amount, '0.00', 2);
+                $prevDue = bcadd((string) $invoice->due_amount, '0.00', 2);
 
-                $invoice->discount = 0;
+                $feeSetupAmount = bcadd((string) $invoice->feeSetup->amount, '0.00', 2);
+                $fineAmt = $invoice->fineAmountDecimal();
+                $paidAmt = bcadd((string) ($invoice->paid_amount ?? '0'), '0.00', 2);
+                $calcDue = bcsub(bcadd($feeSetupAmount, $fineAmt, 2), $paidAmt, 2);
+                $newDue = bccomp($calcDue, '0.00', 2) > 0 ? $calcDue : '0.00';
+
+                $invoice->amount = $feeSetupAmount;
+                $invoice->discount = '0.00';
                 $invoice->net_amount = $feeSetupAmount;
-                $invoice->due_amount = max(0, ($feeSetupAmount + $fineAmt) - $invoice->paid_amount);
-                $invoice->status = $invoice->due_amount <= 0 ? 'Paid' : ($invoice->paid_amount > 0 ? 'Partial' : 'Unpaid');
+                $invoice->due_amount = $newDue;
+                $invoice->status = bccomp($newDue, '0.00', 2) <= 0
+                    ? 'Paid'
+                    : (bccomp($paidAmt, '0.00', 2) > 0 ? 'Partial' : 'Unpaid');
                 $invoice->save();
+
+                if (bccomp($prevNet, $feeSetupAmount, 2) !== 0 || bccomp($prevDiscount, '0.00', 2) !== 0 || bccomp($prevDue, $newDue, 2) !== 0) {
+                    $deltaRaw = bcsub($feeSetupAmount, $prevNet, 2);
+                    $absDelta = bccomp($deltaRaw, '0.00', 2) < 0 ? bcmul($deltaRaw, '-1', 2) : $deltaRaw;
+
+                    \App\Models\FeeAdjustmentLog::create([
+                        'fee_invoice_id' => $invoice->id,
+                        'student_id' => $studentId,
+                        'user_id' => $actorId,
+                        'invoice_no' => $invoice->invoice_no,
+                        'student_identity' => $student?->student_identity,
+                        'mode' => 'set_amount',
+                        'scope' => 'single',
+                        'adjustment_amount' => $absDelta,
+                        'previous_amount' => $prevAmount,
+                        'previous_discount' => $prevDiscount,
+                        'previous_net_amount' => $prevNet,
+                        'previous_due_amount' => $prevDue,
+                        'new_amount' => $feeSetupAmount,
+                        'new_discount' => '0.00',
+                        'new_net_amount' => $feeSetupAmount,
+                        'new_due_amount' => $newDue,
+                        'paid_amount' => $paidAmt,
+                        'reason' => 'Custom fee deleted; reverted to session standard FeeSetup rate.',
+                    ]);
+                }
             }
 
             return response()->json(['status' => 'success', 'message' => 'Customized fee deleted successfully.'], 200);

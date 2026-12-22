@@ -13,6 +13,7 @@ use App\Models\Classes;
 use App\Models\SessionYear;
 use App\Models\StudentCustomFee;
 use App\Services\FeeSetupCarryForwardService;
+use App\Services\MonthlyFeeReconciliationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -130,6 +131,7 @@ class FeeSetupController extends Controller
         }
 
         $cloneableSources = app(FeeSetupCarryForwardService::class)->getCloneableSourceSessions();
+        $canReconcileMonthlyFees = AdmissionFeeStructureController::userCanGeneratePromotedInvoices(Auth::user());
 
         return view('pages.fees.setup_index', compact(
             'branches',
@@ -142,7 +144,8 @@ class FeeSetupController extends Controller
             'selectedSessionId',
             'selectedSessionName',
             'invoiceCountsBySetup',
-            'cloneableSources'
+            'cloneableSources',
+            'canReconcileMonthlyFees'
         ));
     }
 
@@ -485,5 +488,130 @@ class FeeSetupController extends Controller
         }
 
         return back()->with('success', 'Fee Setup Deleted!');
+    }
+
+    /**
+     * Strictly enforce Super Admin and Admin authority for Monthly Fee reconciliation (Option A3-2).
+     */
+    protected function authorizeMonthlyReconciliationAdmin(): \App\Models\User
+    {
+        $user = Auth::user();
+        if (!$user) {
+            abort(401, 'Unauthenticated.');
+        }
+
+        if (!AdmissionFeeStructureController::userCanGeneratePromotedInvoices($user)) {
+            abort(403, 'Only Super Admin and Admin users may preview or reconcile Monthly Fee invoices.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Dry-run preview of standalone Monthly Fee invoice reconciliation (Option A2-3, A3-2).
+     */
+    public function monthlyReconciliationPreview(
+        Request $request,
+        MonthlyFeeReconciliationService $reconciliationService
+    ): JsonResponse {
+        $this->authorizeMonthlyReconciliationAdmin();
+        if (!$reconciliationService->schemaReady()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Required migration (student_custom_fees.session_year_id) is pending.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'session_year_id' => 'nullable|integer|exists:session_years,id',
+            'branch_id' => 'nullable|integer|exists:branches,id',
+            'class_id' => 'nullable|integer|exists:classes,id',
+            'include_new_admissions' => 'nullable|boolean',
+            'reopen_zero_cash_paid' => 'nullable|boolean',
+        ]);
+
+        $session = !empty($validated['session_year_id'])
+            ? SessionYear::findOrFail((int) $validated['session_year_id'])
+            : SessionYear::orderByDesc('id')->first();
+
+        if (!$session) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No academic session year is available.',
+            ], 422);
+        }
+
+        $branchId = !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+        $classId = !empty($validated['class_id']) ? (int) $validated['class_id'] : null;
+        $includeNew = array_key_exists('include_new_admissions', $validated)
+            ? (bool) $validated['include_new_admissions']
+            : true;
+        $reopenZeroPaid = array_key_exists('reopen_zero_cash_paid', $validated)
+            ? (bool) $validated['reopen_zero_cash_paid']
+            : true;
+
+        $preview = $reconciliationService->preview($session, $branchId, $classId, $includeNew, $reopenZeroPaid);
+
+        return response()->json(array_merge(['success' => true], $preview));
+    }
+
+    /**
+     * Execute standalone Monthly Fee invoice reconciliation with FeeAdjustmentLog snapshots (Option A2-3, A3-2).
+     */
+    public function monthlyReconciliationExecute(
+        Request $request,
+        MonthlyFeeReconciliationService $reconciliationService
+    ): JsonResponse {
+        $actor = $this->authorizeMonthlyReconciliationAdmin();
+        if (!$reconciliationService->schemaReady()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Required migration (student_custom_fees.session_year_id) is pending.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'session_year_id' => 'nullable|integer|exists:session_years,id',
+            'branch_id' => 'nullable|integer|exists:branches,id',
+            'class_id' => 'nullable|integer|exists:classes,id',
+            'include_new_admissions' => 'nullable|boolean',
+            'reopen_zero_cash_paid' => 'nullable|boolean',
+        ]);
+
+        $session = !empty($validated['session_year_id'])
+            ? SessionYear::findOrFail((int) $validated['session_year_id'])
+            : SessionYear::orderByDesc('id')->first();
+
+        if (!$session) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No academic session year is available.',
+            ], 422);
+        }
+
+        $branchId = !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+        $classId = !empty($validated['class_id']) ? (int) $validated['class_id'] : null;
+        $includeNew = array_key_exists('include_new_admissions', $validated)
+            ? (bool) $validated['include_new_admissions']
+            : true;
+        $reopenZeroPaid = array_key_exists('reopen_zero_cash_paid', $validated)
+            ? (bool) $validated['reopen_zero_cash_paid']
+            : true;
+
+        $result = $reconciliationService->reconcile(
+            $session,
+            (int) $actor->id,
+            $branchId,
+            $classId,
+            $includeNew,
+            $reopenZeroPaid
+        );
+
+        $updated = (int) ($result['updated_count'] ?? 0);
+
+        return response()->json(array_merge([
+            'success' => true,
+            'message' => "Reconciled {$updated} standalone Monthly Fee invoice(s) for Session {$session->session_name}.",
+        ], $result));
     }
 }

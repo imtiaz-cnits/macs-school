@@ -51,6 +51,17 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+            @if(!empty($canReconcileMonthlyFees))
+                <button type="button"
+                        onclick="window.dispatchEvent(new CustomEvent('open-monthly-reconcile-modal'))"
+                        class="h-11 px-5 bg-emerald-50 dark:bg-themeGreen/15 border-2 border-emerald-200 dark:border-themeGreen/40 hover:bg-themeGreen hover:border-themeGreen text-themeGreen hover:text-white font-black rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest inline-flex items-center gap-2 active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Reconcile Monthly Fees
+                </button>
+            @endif
+
             <button type="button"
                     onclick="window.dispatchEvent(new CustomEvent('open-copy-session-modal', { detail: {} }))"
                     @if($cloneableSources->isEmpty()) disabled title="No source session has active fee setups to copy yet" @endif
@@ -1087,6 +1098,245 @@
         </div>
     </div>
 </div>
+@if(!empty($canReconcileMonthlyFees))
+    @php
+        $reconSessionsPayload = $sessions->map(fn ($s) => ['id' => (string) $s->id, 'name' => (string) $s->session_name])->values();
+        $reconBranchesPayload = $branches->map(fn ($b) => ['id' => (string) $b->id, 'name' => (string) $b->branch_name])->values();
+        $reconClassesPayload = $classes->map(fn ($c) => ['id' => (string) $c->id, 'name' => (string) $c->class_name])->values();
+    @endphp
+    <div x-data="monthlyReconciliationModal({
+             sessions: @js($reconSessionsPayload),
+             branches: @js($reconBranchesPayload),
+             classes: @js($reconClassesPayload),
+             previewUrl: @js(route('fees.monthly_reconciliation.preview')),
+             executeUrl: @js(route('fees.monthly_reconciliation.execute')),
+             csrfToken: @js(csrf_token())
+         })"
+         @open-monthly-reconcile-modal.window="openModal()"
+         @keydown.escape.window="if (isOpen && !isRunning) closeModal()">
+        <template x-teleport="body">
+            <div x-show="isOpen"
+                 x-cloak
+                 class="!m-0 fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center bg-themeDark/50 backdrop-blur-md p-4 no-print">
+                <div @click.away="if (!isRunning) closeModal()"
+                     class="bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                    <!-- Sticky Header -->
+                    <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex items-start justify-between gap-4 flex-shrink-0">
+                        <div>
+                            <h3 class="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider">Reconcile Monthly Fees</h3>
+                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5">
+                                Sync standalone Monthly Fee invoices to updated Fee Setup rates (clearing prior-session custom fee carry-over).
+                            </p>
+                        </div>
+                        <button type="button" @click="closeModal()" :disabled="isRunning"
+                                class="h-8 w-8 rounded-xl border border-gray-200 dark:border-white/[0.08] flex items-center justify-center text-gray-400 hover:text-rose-500 transition-colors flex-shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- Scrollable Body -->
+                    <div class="p-6 space-y-5 overflow-y-auto flex-1">
+                        <!-- Scope Filters (Rule-7 Custom Alpine Dropdowns) -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <div class="relative" @click.away="if (activeDropdown === 'session') activeDropdown = null">
+                                <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Target Session</label>
+                                <button type="button" @click="activeDropdown = activeDropdown === 'session' ? null : 'session'" :disabled="isRunning"
+                                        class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 text-left">
+                                    <span class="truncate" x-text="labelFor('sessions', filters.session_year_id, 'Latest Session')"></span>
+                                    <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                </button>
+                                <div x-show="activeDropdown === 'session'" x-cloak x-transition
+                                     class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                    <template x-for="opt in sessions" :key="'mr-s-' + opt.id">
+                                        <button type="button" @click="selectFilter('session_year_id', opt.id)"
+                                                :class="String(filters.session_year_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45">
+                                            <span x-text="'Session ' + opt.name"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div class="relative" @click.away="if (activeDropdown === 'branch') activeDropdown = null">
+                                <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Branch Scope</label>
+                                <button type="button" @click="activeDropdown = activeDropdown === 'branch' ? null : 'branch'" :disabled="isRunning"
+                                        class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 text-left">
+                                    <span class="truncate" x-text="labelFor('branches', filters.branch_id, 'All Branches')"></span>
+                                    <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                </button>
+                                <div x-show="activeDropdown === 'branch'" x-cloak x-transition
+                                     class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                    <button type="button" @click="selectFilter('branch_id', '')"
+                                            :class="filters.branch_id === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                            class="w-full px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45">All Branches</button>
+                                    <template x-for="opt in branches" :key="'mr-b-' + opt.id">
+                                        <button type="button" @click="selectFilter('branch_id', opt.id)"
+                                                :class="String(filters.branch_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                class="w-full px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45" x-text="opt.name"></button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div class="relative" @click.away="if (activeDropdown === 'class') activeDropdown = null">
+                                <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Class Scope</label>
+                                <button type="button" @click="activeDropdown = activeDropdown === 'class' ? null : 'class'" :disabled="isRunning"
+                                        class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 text-left">
+                                    <span class="truncate" x-text="labelFor('classes', filters.class_id, 'All Classes')"></span>
+                                    <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                </button>
+                                <div x-show="activeDropdown === 'class'" x-cloak x-transition
+                                     class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                    <button type="button" @click="selectFilter('class_id', '')"
+                                            :class="filters.class_id === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                            class="w-full px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45">All Classes</button>
+                                    <template x-for="opt in classes" :key="'mr-c-' + opt.id">
+                                        <button type="button" @click="selectFilter('class_id', opt.id)"
+                                                :class="String(filters.class_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                class="w-full px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45" x-text="opt.name"></button>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Option Checkboxes -->
+                        <div class="flex flex-wrap gap-5 px-1">
+                            <label class="flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-200">
+                                <input type="checkbox" x-model="filters.include_new_admissions" @change="fetchPreview()" :disabled="isRunning"
+                                       class="w-4 h-4 rounded border-gray-300 text-themeBlue focus:ring-themeBlue">
+                                <span>Include brand-new (non-promoted) Unpaid invoices</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-200">
+                                <input type="checkbox" x-model="filters.reopen_zero_cash_paid" @change="fetchPreview()" :disabled="isRunning"
+                                       class="w-4 h-4 rounded border-gray-300 text-themeGreen focus:ring-themeGreen">
+                                <span>Reopen zero-cash Paid waivers (paid_amount = 0.00)</span>
+                            </label>
+                        </div>
+
+                        <!-- Safety Guarantee Notice -->
+                        <div class="rounded-2xl border border-emerald-200/80 dark:border-themeGreen/30 bg-emerald-50/70 dark:bg-themeGreen/10 px-4 py-3 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                            Protected automatically: <strong class="text-themeGreen">Cancelled</strong> invoices, any invoice with <strong class="text-themeGreen">paid &gt; 0 / active payments</strong>, all <strong class="text-themeGreen">INV-SES-*</strong> packages, prior sessions, and <strong class="text-themeGreen" x-text="previewData ? (previewData.totals.preserved_exam_waivers_count + ' Exam/Term 0.00 waiver(s)') : 'Exam/Term 0.00 waivers'"></strong> remain untouched.
+                        </div>
+
+                        <!-- Error Alert -->
+                        <div x-show="errorMessage !== ''" x-cloak
+                             class="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-300"
+                             x-text="errorMessage"></div>
+
+                        <!-- Commit Result Banner -->
+                        <div x-show="resultData !== null" x-cloak
+                             class="rounded-2xl border border-emerald-200 dark:border-themeGreen/30 bg-emerald-50/90 dark:bg-themeGreen/15 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-xs font-black text-themeGreen uppercase tracking-wider" x-text="resultData ? resultData.message : ''"></p>
+                            <span class="font-mono text-xs font-black text-gray-700 dark:text-gray-200"
+                                  x-text="resultData ? ('Updated: ' + resultData.updated_count + ' · Audit Logs: ' + resultData.logged_count + ' · Delta: ৳ ' + resultData.actual_net_delta) : ''"></span>
+                        </div>
+
+                        <!-- Skeleton Loading -->
+                        <div x-show="isLoading" x-cloak class="space-y-4 animate-pulse">
+                            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                            </div>
+                            <div class="h-32 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                        </div>
+
+                        <!-- KPI Summary Cards & Breakdown -->
+                        <div x-show="!isLoading && previewData" x-cloak class="space-y-4">
+                            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                                <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] bg-gray-50/70 dark:bg-themeDark/40 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Eligible</div>
+                                    <div class="text-xl font-black font-mono text-gray-900 dark:text-white mt-1" x-text="previewData ? previewData.totals.eligible_count : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-400 mt-0.5" x-text="previewData ? ('Synced: ' + previewData.totals.already_synced) : ''"></div>
+                                </div>
+                                <div class="rounded-2xl border border-indigo-200/70 dark:border-themeBlue/30 bg-indigo-50/60 dark:bg-themeBlue/10 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-themeBlue">Promoted Unpaid</div>
+                                    <div class="text-xl font-black font-mono text-themeBlue mt-1" x-text="previewData ? previewData.totals.promoted_unpaid_count : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5" x-text="previewData ? ('Skip canc: ' + previewData.totals.skipped_cancelled) : ''"></div>
+                                </div>
+                                <div class="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-950/20 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Zero-Cash Paid</div>
+                                    <div class="text-xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1" x-text="previewData ? previewData.totals.promoted_zero_paid_count : 0"></div>
+                                    <div class="text-[10px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">Reopen to Unpaid</div>
+                                </div>
+                                <div class="rounded-2xl border border-sky-200/80 dark:border-sky-500/30 bg-sky-50/60 dark:bg-sky-950/20 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300">New Adm Unpaid</div>
+                                    <div class="text-xl font-black font-mono text-sky-700 dark:text-sky-300 mt-1" x-text="previewData ? previewData.totals.new_admission_unpaid_count : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5" x-text="previewData ? ('Cash skip: ' + previewData.totals.skipped_cash_paid) : ''"></div>
+                                </div>
+                                <div class="rounded-2xl border border-emerald-200/80 dark:border-themeGreen/30 bg-emerald-50/70 dark:bg-themeGreen/10 p-3.5 col-span-2 lg:col-span-1">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-themeGreen">Net Delta</div>
+                                    <div class="text-lg font-black font-mono text-themeGreen mt-1 whitespace-nowrap" x-text="previewData ? ('৳ ' + previewData.totals.net_delta) : '৳ 0.00'"></div>
+                                    <div class="text-[10px] font-mono font-semibold text-gray-500 dark:text-gray-400 mt-0.5 whitespace-nowrap" x-text="previewData ? ('New: ৳ ' + previewData.totals.total_new_net) : ''"></div>
+                                </div>
+                            </div>
+
+                            <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] overflow-x-auto">
+                                <table class="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr class="bg-gray-50 dark:bg-themeDark/70 border-b border-gray-200 dark:border-white/[0.08]">
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Branch | Class</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Bucket</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Status</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Count</th>
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-right whitespace-nowrap">Old Net</th>
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-right whitespace-nowrap">New Net</th>
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-right whitespace-nowrap">Delta</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100 dark:divide-white/[0.06]">
+                                        <template x-if="!previewData || previewData.rows.length === 0">
+                                            <tr>
+                                                <td colspan="7" class="py-8 text-center text-xs font-bold text-gray-500 dark:text-gray-400">
+                                                    All matching standalone Monthly Fee invoices are already synced.
+                                                </td>
+                                            </tr>
+                                        </template>
+                                        <template x-for="(row, idx) in (previewData ? previewData.rows : [])" :key="'mr-row-' + idx">
+                                            <tr class="hover:bg-gray-50/70 dark:hover:bg-themeDark/30">
+                                                <td class="py-2 px-3 text-xs font-bold text-gray-800 dark:text-gray-100 whitespace-nowrap" x-text="row.branch_name + ' | ' + row.class_name"></td>
+                                                <td class="py-2 px-2 text-[11px] font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap" x-text="row.bucket"></td>
+                                                <td class="py-2 px-2 text-[11px] font-bold text-gray-600 dark:text-gray-300 text-center whitespace-nowrap" x-text="row.old_status"></td>
+                                                <td class="py-2 px-2 text-xs font-mono font-bold text-gray-800 dark:text-gray-200 text-center" x-text="row.count"></td>
+                                                <td class="py-2 px-3 text-xs font-mono text-gray-600 dark:text-gray-300 text-right whitespace-nowrap" x-text="'৳ ' + row.old_net"></td>
+                                                <td class="py-2 px-3 text-xs font-mono font-bold text-gray-900 dark:text-white text-right whitespace-nowrap" x-text="'৳ ' + row.new_net"></td>
+                                                <td class="py-2 px-3 text-xs font-mono font-black text-right whitespace-nowrap"
+                                                    :class="String(row.delta).startsWith('-') ? 'text-amber-600 dark:text-amber-400' : 'text-themeGreen'"
+                                                    x-text="'৳ ' + row.delta"></td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sticky Footer -->
+                    <div class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3 flex-shrink-0 bg-gray-50/60 dark:bg-themeDark/30">
+                        <span class="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                            Dry-run makes zero changes until confirmed. Every updated invoice writes a FeeAdjustmentLog snapshot.
+                        </span>
+                        <div class="flex items-center gap-2.5">
+                            <button type="button" @click="closeModal()" :disabled="isRunning"
+                                    class="h-11 px-5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-black uppercase tracking-wider transition-all">
+                                Close
+                            </button>
+                            <button type="button"
+                                    @click="executeReconciliation()"
+                                    :disabled="isLoading || isRunning || !previewData || Number((previewData.totals || {}).eligible_count || 0) === 0 || resultData !== null"
+                                    class="h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-widest shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap">
+                                <span x-show="!isRunning">Confirm &amp; Recalculate</span>
+                                <span x-show="isRunning" x-cloak>Recalculating...</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+@endif
+
 @endsection
 
 @push('scripts')
@@ -1775,6 +2025,133 @@
                     await showAlert(this.matrixError, 'Connection Error');
                 } finally {
                     this.submitting = false;
+                }
+            }
+        };
+    }
+
+    window.monthlyReconciliationModal = function(config) {
+        return {
+            isOpen: false,
+            isLoading: false,
+            isRunning: false,
+            activeDropdown: null,
+            sessions: config.sessions || [],
+            branches: config.branches || [],
+            classes: config.classes || [],
+            filters: {
+                session_year_id: '',
+                branch_id: '',
+                class_id: '',
+                include_new_admissions: true,
+                reopen_zero_cash_paid: true
+            },
+            previewData: null,
+            resultData: null,
+            errorMessage: '',
+
+            openModal() {
+                this.filters.session_year_id = this.sessions.length > 0 ? String(this.sessions[0].id) : '';
+                this.filters.branch_id = '';
+                this.filters.class_id = '';
+                this.filters.include_new_admissions = true;
+                this.filters.reopen_zero_cash_paid = true;
+                this.previewData = null;
+                this.resultData = null;
+                this.errorMessage = '';
+                this.activeDropdown = null;
+                this.isOpen = true;
+                document.body.classList.add('overflow-hidden');
+                this.fetchPreview();
+            },
+
+            closeModal() {
+                if (this.isRunning) return;
+                this.isOpen = false;
+                this.activeDropdown = null;
+                document.body.classList.remove('overflow-hidden');
+            },
+
+            labelFor(group, idVal, fallback) {
+                if (!idVal) return fallback;
+                const match = (this[group] || []).find((o) => String(o.id) === String(idVal));
+                return match ? (group === 'sessions' ? 'Session ' + match.name : match.name) : fallback;
+            },
+
+            selectFilter(key, val) {
+                this.filters[key] = String(val);
+                this.activeDropdown = null;
+                this.resultData = null;
+                this.fetchPreview();
+            },
+
+            async fetchPreview() {
+                if (this.isLoading) return;
+                this.isLoading = true;
+                this.errorMessage = '';
+                this.resultData = null;
+                try {
+                    const params = new URLSearchParams();
+                    if (this.filters.session_year_id) params.set('session_year_id', this.filters.session_year_id);
+                    if (this.filters.branch_id) params.set('branch_id', this.filters.branch_id);
+                    if (this.filters.class_id) params.set('class_id', this.filters.class_id);
+                    params.set('include_new_admissions', this.filters.include_new_admissions ? '1' : '0');
+                    params.set('reopen_zero_cash_paid', this.filters.reopen_zero_cash_paid ? '1' : '0');
+
+                    const res = await fetch(`${config.previewUrl}?${params.toString()}`, {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        this.previewData = data;
+                    } else {
+                        this.previewData = null;
+                        this.errorMessage = data.message || 'Unable to load monthly fee reconciliation preview.';
+                    }
+                } catch (err) {
+                    this.previewData = null;
+                    this.errorMessage = 'Network error while loading reconciliation preview.';
+                } finally {
+                    this.isLoading = false;
+                }
+            },
+
+            async executeReconciliation() {
+                if (this.isRunning || this.isLoading || !this.previewData || this.resultData !== null) return;
+                if (Number((this.previewData.totals || {}).eligible_count || 0) === 0) return;
+
+                this.isRunning = true;
+                this.errorMessage = '';
+                try {
+                    const payload = {
+                        session_year_id: this.filters.session_year_id ? Number(this.filters.session_year_id) : null,
+                        branch_id: this.filters.branch_id ? Number(this.filters.branch_id) : null,
+                        class_id: this.filters.class_id ? Number(this.filters.class_id) : null,
+                        include_new_admissions: Boolean(this.filters.include_new_admissions),
+                        reopen_zero_cash_paid: Boolean(this.filters.reopen_zero_cash_paid)
+                    };
+                    const res = await fetch(config.executeUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': config.csrfToken
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        this.resultData = data;
+                        if (typeof showSuccess === 'function') {
+                            await showSuccess(data.message || 'Monthly fee reconciliation completed.');
+                        }
+                    } else {
+                        this.errorMessage = data.message || 'Unable to execute reconciliation.';
+                    }
+                } catch (err) {
+                    this.errorMessage = 'Network error while executing reconciliation.';
+                } finally {
+                    this.isRunning = false;
                 }
             }
         };

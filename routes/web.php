@@ -533,6 +533,8 @@ Route::prefix('fees')->name('fees.')->middleware(['auth'])->group(function () {
         Route::post('/setup/bulk-matrix', [FeeSetupController::class, 'setupBulkMatrix'])->name('setup.bulk_matrix');
         Route::put('/setup/{id}', [FeeSetupController::class, 'setupUpdate'])->name('setup.update');
         Route::delete('/setup/{id}', [FeeSetupController::class, 'setupDestroy'])->name('setup.destroy');
+        Route::get('/monthly-reconciliation/preview', [FeeSetupController::class, 'monthlyReconciliationPreview'])->name('monthly_reconciliation.preview');
+        Route::post('/monthly-reconciliation/execute', [FeeSetupController::class, 'monthlyReconciliationExecute'])->name('monthly_reconciliation.execute');
     });
 
     // Fee Collection
@@ -575,6 +577,10 @@ Route::prefix('fees')->name('fees.')->middleware(['auth'])->group(function () {
         Route::post('/admission-structures/{id}/activate', [AdmissionFeeStructureController::class, 'activate'])->name('admission.structures.activate');
         Route::post('/admission-structures/{id}/deactivate', [AdmissionFeeStructureController::class, 'deactivate'])->name('admission.structures.deactivate');
         Route::post('/admission-structures/{id}/clone-promoted', [AdmissionFeeStructureController::class, 'clonePromoted'])->name('admission.structures.clone_promoted');
+        Route::get('/admission-structures/promoted-invoices/preview', [AdmissionFeeStructureController::class, 'previewAllPromotedInvoices'])->name('admission.structures.promoted_invoices.preview_all');
+        Route::post('/admission-structures/promoted-invoices/generate', [AdmissionFeeStructureController::class, 'generateAllPromotedInvoices'])->name('admission.structures.promoted_invoices.generate_all');
+        Route::get('/admission-structures/{id}/promoted-invoices/preview', [AdmissionFeeStructureController::class, 'previewPromotedInvoices'])->whereNumber('id')->name('admission.structures.promoted_invoices.preview');
+        Route::post('/admission-structures/{id}/promoted-invoices/generate', [AdmissionFeeStructureController::class, 'generatePromotedInvoices'])->whereNumber('id')->name('admission.structures.promoted_invoices.generate');
         Route::delete('/admission-structures/{id}', [AdmissionFeeStructureController::class, 'destroy'])->name('admission.structures.destroy');
     });
 

@@ -1573,11 +1573,14 @@
         if (fees.length > 0) {
             fees.forEach(f => {
                 let catName = f.category ? f.category.name : 'Unknown';
+                let sessionBadge = f.session_year && f.session_year.session_name
+                    ? ` <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-themeBlue/15 text-[10px] font-black text-themeBlue">${f.session_year.session_name}</span>`
+                    : '';
                 let amount = parseFloat(f.amount);
                 customFeesBody.innerHTML += `
                     <tr class="transition-colors">
                         <td class="py-0 px-0 whitespace-nowrap">
-                            <span class="text-sm font-bold text-gray-900 dark:text-gray-100">${catName}</span>
+                            <span class="text-sm font-bold text-gray-900 dark:text-gray-100">${catName}</span>${sessionBadge}
                         </td>
                         <td class="py-0 px-0 text-right whitespace-nowrap">
                             <span class="text-sm font-black text-themeGreen dark:text-emerald-400 font-mono">৳${amount.toFixed(2)}</span>

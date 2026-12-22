@@ -1484,12 +1484,16 @@ class FeeCollectionController extends Controller
                 $studentId = (int) $student->id;
                 $feeSetup = $invoice->feeSetup;
                 $feeCategoryId = (int) $feeSetup->fee_category_id;
+                $targetSessionId = (int) ($invoice->session_year_id ?: $feeSetup->session_year_id ?: $student->session_year_id);
                 $originalSetupAmount = bcadd((string) $feeSetup->amount, '0.00', 2);
 
-                $affectedInvoices = $legacyInvoices->filter(function (FeeInvoice $inv) use ($feeCategoryId): bool {
+                $affectedInvoices = $legacyInvoices->filter(function (FeeInvoice $inv) use ($feeCategoryId, $targetSessionId): bool {
+                    $invSessionId = (int) ($inv->session_year_id ?: $inv->feeSetup?->session_year_id);
+
                     return is_null($inv->admission_fee_structure_id)
                         && in_array($inv->status, ['Unpaid', 'Partial'], true)
-                        && (int) ($inv->feeSetup?->fee_category_id ?? 0) === $feeCategoryId;
+                        && (int) ($inv->feeSetup?->fee_category_id ?? 0) === $feeCategoryId
+                        && ($targetSessionId <= 0 || $invSessionId === $targetSessionId);
                 })->values();
 
                 // Tier 3: Lock payments ASC for affected invoices BEFORE mutating records
@@ -1501,20 +1505,29 @@ class FeeCollectionController extends Controller
                         ->get();
                 }
 
+                $hasCustomFeeSessionCol = \Illuminate\Support\Facades\Schema::hasColumn('student_custom_fees', 'session_year_id');
+                $customFeeKey = [
+                    'student_id' => $studentId,
+                    'fee_category_id' => $feeCategoryId,
+                ];
+                if ($hasCustomFeeSessionCol && $targetSessionId > 0) {
+                    $customFeeKey['session_year_id'] = $targetSessionId;
+                }
+
                 if (bccomp($newAmountStr, $originalSetupAmount, 2) !== 0) {
                     StudentCustomFee::updateOrCreate(
-                        [
-                            'student_id' => $studentId,
-                            'fee_category_id' => $feeCategoryId,
-                        ],
+                        $customFeeKey,
                         [
                             'amount' => $newAmountStr,
                         ]
                     );
                 } else {
-                    StudentCustomFee::where('student_id', $studentId)
-                        ->where('fee_category_id', $feeCategoryId)
-                        ->delete();
+                    $delQuery = StudentCustomFee::where('student_id', $studentId)
+                        ->where('fee_category_id', $feeCategoryId);
+                    if ($hasCustomFeeSessionCol && $targetSessionId > 0) {
+                        $delQuery->where('session_year_id', $targetSessionId);
+                    }
+                    $delQuery->delete();
                 }
 
                 $updatedInvoicesData = [];
@@ -1758,24 +1771,34 @@ class FeeCollectionController extends Controller
                         ]);
                     }
 
+                    $targetSessionId = (int) ($invoice->session_year_id ?: $feeSetup->session_year_id ?: $student->session_year_id);
+                    $hasCustomFeeSessionCol = \Illuminate\Support\Facades\Schema::hasColumn('student_custom_fees', 'session_year_id');
+                    $customFeeKey = [
+                        'student_id' => $studentId,
+                        'fee_category_id' => $feeCategoryId,
+                    ];
+                    if ($hasCustomFeeSessionCol && $targetSessionId > 0) {
+                        $customFeeKey['session_year_id'] = $targetSessionId;
+                    }
+
                     if (bccomp($newNet, $setupAmount, 2) !== 0) {
                         StudentCustomFee::updateOrCreate(
-                            [
-                                'student_id' => $studentId,
-                                'fee_category_id' => $feeCategoryId,
-                            ],
+                            $customFeeKey,
                             [
                                 'amount' => $newNet,
                             ]
                         );
                     } else {
-                        StudentCustomFee::where('student_id', $studentId)
-                            ->where('fee_category_id', $feeCategoryId)
-                            ->delete();
+                        $delQuery = StudentCustomFee::where('student_id', $studentId)
+                            ->where('fee_category_id', $feeCategoryId);
+                        if ($hasCustomFeeSessionCol && $targetSessionId > 0) {
+                            $delQuery->where('session_year_id', $targetSessionId);
+                        }
+                        $delQuery->delete();
                     }
 
-                    // Filter eligible unpaid legacy invoices strictly from already-locked Tier 2 & Tier 3 sets (id ASC).
-                    $eligibleInvoices = $legacyInvoices->filter(function (FeeInvoice $inv) use ($feeCategoryId, $lockedPaymentsByInvoice): bool {
+                    // Filter eligible unpaid legacy invoices strictly from already-locked Tier 2 & Tier 3 sets (id ASC) in target session.
+                    $eligibleInvoices = $legacyInvoices->filter(function (FeeInvoice $inv) use ($feeCategoryId, $targetSessionId, $lockedPaymentsByInvoice): bool {
                         if (!is_null($inv->admission_fee_structure_id)) {
                             return false;
                         }
@@ -1783,6 +1806,10 @@ class FeeCollectionController extends Controller
                             return false;
                         }
                         if ((int) ($inv->feeSetup?->fee_category_id ?? 0) !== $feeCategoryId) {
+                            return false;
+                        }
+                        $invSessionId = (int) ($inv->session_year_id ?: $inv->feeSetup?->session_year_id);
+                        if ($targetSessionId > 0 && $invSessionId !== $targetSessionId) {
                             return false;
                         }
 
