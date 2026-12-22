@@ -15,6 +15,10 @@ class AdmissionFeeStructure extends Model
 {
     use HasFactory, LogsUserActivity;
 
+    public const TYPE_NEW_ADMISSION = 'new_admission';
+    public const TYPE_PROMOTED = 'promoted';
+    public const VALID_TYPES = [self::TYPE_NEW_ADMISSION, self::TYPE_PROMOTED];
+
     protected $table = 'admission_fee_structures';
 
     /**
@@ -24,6 +28,7 @@ class AdmissionFeeStructure extends Model
         'branch_id',
         'class_id',
         'session_year_id',
+        'structure_type',
         'structure_name',
         'version',
         'status',
@@ -77,20 +82,46 @@ class AdmissionFeeStructure extends Model
         return $this->hasMany(FeeInvoice::class, 'admission_fee_structure_id');
     }
 
+    public function isPromoted(): bool
+    {
+        return ($this->structure_type ?? self::TYPE_NEW_ADMISSION) === self::TYPE_PROMOTED;
+    }
+
+    public function displayPackageLabel(): string
+    {
+        return $this->isPromoted() ? 'Session & Annual Fee Package' : 'Admission Fee Package';
+    }
+
+    public function displayShortTypeLabel(): string
+    {
+        return $this->isPromoted() ? 'Promoted / Session Fee' : 'New Admission';
+    }
+
     public function scopeActive($query)
     {
         return $query->where('status', 'Active');
     }
 
-    public function scopeForScope($query, int $branchId, int $classId, ?int $sessionYearId = null)
+    public function scopeOfType($query, string $structureType)
+    {
+        return $query->where('structure_type', $structureType);
+    }
+
+    public function scopeForScope($query, int $branchId, int $classId, ?int $sessionYearId = null, ?string $structureType = null)
     {
         $query->where('branch_id', $branchId)
             ->where('class_id', $classId);
 
         if ($sessionYearId === null) {
-            return $query->whereNull('session_year_id');
+            $query->whereNull('session_year_id');
+        } else {
+            $query->where('session_year_id', $sessionYearId);
         }
 
-        return $query->where('session_year_id', $sessionYearId);
+        if ($structureType !== null && $structureType !== '') {
+            $query->where('structure_type', $structureType);
+        }
+
+        return $query;
     }
 }

@@ -574,6 +574,7 @@ Route::prefix('fees')->name('fees.')->middleware(['auth'])->group(function () {
         Route::put('/admission-structures/{id}', [AdmissionFeeStructureController::class, 'update'])->name('admission.structures.update');
         Route::post('/admission-structures/{id}/activate', [AdmissionFeeStructureController::class, 'activate'])->name('admission.structures.activate');
         Route::post('/admission-structures/{id}/deactivate', [AdmissionFeeStructureController::class, 'deactivate'])->name('admission.structures.deactivate');
+        Route::post('/admission-structures/{id}/clone-promoted', [AdmissionFeeStructureController::class, 'clonePromoted'])->name('admission.structures.clone_promoted');
         Route::delete('/admission-structures/{id}', [AdmissionFeeStructureController::class, 'destroy'])->name('admission.structures.destroy');
     });
 

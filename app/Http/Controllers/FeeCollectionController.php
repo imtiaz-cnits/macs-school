@@ -385,6 +385,9 @@ class FeeCollectionController extends Controller
                                 $q->orWhere('session_year_id', $activeSessionId);
                             }
                         });
+                    if (Schema::hasColumn('admission_fee_structures', 'structure_type')) {
+                        $admQuery->where('structure_type', AdmissionFeeStructure::TYPE_NEW_ADMISSION);
+                    }
                     if ($activeBranchId) {
                         $admQuery->where('branch_id', $activeBranchId);
                     }
@@ -954,8 +957,12 @@ class FeeCollectionController extends Controller
                 && method_exists($pay->invoice, 'isAdmissionInvoice')
                 && $pay->invoice->isAdmissionInvoice();
 
+            $admPkgLabel = $isAdmPayInv
+                ? ($pay->invoice->admissionFeeStructure?->displayPackageLabel() ?? 'Admission Fee Package')
+                : '';
+
             $description = $isAdmPayInv
-                ? ('Admission Fee Package — ' . ($pay->invoice->admissionFeeStructure->structure_name ?? 'Admission Fee'))
+                ? ($admPkgLabel . ' — ' . ($pay->invoice->admissionFeeStructure->structure_name ?? 'Admission Fee'))
                 : ($pay->invoice?->feeSetup?->category?->name ?? 'Fee Payment');
 
             $monthName = 'One Time';
@@ -2410,7 +2417,10 @@ class FeeCollectionController extends Controller
                     ->values()
                     ->all();
                 $inv->setAttribute('prepared_admission_heads', $sortedHeads);
-                $inv->setAttribute('prepared_structure_name', (string) ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee Package'));
+                $admStruct = $inv->admissionFeeStructure;
+                $inv->setAttribute('prepared_structure_type', (string) ($admStruct?->structure_type ?? AdmissionFeeStructure::TYPE_NEW_ADMISSION));
+                $inv->setAttribute('prepared_package_label', $admStruct?->displayPackageLabel() ?? 'Admission Fee Package');
+                $inv->setAttribute('prepared_structure_name', (string) ($admStruct?->structure_name ?? 'Admission Fee Package'));
             }
         });
 

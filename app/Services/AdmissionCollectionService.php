@@ -1135,25 +1135,33 @@ class AdmissionCollectionService
             return [$payAmount, $perHead];
         }
 
-        $dueHeadsPayload = [];
+        // Option 2A: Deterministic sequential waterfall ordered strictly by (sort_order ASC, id ASC).
+        $remainingPaisa = (int) bcmul($payAmount, '100', 0);
+        $perHead = [];
+
         foreach ($targetHeads as $head) {
+            if ($remainingPaisa <= 0) {
+                break;
+            }
+
             $headDue = $this->toDecimalString($head->due_amount);
-            if (bccomp($headDue, '0.00', 2) > 0) {
-                $dueHeadsPayload[] = [
-                    'id' => (int) $head->id,
-                    'sort_order' => (int) $head->sort_order,
-                    'amount' => $headDue,
-                    'is_discountable' => true,
-                ];
+            if (bccomp($headDue, '0.00', 2) <= 0) {
+                continue;
+            }
+
+            $headDuePaisa = (int) bcmul($headDue, '100', 0);
+            $allocatePaisa = min($remainingPaisa, $headDuePaisa);
+
+            if ($allocatePaisa > 0) {
+                $perHead[(int) $head->id] = bcdiv((string) $allocatePaisa, '100', 2);
+                $remainingPaisa -= $allocatePaisa;
             }
         }
 
-        // Reuse verified exact integer-paisa `bcmod` remainder distribution on eligible pending head dues.
-        $allocated = AdmissionDiscountEngine::allocate($dueHeadsPayload, $payAmount);
-
-        $perHead = [];
-        foreach ($allocated as $row) {
-            $perHead[(int) $row['id']] = $row['discount'];
+        if ($remainingPaisa !== 0) {
+            throw ValidationException::withMessages([
+                'pay_amount' => ['Unable to allocate full payment amount across eligible fee heads.'],
+            ]);
         }
 
         return [$payAmount, $perHead];

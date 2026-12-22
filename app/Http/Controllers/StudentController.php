@@ -889,9 +889,13 @@ class StudentController extends Controller
                 $inv->setAttribute('display_status', $isWaived ? 'Waived' : (string) $inv->status);
                 $inv->setAttribute('pos_print_url', route('fees.invoice.pos_print', $inv->id));
                 if ($isAdm) {
-                    $structureName = (string) ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee');
+                    $admStruct = $inv->admissionFeeStructure;
+                    $pkgLabel = $admStruct?->displayPackageLabel() ?? 'Admission Fee Package';
+                    $structureName = (string) ($admStruct?->structure_name ?? 'Admission Fee');
+                    $inv->setAttribute('structure_type', (string) ($admStruct?->structure_type ?? \App\Models\AdmissionFeeStructure::TYPE_NEW_ADMISSION));
+                    $inv->setAttribute('package_label', $pkgLabel);
                     $inv->setAttribute('structure_name', $structureName);
-                    $inv->setAttribute('display_title', 'Admission Fee Package — ' . $structureName);
+                    $inv->setAttribute('display_title', $pkgLabel . ' — ' . $structureName);
                     $preparedHeads = $inv->admissionHeadAllocations
                         ->sort(fn ($a, $b): int => [$a->sort_order, $a->id] <=> [$b->sort_order, $b->id])
                         ->map(static fn ($h): array => [
@@ -1545,8 +1549,9 @@ class StudentController extends Controller
                                 $cancelledTotalDue = bcadd($cancelledTotalDue, $prevDue, 2);
                             } else {
                                 $isAdm = method_exists($inv, 'isAdmissionInvoice') && $inv->isAdmissionInvoice();
+                                $admPkgLabel = $isAdm ? ($inv->admissionFeeStructure?->displayPackageLabel() ?? 'Admission Fee Package') : '';
                                 $categoryLabel = $isAdm
-                                    ? ('Admission Fee Package' . ($inv->admissionFeeStructure?->structure_name ? ' (' . $inv->admissionFeeStructure->structure_name . ')' : ''))
+                                    ? ($admPkgLabel . ($inv->admissionFeeStructure?->structure_name ? ' (' . $inv->admissionFeeStructure->structure_name . ')' : ''))
                                     : ($inv->feeSetup->category->name ?? 'Fee');
 
                                 $skippedPaidInvoices[] = [

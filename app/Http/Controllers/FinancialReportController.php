@@ -124,7 +124,9 @@ class FinancialReportController extends Controller
             $methodInTotals[$mKey] = bcadd($methodInTotals[$mKey] ?? '0.00', $effectiveAmt, 2);
 
             if ($catInfo['is_admission']) {
-                $structureName = trim((string) ($p->invoice?->admissionFeeStructure?->structure_name ?? 'Admission Fee Package'));
+                $admStruct = $p->invoice?->admissionFeeStructure;
+                $pkgLabel = $admStruct?->displayPackageLabel() ?? 'Admission Fee Package';
+                $structureName = trim((string) ($admStruct?->structure_name ?? $pkgLabel));
                 $catList = array_keys($catInfo['by_category']);
                 $p->report_category_label = !empty($catList)
                     ? "{$structureName} (" . implode(', ', $catList) . ')'

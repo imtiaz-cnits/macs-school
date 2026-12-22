@@ -10,16 +10,20 @@ use App\Models\FeeCategory;
 use App\Models\SessionYear;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Manages versioned Admission Fee Structures and Fee Head items per Branch, Class, and Session.
+ * Manages versioned Admission & Promoted Session Fee Structures and Fee Head items per Branch, Class, Session, and Type.
  */
 class AdmissionFeeStructureService
 {
     public const STATUS_ACTIVE = 'Active';
     public const STATUS_INACTIVE = 'Inactive';
     public const STATUS_ARCHIVED = 'Archived';
+
+    public const TYPE_NEW_ADMISSION = AdmissionFeeStructure::TYPE_NEW_ADMISSION;
+    public const TYPE_PROMOTED = AdmissionFeeStructure::TYPE_PROMOTED;
 
     private const MONETARY_REGEX = '/^(0|[1-9]\d*)(\.\d{1,2})?$/';
 
@@ -57,7 +61,8 @@ class AdmissionFeeStructureService
         $scopeStructures = $this->lockScopeStructures(
             $validated['branch_id'],
             $validated['class_id'],
-            $validated['session_year_id']
+            $validated['session_year_id'],
+            $validated['structure_type']
         );
 
         if ($validated['status'] === self::STATUS_ACTIVE) {
@@ -101,10 +106,15 @@ class AdmissionFeeStructureService
         $baseLookup = AdmissionFeeStructure::findOrFail($structureId);
         $this->assertScopeUnchanged($baseLookup, $payload);
 
+        $baseType = $this->hasStructureTypeColumn()
+            ? (string) ($baseLookup->structure_type ?? self::TYPE_NEW_ADMISSION)
+            : self::TYPE_NEW_ADMISSION;
+
         $scopeStructures = $this->lockScopeStructures(
             (int) $baseLookup->branch_id,
             (int) $baseLookup->class_id,
-            $baseLookup->session_year_id !== null ? (int) $baseLookup->session_year_id : null
+            $baseLookup->session_year_id !== null ? (int) $baseLookup->session_year_id : null,
+            $baseType
         );
 
         $lockedBase = $scopeStructures->firstWhere('id', $structureId);
@@ -122,6 +132,7 @@ class AdmissionFeeStructureService
             'branch_id' => (int) $lockedBase->branch_id,
             'class_id' => (int) $lockedBase->class_id,
             'session_year_id' => $lockedBase->session_year_id !== null ? (int) $lockedBase->session_year_id : null,
+            'structure_type' => $baseType,
             'status' => $payload['status'] ?? $defaultNewStatus,
         ]);
 
@@ -166,10 +177,15 @@ class AdmissionFeeStructureService
         $this->assertUserExists($actorUserId);
 
         $lookup = AdmissionFeeStructure::findOrFail($structureId);
+        $lookupType = $this->hasStructureTypeColumn()
+            ? (string) ($lookup->structure_type ?? self::TYPE_NEW_ADMISSION)
+            : self::TYPE_NEW_ADMISSION;
+
         $scopeStructures = $this->lockScopeStructures(
             (int) $lookup->branch_id,
             (int) $lookup->class_id,
-            $lookup->session_year_id !== null ? (int) $lookup->session_year_id : null
+            $lookup->session_year_id !== null ? (int) $lookup->session_year_id : null,
+            $lookupType
         );
 
         $target = $scopeStructures->firstWhere('id', $structureId);
@@ -250,10 +266,117 @@ class AdmissionFeeStructureService
     }
 
     /**
-     * Look up the single Active Admission Fee Structure for a Branch + Class + Session scope.
+     * Clone a `new_admission` structure into a `promoted` (Session & Annual Fee) structure,
+     * dynamically excluding any Admission Fee head (matched by category name or head name).
+     *
+     * @param  array<string, mixed>  $options
+     * @throws ValidationException
      */
+    public function cloneToPromoted(int $sourceStructureId, int $actorUserId, array $options = []): AdmissionFeeStructure
+    {
+        return $this->transactionRunner->runWithDeadlockRetry(
+            fn () => $this->cloneToPromotedWithinTransaction($sourceStructureId, $actorUserId, $options)
+        );
+    }
+
     /**
-     * Resolve the active Admission Fee Structure for a given Branch + Class + Session scope,
+     * Clone a `new_admission` structure to `promoted` inside an active outer transaction.
+     *
+     * @param  array<string, mixed>  $options
+     * @throws ValidationException
+     */
+    public function cloneToPromotedWithinTransaction(
+        int $sourceStructureId,
+        int $actorUserId,
+        array $options = []
+    ): AdmissionFeeStructure {
+        $this->transactionRunner->assertInTransaction('AdmissionFeeStructureService::cloneToPromotedWithinTransaction');
+        $this->assertUserExists($actorUserId);
+
+        if (!$this->hasStructureTypeColumn()) {
+            throw ValidationException::withMessages([
+                'structure_type' => ['Schema migration for structure_type is pending. Run migrations before cloning to Promoted.'],
+            ]);
+        }
+
+        $source = AdmissionFeeStructure::with(['items.category', 'schoolClass'])
+            ->lockForUpdate()
+            ->findOrFail($sourceStructureId);
+
+        if (($source->structure_type ?? self::TYPE_NEW_ADMISSION) !== self::TYPE_NEW_ADMISSION) {
+            throw ValidationException::withMessages([
+                'structure_type' => ['Only New Admission structures can be cloned to Promoted / Session Fee packages.'],
+            ]);
+        }
+
+        $remainingItems = $source->items
+            ->filter(function (AdmissionFeeStructureItem $item): bool {
+                $catName = mb_strtolower(trim((string) ($item->category?->name ?? '')));
+                $headName = mb_strtolower(trim((string) $item->head_name));
+
+                return $catName !== 'admission fee' && $headName !== 'admission fee';
+            })
+            ->values();
+
+        if ($remainingItems->isEmpty()) {
+            throw ValidationException::withMessages([
+                'items' => ['No non-admission fee heads remain after excluding Admission Fee.'],
+            ]);
+        }
+
+        $defaultName = trim((string) $source->structure_name);
+        if (stripos($defaultName, 'Admission Fee') !== false) {
+            $defaultName = preg_replace('/Admission Fee/i', 'Session Fee', $defaultName) ?: ($defaultName . ' (Promoted / Session Fee)');
+        } elseif (stripos($defaultName, 'Admission') !== false) {
+            $defaultName = preg_replace('/Admission/i', 'Session Fee', $defaultName) ?: ($defaultName . ' (Promoted / Session Fee)');
+        } else {
+            $defaultName .= ' (Promoted / Session Fee)';
+        }
+
+        $targetName = trim((string) ($options['structure_name'] ?? ''));
+        if ($targetName === '') {
+            $targetName = mb_substr($defaultName, 0, 150);
+        }
+
+        $targetStatus = (string) ($options['status'] ?? self::STATUS_ACTIVE);
+        if (!in_array($targetStatus, [self::STATUS_ACTIVE, self::STATUS_INACTIVE], true)) {
+            $targetStatus = self::STATUS_ACTIVE;
+        }
+
+        $itemsPayload = [];
+        foreach ($remainingItems as $idx => $item) {
+            $itemsPayload[] = [
+                'fee_category_id' => (int) $item->fee_category_id,
+                'head_name' => (string) $item->head_name,
+                'amount' => bcadd((string) $item->amount, '0.00', 2),
+                'is_discountable' => (bool) $item->is_discountable,
+                'is_tuition_head' => (bool) $item->is_tuition_head,
+                'sort_order' => ((int) $item->sort_order > 0) ? (int) $item->sort_order : (($idx + 1) * 10),
+            ];
+        }
+
+        $notes = trim((string) ($options['notes'] ?? ''));
+        if ($notes === '') {
+            $notes = "Cloned from {$source->structure_name} (v{$source->version}) excluding Admission Fee.";
+        }
+
+        return $this->createStructureWithinTransaction([
+            'branch_id' => (int) $source->branch_id,
+            'class_id' => (int) $source->class_id,
+            'session_year_id' => $source->session_year_id !== null ? (int) $source->session_year_id : null,
+            'structure_type' => self::TYPE_PROMOTED,
+            'structure_name' => $targetName,
+            'status' => $targetStatus,
+            'replace_active' => (bool) ($options['replace_active'] ?? false),
+            'includes_monthly_tuition' => (bool) $source->includes_monthly_tuition,
+            'tuition_month_number' => $source->includes_monthly_tuition ? $source->tuition_month_number : null,
+            'notes' => $notes,
+            'items' => $itemsPayload,
+        ], $actorUserId);
+    }
+
+    /**
+     * Resolve the active Fee Structure for a given Branch + Class + Session + Type scope,
      * falling back to the active All-Time (NULL session_year_id) default package when no
      * session-specific override exists.
      */
@@ -261,11 +384,19 @@ class AdmissionFeeStructureService
         int $branchId,
         int $classId,
         ?int $sessionYearId = null,
-        bool $lockForUpdate = false
+        bool $lockForUpdate = false,
+        string $structureType = self::TYPE_NEW_ADMISSION
     ): ?AdmissionFeeStructure {
+        $hasTypeCol = $this->hasStructureTypeColumn();
+        if (!$hasTypeCol && $structureType === self::TYPE_PROMOTED) {
+            return null;
+        }
+
+        $filterType = $hasTypeCol ? $structureType : null;
+
         if ($sessionYearId !== null) {
             $sessionQuery = AdmissionFeeStructure::active()
-                ->forScope($branchId, $classId, $sessionYearId)
+                ->forScope($branchId, $classId, $sessionYearId, $filterType)
                 ->with(['items.category', 'branch', 'schoolClass', 'sessionYear']);
 
             if ($lockForUpdate) {
@@ -279,7 +410,7 @@ class AdmissionFeeStructureService
         }
 
         $allTimeQuery = AdmissionFeeStructure::active()
-            ->forScope($branchId, $classId, null)
+            ->forScope($branchId, $classId, null, $filterType)
             ->with(['items.category', 'branch', 'schoolClass', 'sessionYear']);
 
         if ($lockForUpdate) {
@@ -290,7 +421,7 @@ class AdmissionFeeStructureService
     }
 
     /**
-     * Fetch filtered structures ordered canonically (academic class order Play..Ten, then version DESC).
+     * Fetch filtered structures ordered canonically (academic class order Play..Ten, type, then version DESC).
      *
      * @param  array<string, mixed>  $filters
      * @return Collection<int, AdmissionFeeStructure>
@@ -313,6 +444,13 @@ class AdmissionFeeStructureService
                 $query->where('session_year_id', (int) $filters['session_year_id']);
             }
         }
+        if (
+            $this->hasStructureTypeColumn()
+            && !empty($filters['structure_type'])
+            && in_array((string) $filters['structure_type'], AdmissionFeeStructure::VALID_TYPES, true)
+        ) {
+            $query->where('structure_type', (string) $filters['structure_type']);
+        }
         if (!empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);
         }
@@ -332,6 +470,12 @@ class AdmissionFeeStructureService
 
             if ($rankA !== $rankB) {
                 return $rankA <=> $rankB;
+            }
+
+            $typeA = ($a->structure_type ?? self::TYPE_NEW_ADMISSION) === self::TYPE_PROMOTED ? 1 : 0;
+            $typeB = ($b->structure_type ?? self::TYPE_NEW_ADMISSION) === self::TYPE_PROMOTED ? 1 : 0;
+            if ($typeA !== $typeB) {
+                return $typeA <=> $typeB;
             }
 
             if ((int) ($a->session_year_id ?? 0) !== (int) ($b->session_year_id ?? 0)) {
@@ -384,13 +528,19 @@ class AdmissionFeeStructureService
     }
 
     /**
-     * Lock all existing structure versions for a Branch + Class + Session scope in ID ASC order.
+     * Lock all existing structure versions for a Branch + Class + Session + Type scope in ID ASC order.
      *
      * @return Collection<int, AdmissionFeeStructure>
      */
-    private function lockScopeStructures(int $branchId, int $classId, ?int $sessionYearId): Collection
-    {
-        return AdmissionFeeStructure::forScope($branchId, $classId, $sessionYearId)
+    private function lockScopeStructures(
+        int $branchId,
+        int $classId,
+        ?int $sessionYearId,
+        string $structureType = self::TYPE_NEW_ADMISSION
+    ): Collection {
+        $filterType = $this->hasStructureTypeColumn() ? $structureType : null;
+
+        return AdmissionFeeStructure::forScope($branchId, $classId, $sessionYearId, $filterType)
             ->orderBy('id', 'asc')
             ->lockForUpdate()
             ->get();
@@ -459,6 +609,17 @@ class AdmissionFeeStructureService
                 ]);
             }
         }
+
+        if ($this->hasStructureTypeColumn() && array_key_exists('structure_type', $payload) && $payload['structure_type'] !== null && $payload['structure_type'] !== '') {
+            $incomingType = (string) $payload['structure_type'];
+            $baseType = (string) ($base->structure_type ?? self::TYPE_NEW_ADMISSION);
+
+            if ($incomingType !== $baseType) {
+                throw ValidationException::withMessages([
+                    'structure_type' => ['Cannot change structure_type during versioned update. Clone or create a separate structure instead.'],
+                ]);
+            }
+        }
     }
 
     /**
@@ -487,6 +648,13 @@ class AdmissionFeeStructureService
         }
         if ($sessionYearId !== null && ($sessionYearId < 0 || !SessionYear::whereKey($sessionYearId)->exists())) {
             throw ValidationException::withMessages(['session_year_id' => ['Selected session year does not exist.']]);
+        }
+
+        $structureType = (string) ($payload['structure_type'] ?? self::TYPE_NEW_ADMISSION);
+        if (!in_array($structureType, AdmissionFeeStructure::VALID_TYPES, true)) {
+            throw ValidationException::withMessages([
+                'structure_type' => ["Invalid structure type '{$structureType}'. Expected new_admission or promoted."],
+            ]);
         }
 
         $structureName = trim((string) ($payload['structure_name'] ?? ''));
@@ -552,6 +720,7 @@ class AdmissionFeeStructureService
             'branch_id' => $branchId,
             'class_id' => $classId,
             'session_year_id' => $sessionYearId,
+            'structure_type' => $structureType,
             'structure_name' => $structureName,
             'status' => $status,
             'total_amount' => $computedTotal,
@@ -663,7 +832,7 @@ class AdmissionFeeStructureService
      */
     private function persistStructureWithItems(array $validated, int $version, int $actorUserId): AdmissionFeeStructure
     {
-        $structure = AdmissionFeeStructure::create([
+        $attributes = [
             'branch_id' => $validated['branch_id'],
             'class_id' => $validated['class_id'],
             'session_year_id' => $validated['session_year_id'],
@@ -675,7 +844,13 @@ class AdmissionFeeStructureService
             'tuition_month_number' => $validated['tuition_month_number'],
             'notes' => $validated['notes'],
             'created_by' => $actorUserId,
-        ]);
+        ];
+
+        if ($this->hasStructureTypeColumn()) {
+            $attributes['structure_type'] = $validated['structure_type'] ?? self::TYPE_NEW_ADMISSION;
+        }
+
+        $structure = AdmissionFeeStructure::create($attributes);
 
         foreach ($validated['items'] as $item) {
             AdmissionFeeStructureItem::create([
@@ -690,6 +865,12 @@ class AdmissionFeeStructureService
         }
 
         return $this->findStructure((int) $structure->id);
+    }
+
+    private function hasStructureTypeColumn(): bool
+    {
+        return Schema::hasTable('admission_fee_structures')
+            && Schema::hasColumn('admission_fee_structures', 'structure_type');
     }
 
     /**

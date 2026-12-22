@@ -658,8 +658,44 @@ class StudentPromotionService
             }
         });
 
-        // Post-commit fee session readiness hook (strictly for promotions, never graduations)
+        // Post-commit fee session readiness hook (strictly for promotions, never graduations).
+        // Issue active Promoted / Session Fee packages FIRST so FeeGenerationService suppresses included Jan tuition automatically.
+        $sessionPackagesIssued = 0;
         if ($action === 'promote') {
+            $promotedStudentIds = array_values(array_filter(array_map('intval', $studentIds), static fn (int $id): bool => $id > 0));
+
+            if (!empty($promotedStudentIds)) {
+                try {
+                    $structureSvc = app(\App\Services\AdmissionFeeStructureService::class);
+                    $invoiceSvc = app(\App\Services\AdmissionInvoiceService::class);
+                    $hasPromotedStructure = $structureSvc->resolveActiveStructure(
+                        $toBranchId,
+                        $toClassId,
+                        $toSessionId,
+                        lockForUpdate: false,
+                        structureType: \App\Models\AdmissionFeeStructure::TYPE_PROMOTED
+                    );
+
+                    if ($hasPromotedStructure) {
+                        $promotedStudents = Student::whereIn('id', $promotedStudentIds)->orderBy('id')->get();
+                        foreach ($promotedStudents as $promotedStu) {
+                            try {
+                                $res = $invoiceSvc->generateForStudent($promotedStu, [
+                                    'structure_type' => \App\Models\AdmissionFeeStructure::TYPE_PROMOTED,
+                                ], $actorId);
+                                if (!empty($res['created'])) {
+                                    $sessionPackagesIssued++;
+                                }
+                            } catch (\Throwable $studentFeeErr) {
+                                Log::info('Skipped promoted session fee package for student ID ' . $promotedStu->id . ': ' . $studentFeeErr->getMessage());
+                            }
+                        }
+                    }
+                } catch (\Throwable $pkgErr) {
+                    Log::warning('Promoted session fee package hook failed: ' . $pkgErr->getMessage());
+                }
+            }
+
             try {
                 app(FeeGenerationService::class)->evaluateAndGenerateForSession($toSessionId, $actorId);
             } catch (\Throwable $e) {
@@ -671,6 +707,7 @@ class StudentPromotionService
             ? "{$processedCount} student(s) marked as Graduated / Passed Out successfully."
             : "{$processedCount} student(s) promoted successfully"
                 . ($rollRangeLabel ? " (assigned rolls {$rollRangeLabel})" : '')
+                . ($sessionPackagesIssued > 0 ? " and {$sessionPackagesIssued} Session Fee package(s) generated" : '')
                 . '.';
 
         return [

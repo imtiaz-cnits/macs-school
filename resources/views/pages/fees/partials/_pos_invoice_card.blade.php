@@ -4,7 +4,10 @@
     $isAdmission = $receiptData['is_admission'];
     $isScoped = $receiptData['is_scoped_payment'];
     $scopedReversed = $receiptData['scoped_is_reversed'];
-    $branchLine = 'Jalalpur, Pabna Sadar, Pabna (' . ($receiptData['branch_name'] ?? 'Jalalpur Branch') . ')';
+    $branchNameDisplay = trim((string) ($receiptData['branch_name'] ?? 'Jalalpur Branch'));
+    $branchLine = stripos($branchNameDisplay, 'jalalpur') !== false
+        ? 'Jalalpur, Pabna Sadar, Pabna (' . $branchNameDisplay . ')'
+        : $branchNameDisplay;
 @endphp
 
 <div class="receipt-container text-[11px] leading-normal">
@@ -74,7 +77,7 @@
         @if($isAdmission)
             <div class="mt-1 mb-1 flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-bold">
                 <span class="uppercase tracking-tight text-gray-900">
-                    Admission Fee Package — {{ $receiptData['structure_name'] }}
+                    {{ $receiptData['package_label'] ?? 'Admission Fee Package' }} — {{ $receiptData['structure_name'] }}
                 </span>
                 @if(!empty($receiptData['tuition_month_label']))
                     <span class="border border-black px-1.5 py-0.5 text-[8px] font-extrabold uppercase bg-gray-100 whitespace-nowrap">

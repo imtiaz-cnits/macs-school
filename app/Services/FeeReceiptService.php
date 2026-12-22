@@ -272,9 +272,11 @@ class FeeReceiptService
         }
 
         $structure = $isAdmission ? $invoice->admissionFeeStructure : null;
+        $packageLabel = $structure?->displayPackageLabel() ?? 'Admission Fee Package';
+        $structureType = (string) ($structure?->structure_type ?? 'new_admission');
         $structureName = trim((string) ($structure?->structure_name ?? '')) !== ''
             ? trim((string) $structure->structure_name)
-            : 'Admission Fee Package';
+            : $packageLabel;
 
         $tuitionMonthLabel = null;
         if ($isAdmission && $structure && $structure->includes_monthly_tuition && !empty($structure->tuition_month_number)) {
@@ -346,6 +348,8 @@ class FeeReceiptService
             'is_waived' => $isWaived,
             'status_label' => $statusLabel,
             'branch_name' => $branchName,
+            'structure_type' => $structureType,
+            'package_label' => $packageLabel,
             'structure_name' => $structureName,
             'tuition_month_label' => $tuitionMonthLabel,
             'month_label' => $monthLabel,
@@ -538,10 +542,12 @@ class FeeReceiptService
         }
 
         if ($isAdmission) {
-            $structureName = trim((string) ($invoice->admissionFeeStructure?->structure_name ?? ''));
+            $admStruct = $invoice->admissionFeeStructure;
+            $pkgLabel = $admStruct?->displayPackageLabel() ?? 'Admission Fee Package';
+            $structureName = trim((string) ($admStruct?->structure_name ?? ''));
             $label = $structureName !== ''
-                ? "Admission Fee Package — {$structureName}"
-                : 'Admission Fee Package';
+                ? "{$pkgLabel} — {$structureName}"
+                : $pkgLabel;
             $monthLabel = $invoice->month_name ?: 'One Time';
         } else {
             $label = $invoice?->feeSetup?->category?->name ?? 'Fee Payment';

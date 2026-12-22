@@ -278,13 +278,15 @@ class FeeReportController extends Controller
             $p->report_category_names = array_keys($catInfo['by_category']);
 
             if ($catInfo['is_admission']) {
-                $structureName = trim((string) ($p->invoice?->admissionFeeStructure?->structure_name ?? 'Admission Fee'));
+                $admStruct = $p->invoice?->admissionFeeStructure;
+                $pkgLabel = $admStruct?->displayPackageLabel() ?? 'Admission Fee Package';
+                $structureName = trim((string) ($admStruct?->structure_name ?? 'Admission Fee'));
                 if (!empty($catInfo['head_details'])) {
                     $headNames = array_map(fn (array $hd): string => $hd['head_name'], $catInfo['head_details']);
-                    $p->report_fee_label = "Admission Fee Package — {$structureName} (" . implode(', ', $headNames) . ')';
+                    $p->report_fee_label = "{$pkgLabel} — {$structureName} (" . implode(', ', $headNames) . ')';
                 } else {
-                    $p->report_fee_label = "Admission Fee Package — {$structureName} (No active heads matched)";
-                    $p->report_category_names = ['Admission Fee Package'];
+                    $p->report_fee_label = "{$pkgLabel} — {$structureName} (No active heads matched)";
+                    $p->report_category_names = [$pkgLabel];
                 }
             } else {
                 $p->report_fee_label = (string) ($p->invoice?->feeSetup?->category?->name ?? 'Fee');

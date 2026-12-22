@@ -1382,6 +1382,11 @@ class AdmissionFeeUiAndRbacTest extends TestCase
         $this->assertEquals('1200.00', bcadd((string) $inv2->due_amount, '0.00', 2));
         $this->assertEquals('0.00', bcadd((string) $heads2['Monthly Tuition Fee (January)']->allocated_paid_amount, '0.00', 2));
         $this->assertEquals('570.00', bcadd((string) $heads2['Monthly Tuition Fee (January)']->due_amount, '0.00', 2));
+        // Option 2A waterfall (sort_order ASC): Admission Fee (800 due) absorbs 600.00 first, Session Fee stays 0.00
+        $this->assertEquals('600.00', bcadd((string) $heads2['Admission Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('200.00', bcadd((string) $heads2['Admission Fee']->due_amount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $heads2['Session Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('430.00', bcadd((string) $heads2['Session Fee']->due_amount, '0.00', 2));
         $nonTuitionPaidSum = bcadd(
             (string) $heads2['Admission Fee']->allocated_paid_amount,
             (string) $heads2['Session Fee']->allocated_paid_amount,

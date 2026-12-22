@@ -135,6 +135,7 @@ class AdmissionFeeStructureController extends Controller
                     }
                 },
             ],
+            'structure_type' => 'nullable|in:new_admission,promoted',
             'status' => 'nullable|in:Active,Inactive,Archived',
             'search' => 'nullable|string|max:120',
         ]);
@@ -290,6 +291,39 @@ class AdmissionFeeStructureController extends Controller
             ]);
         } catch (ModelNotFoundException) {
             return response()->json(['success' => false, 'message' => 'Admission Fee Structure not found.'], 404);
+        } catch (ValidationException $e) {
+            return $this->validationErrorJson($e);
+        }
+    }
+
+    /**
+     * Clone a New Admission structure into a Promoted / Session Fee structure excluding Admission Fee.
+     */
+    public function clonePromoted(Request $request, int $id): JsonResponse
+    {
+        $actor = $this->authorizeStructureAdmin();
+        if (!$this->admissionSchemaReady()) {
+            return $this->pendingSchemaJsonResponse();
+        }
+
+        $options = $request->validate([
+            'structure_name' => 'nullable|string|max:150',
+            'status' => 'nullable|in:Active,Inactive',
+            'replace_active' => 'nullable|boolean',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        try {
+            $cloned = $this->structureService->cloneToPromoted($id, (int) $actor->id, $options);
+            $hydrated = $this->structureService->findStructure((int) $cloned->id);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Cloned Promoted / Session Fee structure '{$hydrated->structure_name}' (v{$hydrated->version}) successfully (Admission Fee excluded).",
+                'structure' => $this->formatStructureDto($hydrated),
+            ], 201);
+        } catch (ModelNotFoundException) {
+            return response()->json(['success' => false, 'message' => 'Source Admission Fee Structure not found.'], 404);
         } catch (ValidationException $e) {
             return $this->validationErrorJson($e);
         }
@@ -464,6 +498,7 @@ class AdmissionFeeStructureController extends Controller
             'branch_id' => 'required|integer|exists:branches,id',
             'class_id' => 'required|integer|exists:classes,id',
             'session_year_id' => 'nullable|integer|exists:session_years,id',
+            'structure_type' => 'nullable|in:new_admission,promoted',
             'structure_name' => 'required|string|max:150',
             'status' => 'nullable|in:Active,Inactive',
             'replace_active' => 'nullable|boolean',
@@ -500,6 +535,7 @@ class AdmissionFeeStructureController extends Controller
             'branch_id' => (int) $raw['branch_id'],
             'class_id' => (int) $raw['class_id'],
             'session_year_id' => !empty($raw['session_year_id']) ? (int) $raw['session_year_id'] : null,
+            'structure_type' => (string) ($raw['structure_type'] ?? AdmissionFeeStructure::TYPE_NEW_ADMISSION),
             'structure_name' => trim((string) $raw['structure_name']),
             'status' => (string) ($raw['status'] ?? AdmissionFeeStructureService::STATUS_ACTIVE),
             'replace_active' => (bool) ($raw['replace_active'] ?? false),
@@ -553,6 +589,9 @@ class AdmissionFeeStructureController extends Controller
             'session_year_id' => $structure->session_year_id ? (int) $structure->session_year_id : null,
             'session_name' => $structure->session_year_id ? (string) ($structure->sessionYear?->session_name ?? 'N/A') : 'All Sessions',
             'is_all_time' => $structure->session_year_id === null,
+            'structure_type' => (string) ($structure->structure_type ?? AdmissionFeeStructure::TYPE_NEW_ADMISSION),
+            'type_label' => $structure->displayShortTypeLabel(),
+            'package_label' => $structure->displayPackageLabel(),
             'structure_name' => (string) $structure->structure_name,
             'version' => (int) $structure->version,
             'status' => (string) $structure->status,

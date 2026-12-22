@@ -33,6 +33,7 @@
              branch_id: @js((string) ($filters['branch_id'] ?? '')),
              class_id: @js((string) ($filters['class_id'] ?? '')),
              session_year_id: @js((string) ($filters['session_year_id'] ?? '')),
+             structure_type: @js((string) ($filters['structure_type'] ?? '')),
              status: @js((string) ($filters['status'] ?? '')),
              search: @js((string) ($filters['search'] ?? ''))
          },
@@ -55,6 +56,10 @@
              formStatuses: [
                  { id: 'Active', name: 'Active' },
                  { id: 'Inactive', name: 'Inactive' }
+             ],
+             structureTypes: [
+                 { id: 'new_admission', name: 'New Admission' },
+                 { id: 'promoted', name: 'Promoted / Session Fee' }
              ]
          }
      })">
@@ -69,7 +74,7 @@
                 Admission Fee Structures
             </h1>
             <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">
-                Configure versioned multi-head all-time or session-scoped admission fee packages by branch and class.
+                Configure versioned multi-head New Admission and Promoted / Session Fee packages by branch, class, and session.
             </p>
         </div>
 
@@ -105,6 +110,28 @@
             </div>
         </div>
     @endif
+
+    <!-- Structure Type Segmented Tabs (Option 1A) -->
+    <div class="mb-4 inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-gray-100 dark:border-white/[0.06] bg-white dark:bg-themeNavy p-1.5 shadow-sm">
+        <button type="button"
+                @click="setStructureTypeTab('')"
+                :class="filters.structure_type === '' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
+            All Packages
+        </button>
+        <button type="button"
+                @click="setStructureTypeTab('new_admission')"
+                :class="filters.structure_type === 'new_admission' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
+            New Admission
+        </button>
+        <button type="button"
+                @click="setStructureTypeTab('promoted')"
+                :class="filters.structure_type === 'promoted' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
+            Promoted / Session Fee
+        </button>
+    </div>
 
     <!-- Filter Card (AGENTS.md Rule 7 Custom Alpine Dropdowns) -->
     <div class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm">
@@ -278,7 +305,12 @@
                     <template x-for="st in structures" :key="'st-' + st.id">
                         <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
                             <td class="py-0 px-0">
-                                <div class="text-sm font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap" x-text="st.structure_name"></div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-sm font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap" x-text="st.structure_name"></span>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider whitespace-nowrap"
+                                          :class="st.structure_type === 'promoted' ? 'bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen border border-emerald-200/70 dark:border-themeGreen/30' : 'bg-indigo-50 dark:bg-themeBlue/15 text-themeBlue border border-indigo-200/70 dark:border-themeBlue/30'"
+                                          x-text="st.structure_type === 'promoted' ? 'Promoted / Session' : 'New Admission'"></span>
+                                </div>
                                 <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5 whitespace-nowrap">
                                     <span x-text="st.branch_name"></span>
                                     <span class="mx-1 text-gray-300 dark:text-gray-600">&middot;</span>
@@ -328,6 +360,16 @@
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
                                         </svg>
                                     </button>
+
+                                    <!-- Clone to Promoted / Session Fee (1-click Option 1A) -->
+                                    <template x-if="st.structure_type !== 'promoted'">
+                                        <button type="button"
+                                                @click="openCloneModal(st)"
+                                                class="px-2.5 h-8 rounded-lg bg-sky-50 hover:bg-themeBlue text-themeBlue hover:text-white border border-sky-200 dark:bg-themeBlue/15 dark:border-themeBlue/30 text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap"
+                                                title="Clone to Promoted / Session Fee (excludes Admission Fee)">
+                                            Clone to Promoted
+                                        </button>
+                                    </template>
 
                                     <!-- Activate -->
                                     <template x-if="st.status !== 'Active'">
@@ -465,15 +507,35 @@
                     <span x-show="isEditMode" x-cloak x-text="'Editing publishes immutable Version v' + nextVersionNumber + ' for future admissions only. Past invoices and receipts remain unaffected.'"></span>
                 </div>
 
-                <!-- Package Title, Status & Tuition Settings -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div class="sm:col-span-2">
-                        <label class="block text-[10px] font-black tracking-widest text-gray-550 dark:text-gray-400 uppercase mb-1.5">Structure Package Name *</label>
-                        <input type="text" x-model.trim="form.structure_name" placeholder="e.g. Play Admission Fee" class="w-full h-11 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-800 dark:text-white focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all" required>
+                <!-- Package Type, Title, Status -->
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                    <div class="sm:col-span-4 relative" @click.away="if (activeModalDropdown === 'type') activeModalDropdown = null">
+                        <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5">Package Type *</label>
+                        <button type="button"
+                                :disabled="isEditMode"
+                                @click="if (!isEditMode) activeModalDropdown = (activeModalDropdown === 'type' ? null : 'type')"
+                                :class="isEditMode ? 'opacity-60 cursor-not-allowed' : ''"
+                                class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                            <span class="truncate" x-text="optionLabel('structureTypes', form.structure_type, 'New Admission')"></span>
+                            <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
+                        <div x-show="activeModalDropdown === 'type'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1">
+                            <template x-for="opt in options.structureTypes" :key="'mtp-' + opt.id">
+                                <button type="button" @click="form.structure_type = opt.id; activeModalDropdown = null" :class="form.structure_type === opt.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                    <span x-text="opt.name"></span>
+                                    <template x-if="form.structure_type === opt.id"><svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></template>
+                                </button>
+                            </template>
+                        </div>
                     </div>
 
-                    <div class="relative" @click.away="if (activeModalDropdown === 'status') activeModalDropdown = null">
-                        <label class="block text-[10px] font-black tracking-widest text-gray-550 dark:text-gray-400 uppercase mb-1.5">Status *</label>
+                    <div class="sm:col-span-5">
+                        <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5">Structure Package Name *</label>
+                        <input type="text" x-model.trim="form.structure_name" placeholder="e.g. Play Admission Fee or Play Session Fee" class="w-full h-11 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-800 dark:text-white focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all" required>
+                    </div>
+
+                    <div class="sm:col-span-3 relative" @click.away="if (activeModalDropdown === 'status') activeModalDropdown = null">
+                        <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5">Status *</label>
                         <button type="button" @click="activeModalDropdown = (activeModalDropdown === 'status' ? null : 'status')" class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
                             <span x-text="form.status"></span>
                             <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
@@ -717,6 +779,65 @@
         </div>
     </div>
 
+    <!-- Clone to Promoted / Session Fee Modal (Teleported Glassmorphic Modal, Option 1A) -->
+    <template x-teleport="body">
+        <div x-show="cloneModalOpen"
+             x-cloak
+             @keydown.escape.window="if (cloneModalOpen && !isCloning) closeCloneModal()"
+             class="!m-0 fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center bg-themeDark/50 backdrop-blur-md p-4">
+            <div @click.away="if (!isCloning) closeCloneModal()"
+                 class="bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl w-full max-w-lg overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex items-start justify-between gap-4">
+                    <div>
+                        <h3 class="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider">Clone to Promoted / Session Fee</h3>
+                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5"
+                           x-text="cloneSource ? ('From ' + cloneSource.structure_name + ' (v' + cloneSource.version + ') · Admission Fee excluded automatically') : ''"></p>
+                    </div>
+                    <button type="button" @click="closeCloneModal()" :disabled="isCloning" class="h-8 w-8 rounded-xl border border-gray-200 dark:border-white/[0.08] flex items-center justify-center text-gray-400 hover:text-rose-500 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitCloneModal()" class="p-6 space-y-4">
+                    <div x-show="cloneError !== ''" x-cloak class="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-300" x-text="cloneError"></div>
+
+                    <div class="rounded-2xl border border-emerald-200/70 dark:border-themeGreen/25 bg-emerald-50/60 dark:bg-themeGreen/10 px-4 py-3 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                        All non-admission heads (including Monthly Tuition, Session, Sports, Cultural, and Development charges) are copied in exact <span class="font-mono font-black">sort_order</span> sequence. Any <strong class="text-themeGreen">Admission Fee</strong> head is excluded automatically.
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5">Promoted Package Name *</label>
+                        <input type="text" x-model.trim="cloneForm.structure_name" maxlength="150" required
+                               class="w-full h-11 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    </div>
+
+                    <div class="space-y-2.5 pt-1">
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-200">
+                            <input type="checkbox" x-model="cloneForm.activate_now" class="w-4 h-4 rounded border-gray-300 text-themeGreen focus:ring-themeGreen">
+                            <span>Activate immediately for promoted students</span>
+                        </label>
+                        <label x-show="cloneForm.activate_now" class="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-300">
+                            <input type="checkbox" x-model="cloneForm.replace_active" class="w-4 h-4 rounded border-gray-300 text-themeBlue focus:ring-themeBlue">
+                            <span>Replace any existing Active Promoted structure in this scope</span>
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 dark:border-white/[0.06]">
+                        <button type="button" @click="closeCloneModal()" :disabled="isCloning"
+                                class="h-11 px-5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-black uppercase tracking-wider transition-all">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="isCloning"
+                                class="h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-widest shadow-md hover:shadow-lg transition-all disabled:opacity-60">
+                            <span x-show="!isCloning">Clone Package</span>
+                            <span x-show="isCloning" x-cloak>Cloning...</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </template>
+
 </div>
 @endsection
 
@@ -734,6 +855,15 @@
             activeHeadDropdown: null,
             quickViewModalOpen: false,
             quickViewItem: null,
+            cloneModalOpen: false,
+            cloneSource: null,
+            isCloning: false,
+            cloneError: '',
+            cloneForm: {
+                structure_name: '',
+                activate_now: true,
+                replace_active: false
+            },
             isLoading: false,
             modalOpen: false,
             isEditMode: false,
@@ -745,6 +875,7 @@
                 branch_id: '',
                 class_id: '',
                 session_year_id: '',
+                structure_type: 'new_admission',
                 structure_name: '',
                 status: 'Active',
                 replace_active: true,
@@ -752,6 +883,64 @@
                 tuition_month_number: '1',
                 notes: '',
                 items: []
+            },
+
+            setStructureTypeTab(type) {
+                this.filters.structure_type = String(type || '');
+                this.fetchStructures();
+            },
+
+            openCloneModal(st) {
+                if (!this.schemaReady || !st) return;
+                this.cloneSource = st;
+                this.cloneError = '';
+                let suggested = String(st.structure_name || '').trim();
+                if (/admission fee/i.test(suggested)) {
+                    suggested = suggested.replace(/admission fee/i, 'Session Fee');
+                } else if (/admission/i.test(suggested)) {
+                    suggested = suggested.replace(/admission/i, 'Session Fee');
+                } else {
+                    suggested = `${suggested} (Promoted / Session Fee)`;
+                }
+                this.cloneForm = {
+                    structure_name: suggested.slice(0, 150),
+                    activate_now: true,
+                    replace_active: false
+                };
+                this.cloneModalOpen = true;
+                document.body.classList.add('overflow-hidden');
+            },
+
+            closeCloneModal() {
+                this.cloneModalOpen = false;
+                this.cloneSource = null;
+                this.cloneError = '';
+                document.body.classList.remove('overflow-hidden');
+            },
+
+            async submitCloneModal() {
+                if (this.isCloning || !this.cloneSource) return;
+                this.cloneError = '';
+                this.isCloning = true;
+                try {
+                    const res = await axios.post(`${config.urls.base}/${this.cloneSource.id}/clone-promoted`, {
+                        structure_name: this.cloneForm.structure_name,
+                        status: this.cloneForm.activate_now ? 'Active' : 'Inactive',
+                        replace_active: Boolean(this.cloneForm.replace_active)
+                    }, { headers: { 'Accept': 'application/json' } });
+
+                    this.closeCloneModal();
+                    if (typeof showSuccess === 'function') {
+                        await showSuccess(res.data.message || 'Promoted / Session Fee package cloned successfully.');
+                    } else if (typeof showAlert === 'function') {
+                        await showAlert(res.data.message || 'Promoted / Session Fee package cloned successfully.', 'Success');
+                    }
+                    await this.fetchStructures();
+                } catch (err) {
+                    this.cloneError = err?.response?.data?.message || 'Unable to clone structure to Promoted / Session Fee.';
+                } finally {
+                    this.isCloning = false;
+                }
             },
 
             toggleFilterDropdown(name) {
@@ -840,6 +1029,7 @@
                     branch_id: this.filters.branch_id || '',
                     class_id: this.filters.class_id || '',
                     session_year_id: this.filters.session_year_id && this.filters.session_year_id !== 'all_time' ? this.filters.session_year_id : '',
+                    structure_type: this.filters.structure_type || 'new_admission',
                     structure_name: '',
                     status: 'Active',
                     replace_active: true,
@@ -863,6 +1053,7 @@
                     branch_id: String(st.branch_id),
                     class_id: String(st.class_id),
                     session_year_id: st.session_year_id ? String(st.session_year_id) : '',
+                    structure_type: st.structure_type || 'new_admission',
                     structure_name: st.structure_name,
                     status: st.status === 'Archived' ? 'Active' : st.status,
                     replace_active: true,
@@ -922,7 +1113,7 @@
             },
 
             resetFilters() {
-                this.filters = { branch_id: '', class_id: '', session_year_id: '', status: '', search: '' };
+                this.filters = { branch_id: '', class_id: '', session_year_id: '', structure_type: '', status: '', search: '' };
                 this.fetchStructures();
             },
 
@@ -949,6 +1140,7 @@
                         branch_id: parseInt(this.form.branch_id, 10),
                         class_id: parseInt(this.form.class_id, 10),
                         session_year_id: this.form.session_year_id ? parseInt(this.form.session_year_id, 10) : null,
+                        structure_type: this.form.structure_type || 'new_admission',
                         structure_name: this.form.structure_name,
                         status: this.form.status,
                         replace_active: Boolean(this.form.replace_active),

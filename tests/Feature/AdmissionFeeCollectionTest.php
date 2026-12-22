@@ -237,12 +237,12 @@ class AdmissionFeeCollectionTest extends TestCase
         $this->assertEquals('1000.00', $heads[2]->due_amount);
     }
 
-    public function test_lump_sum_proportional_split_uses_exact_bcmod_remainder_and_settles_on_second_installment(): void
+    public function test_lump_sum_waterfall_split_allocates_in_sort_order_and_settles_on_second_installment(): void
     {
         $student = $this->createStudent('STD-4A-PROP');
         $invoice = $this->createAdmissionInvoiceForStudent($student);
 
-        // First partial payment: 1000.00 across three equal 1000.00 due heads => 333.34, 333.33, 333.33
+        // Option 2A waterfall: 1000.00 across three sequential 1000.00 due heads => 1000.00, 0.00, 0.00
         $res1 = $this->collectionService->collectSinglePayment($invoice->id, [
             'pay_amount' => '1000.00',
             'payment_method' => 'bKash',
@@ -251,12 +251,12 @@ class AdmissionFeeCollectionTest extends TestCase
 
         $this->assertTrue($res1['success']);
         $heads = $res1['head_allocations'];
-        $this->assertEquals('333.34', $heads[0]->allocated_paid_amount);
-        $this->assertEquals('666.66', $heads[0]->due_amount);
-        $this->assertEquals('333.33', $heads[1]->allocated_paid_amount);
-        $this->assertEquals('666.67', $heads[1]->due_amount);
-        $this->assertEquals('333.33', $heads[2]->allocated_paid_amount);
-        $this->assertEquals('666.67', $heads[2]->due_amount);
+        $this->assertEquals('1000.00', $heads[0]->allocated_paid_amount);
+        $this->assertEquals('0.00', $heads[0]->due_amount);
+        $this->assertEquals('0.00', $heads[1]->allocated_paid_amount);
+        $this->assertEquals('1000.00', $heads[1]->due_amount);
+        $this->assertEquals('0.00', $heads[2]->allocated_paid_amount);
+        $this->assertEquals('1000.00', $heads[2]->due_amount);
 
         // Second settlement payment: remaining 2000.00
         $res2 = $this->collectionService->collectSinglePayment($invoice->id, [

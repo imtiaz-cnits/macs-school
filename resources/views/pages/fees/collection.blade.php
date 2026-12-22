@@ -488,8 +488,14 @@
                                         $invCategoryId = $inv->feeSetup->fee_category_id ?? '';
                                         $invSessionId = (string) ($inv->resolved_session_year_id ?? $inv->session_year_id ?? '');
                                         $invSessionName = (string) ($inv->resolved_session_name ?? '');
+                                        $admPkgLabel = $isAdmInv
+                                            ? ($inv->prepared_package_label ?? ($inv->admissionFeeStructure?->displayPackageLabel() ?? 'Admission Fee Package'))
+                                            : '';
+                                        $admStructType = $isAdmInv
+                                            ? ($inv->prepared_structure_type ?? ($inv->admissionFeeStructure?->structure_type ?? 'new_admission'))
+                                            : 'new_admission';
                                         $invTitle = $isAdmInv
-                                            ? ('Admission Fee Package — ' . ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
+                                            ? ($admPkgLabel . ' — ' . ($inv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
                                             : ($inv->feeSetup?->category?->name ?? 'Fee Payment');
                                     @endphp
                                     <tr id="inv-row-{{ $inv->id }}"
@@ -514,7 +520,7 @@
                                                         <span x-show="String(activeSessionTab) === 'all'" class="inline-flex items-center px-2 py-0.5 bg-gray-100 dark:bg-themeDark border border-gray-200 dark:border-white/[0.08] text-gray-600 dark:text-gray-300 text-[9px] font-mono font-black uppercase tracking-wider rounded-lg whitespace-nowrap">{{ $invSessionName }}</span>
                                                     @endif
                                                     @if($isAdmInv)
-                                                        <span class="inline-flex items-center px-2 py-0.5 bg-indigo-50 dark:bg-themeBlue/15 border border-indigo-100 dark:border-themeBlue/30 text-themeBlue text-[9px] font-black uppercase tracking-wider rounded-lg whitespace-nowrap">Admission</span>
+                                                        <span class="inline-flex items-center px-2 py-0.5 {{ $admStructType === 'promoted' ? 'bg-emerald-50 dark:bg-themeGreen/15 border-emerald-200 dark:border-themeGreen/30 text-themeGreen' : 'bg-indigo-50 dark:bg-themeBlue/15 border-indigo-100 dark:border-themeBlue/30 text-themeBlue' }} border text-[9px] font-black uppercase tracking-wider rounded-lg whitespace-nowrap">{{ $admStructType === 'promoted' ? 'Session Fee' : 'Admission' }}</span>
                                                     @elseif($hasLateFine)
                                                         <span title="{{ $fineReason ?: 'Late payment fine' }}" class="inline-flex items-center px-2 py-0.5 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[9px] font-black uppercase tracking-wider rounded-lg whitespace-nowrap">
                                                             + ৳{{ number_format((float) $fineAmountStr, 2) }} Late Fine &bull; {{ $fineSource === 'auto' ? 'Auto' : 'Manual' }}
@@ -580,6 +586,8 @@
                                                             data-admission-invoice="{{ json_encode([
                                                                 'invoice_id' => $inv->id,
                                                                 'invoice_no' => $inv->invoice_no,
+                                                                'structure_type' => $admStructType,
+                                                                'package_label' => $admPkgLabel,
                                                                 'structure_name' => $inv->prepared_structure_name ?? ($invTitle ?: 'Admission Fee Package'),
                                                                 'due_amount' => bcadd((string) $inv->due_amount, '0.00', 2),
                                                                 'heads' => $inv->prepared_admission_heads ?? [],
@@ -631,8 +639,9 @@
                                     @forelse($settledInvoices as $sInv)
                                         @php
                                             $sIsAdm = method_exists($sInv, 'isAdmissionInvoice') && $sInv->isAdmissionInvoice();
+                                            $sPkgLabel = $sIsAdm ? ($sInv->admissionFeeStructure?->displayPackageLabel() ?? 'Admission Fee Package') : '';
                                             $sTitle = $sIsAdm
-                                                ? ('Admission Fee Package — ' . ($sInv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
+                                                ? ($sPkgLabel . ' — ' . ($sInv->admissionFeeStructure->structure_name ?? 'Admission Fee'))
                                                 : ($sInv->feeSetup?->category?->name ?? 'Fee Payment');
                                             $sSessionId = (string) ($sInv->resolved_session_year_id ?? $sInv->session_year_id ?? '');
                                             $sSessionName = (string) ($sInv->resolved_session_name ?? '');
@@ -787,8 +796,9 @@
                                             @foreach($payments as $p)
                                                 @php
                                                     $isAdmItem = $p->invoice && $p->invoice->isAdmissionInvoice();
+                                                    $itemPkgLabel = $isAdmItem ? ($p->invoice->admissionFeeStructure?->displayPackageLabel() ?? 'Admission Fee Package') : '';
                                                     $itemTitle = $isAdmItem
-                                                        ? ('Admission Fee Package — ' . ($p->invoice->admissionFeeStructure->structure_name ?? 'Admission Fee'))
+                                                        ? ($itemPkgLabel . ' — ' . ($p->invoice->admissionFeeStructure->structure_name ?? 'Admission Fee'))
                                                         : ($p->invoice->feeSetup->category->name ?? 'Fee Payment');
                                                     $isItemReversed = $p->isReversed();
                                                 @endphp
@@ -1549,7 +1559,15 @@
     <div class="bg-white dark:bg-themeNavy w-full max-w-4xl max-h-[94vh] flex flex-col rounded-3xl shadow-2xl border border-gray-100 dark:border-white/[0.08] overflow-hidden" @click.away="!isSubmitting && close()">
         <div class="px-6 py-3.5 border-b border-gray-100 dark:border-white/[0.06] flex items-center justify-between gap-4 flex-shrink-0">
             <div>
-                <h3 class="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider">Collect Admission Fee</h3>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider"
+                        x-text="structureType === 'promoted' ? 'Collect Session & Annual Fee' : 'Collect Admission Fee'"></h3>
+                    <span x-show="isPartialInstallment"
+                          x-cloak
+                          class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-500/20 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                        Partial Installment
+                    </span>
+                </div>
                 <p class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-0.5">
                     <span class="font-mono font-black text-themeBlue" x-text="invoiceNo"></span>
                     <span class="mx-1.5 text-gray-300 dark:text-gray-700">|</span>
@@ -1679,9 +1697,40 @@
                            class="w-full h-10 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 text-base font-mono font-black text-themeGreen transition-all">
                     <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400"
                        x-text="(hasTuitionHead && !includeTuitionInAutoSplit && pendingTuitionDuePaisa > 0)
-                           ? ('Monthly Tuition Fee (৳' + formatMoney(pendingTuitionDuePaisa) + ' due) is excluded — Auto Split allocates across pending non-tuition admission heads only.')
-                           : 'Auto Split allocates your paying amount accurately across pending admission heads in package sequence order.'">
+                           ? ('Monthly Tuition Fee (৳' + formatMoney(pendingTuitionDuePaisa) + ' due) is excluded — Auto Split settles non-tuition heads sequentially in sort_order.')
+                           : 'Auto Split settles pending fee heads sequentially in package sort_order (waterfall). You may collect a partial installment and pay the rest later.'">
                     </p>
+                </div>
+
+                <!-- Live Waterfall Allocation Preview (Option 2A) -->
+                <div x-show="waterfallPreviewRows.length > 0"
+                     x-cloak
+                     class="rounded-2xl border border-gray-100 dark:border-white/[0.08] bg-white dark:bg-themeNavy overflow-hidden">
+                    <div class="px-3.5 py-2 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/70 dark:bg-themeDark/50 flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-[10px] font-black uppercase tracking-widest text-gray-600 dark:text-gray-300">Live Waterfall Allocation Preview (sort_order)</span>
+                        <span class="text-[10px] font-mono font-bold text-gray-500 dark:text-gray-400"
+                              x-text="waterfallPreviewRows.filter(r => r.status === 'Settled').length + ' settled · ' + waterfallPreviewRows.filter(r => r.status === 'Partial').length + ' partial · ' + waterfallPreviewRows.filter(r => r.status === 'Unpaid').length + ' unpaid'"></span>
+                    </div>
+                    <div class="max-h-44 overflow-y-auto divide-y divide-gray-100 dark:divide-white/[0.06]">
+                        <template x-for="row in waterfallPreviewRows" :key="'wf-' + row.id">
+                            <div class="px-3.5 py-1.5 flex items-center justify-between gap-3 text-xs">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="font-mono text-[10px] font-bold text-gray-400 w-6 flex-shrink-0" x-text="'#' + row.sort_order"></span>
+                                    <span class="font-semibold text-gray-800 dark:text-gray-200 truncate" x-text="row.head_name"></span>
+                                    <span x-show="row.excluded" class="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-[9px] font-black uppercase text-gray-500">Excluded</span>
+                                </div>
+                                <div class="flex items-center gap-3 flex-shrink-0 font-mono">
+                                    <span class="text-[11px] text-gray-500 dark:text-gray-400" x-text="'Due ৳' + formatMoney(row.duePaisa)"></span>
+                                    <span class="text-[11px] font-black w-20 text-right"
+                                          :class="row.payPaisa > 0 ? 'text-themeGreen' : 'text-gray-400'"
+                                          x-text="'৳' + formatMoney(row.payPaisa)"></span>
+                                    <span class="w-16 text-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider font-sans"
+                                          :class="row.status === 'Settled' ? 'bg-emerald-100 dark:bg-themeGreen/20 text-themeGreen' : (row.status === 'Partial' ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400')"
+                                          x-text="row.status"></span>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
                 </div>
 
                 <!-- Monthly Tuition Fee Select / Unselect Option in Auto Split -->
@@ -3040,6 +3089,8 @@
             includeTuitionInAutoSplit: true,
             invoiceId: null,
             invoiceNo: '',
+            structureType: 'new_admission',
+            packageLabel: 'Admission Fee Package',
             structureName: 'Admission Fee Package',
             totalDueAmount: '0.00',
             lumpAmount: '0.00',
@@ -3174,10 +3225,53 @@
                 return this.heads.reduce((sum, h) => sum + Math.max(0, this.toPaisa(h.pay_input)), 0);
             },
 
+            get isPartialInstallment() {
+                return this.payingTotalPaisa > 0 && this.payingTotalPaisa < this.effectiveDuePaisa;
+            },
+
+            get waterfallPreviewRows() {
+                if (this.allocationMode !== 'lump_sum') return [];
+                let remaining = Math.max(0, this.toPaisa(this.lumpAmount));
+                const sorted = [...this.heads].sort((a, b) => {
+                    const orderDiff = (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+                    return orderDiff !== 0 ? orderDiff : (Number(a.id) - Number(b.id));
+                });
+
+                return sorted
+                    .map((h) => {
+                        const duePaisa = this.effectiveHeadDuePaisa(h);
+                        if (duePaisa <= 0) return null;
+                        const excluded = Boolean(h.is_tuition_head) && !this.includeTuitionInAutoSplit;
+                        let payPaisa = 0;
+                        if (!excluded && remaining > 0) {
+                            payPaisa = Math.min(remaining, duePaisa);
+                            remaining -= payPaisa;
+                        }
+                        let status = 'Unpaid';
+                        if (payPaisa >= duePaisa) {
+                            status = 'Settled';
+                        } else if (payPaisa > 0) {
+                            status = 'Partial';
+                        }
+                        return {
+                            id: h.id,
+                            sort_order: Number(h.sort_order) || 0,
+                            head_name: h.head_name,
+                            duePaisa,
+                            payPaisa,
+                            excluded,
+                            status
+                        };
+                    })
+                    .filter(Boolean);
+            },
+
             open(detail) {
                 this.invoiceId = detail.invoice_id || null;
                 this.invoiceNo = detail.invoice_no || '';
-                this.structureName = detail.structure_name || 'Admission Fee Package';
+                this.structureType = detail.structure_type || 'new_admission';
+                this.packageLabel = detail.package_label || (this.structureType === 'promoted' ? 'Session & Annual Fee Package' : 'Admission Fee Package');
+                this.structureName = detail.structure_name || this.packageLabel;
                 this.totalDueAmount = detail.due_amount || '0.00';
                 this.directDiscountInput = '';
                 this.discountReason = '';

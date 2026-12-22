@@ -15,8 +15,9 @@ class FeeInvoice extends Model
     use HasFactory, LogsUserActivity;
 
     public const ADMISSION_INVOICE_PREFIX = 'INV-ADM-';
-    public const ADMISSION_INVOICE_PATTERN = '/^INV-ADM-(?:S\d+-)?(\d{4})(0[1-9]|1[0-2])-\d+(?:-V\d+)?$/i';
-    private const ANY_YEAR_MONTH_INVOICE_PATTERN = '/^INV-(?:ADM-(?:S\d+-)?)?(\d{4})(0[1-9]|1[0-2])-/i';
+    public const SESSION_INVOICE_PREFIX = 'INV-SES-';
+    public const ADMISSION_INVOICE_PATTERN = '/^INV-(?:ADM|SES)-(?:S\d+-)?(\d{4})(0[1-9]|1[0-2])-\d+(?:-V\d+)?$/i';
+    private const ANY_YEAR_MONTH_INVOICE_PATTERN = '/^INV-(?:(?:ADM|SES)-(?:S\d+-)?)?(\d{4})(0[1-9]|1[0-2])-/i';
 
     /**
      * Note: `admission_active_scope` is a MySQL virtual generated column and must never be fillable.
@@ -228,12 +229,18 @@ class FeeInvoice extends Model
     }
 
     /**
-     * Determine whether the invoice number follows the canonical Admission Invoice prefix (`INV-ADM-`).
+     * Determine whether the invoice number follows a canonical package prefix (`INV-ADM-` or `INV-SES-`).
      */
     public function isAdmissionInvoiceNumber(): bool
     {
-        return !empty($this->invoice_no)
-            && str_starts_with(strtoupper((string) $this->invoice_no), self::ADMISSION_INVOICE_PREFIX);
+        if (empty($this->invoice_no)) {
+            return false;
+        }
+
+        $upper = strtoupper((string) $this->invoice_no);
+
+        return str_starts_with($upper, self::ADMISSION_INVOICE_PREFIX)
+            || str_starts_with($upper, self::SESSION_INVOICE_PREFIX);
     }
 
     /**

@@ -1032,14 +1032,20 @@
                         let headsBreakdownRow = '';
 
                         if (isAdmInv) {
-                            const admTitle = esc(inv.display_title || ('Admission Fee Package — ' + (inv.structure_name || 'Admission Fee')));
+                            const isPromotedPkg = inv.structure_type === 'promoted';
+                            const defaultPkgLabel = isPromotedPkg ? 'Session & Annual Fee Package' : 'Admission Fee Package';
+                            const admTitle = esc(inv.display_title || (defaultPkgLabel + ' — ' + (inv.structure_name || 'Fee Package')));
+                            const badgeCls = isPromotedPkg
+                                ? 'bg-emerald-50 dark:bg-themeGreen/20 text-themeGreen'
+                                : 'bg-indigo-50 dark:bg-themeBlue/20 text-themeBlue';
+                            const badgeText = isPromotedPkg ? 'Session Fee' : 'Admission';
                             const toggleBtn = preparedHeads.length > 0
                                 ? `<button type="button" onclick="window.toggleAdmissionHeadsRow(${inv.id})" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md bg-themeBlue/10 text-themeBlue hover:bg-themeBlue hover:text-white transition-colors">Head Breakdown (${preparedHeads.length})</button>`
                                 : '';
                             feeDetails = `
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <span>${admTitle}</span>
-                                    <span class="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md bg-indigo-50 dark:bg-themeBlue/20 text-themeBlue">Admission</span>
+                                    <span class="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-md ${badgeCls}">${badgeText}</span>
                                 </div>
                                 ${toggleBtn}
                             `;

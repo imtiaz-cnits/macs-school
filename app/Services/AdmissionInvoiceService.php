@@ -14,6 +14,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -113,28 +114,49 @@ class AdmissionInvoiceService
             $legacyInvoices->load('feeSetup.category');
         }
 
+        $resolvedType = $this->resolveStructureType($lockedStudent, $options);
+
         $activeStructure = $this->structureService->resolveActiveStructure(
             (int) $lockedStudent->branch_id,
             (int) $lockedStudent->class_id,
             (int) $lockedStudent->session_year_id,
-            lockForUpdate: true
+            lockForUpdate: true,
+            structureType: $resolvedType
         );
 
         if (!$activeStructure) {
+            $typeLabel = $resolvedType === AdmissionFeeStructure::TYPE_PROMOTED
+                ? 'Promoted / Session Fee Structure'
+                : 'Admission Fee Structure';
+
             return $this->handleMissingStructureOrPendingSchema(
                 $lockedStudent,
                 $resolvedActorId,
-                $fallbackToLegacy,
+                $resolvedType === AdmissionFeeStructure::TYPE_NEW_ADMISSION ? $fallbackToLegacy : false,
                 $hasNonZeroDiscount,
-                "No active Admission Fee Structure found for Branch ID {$lockedStudent->branch_id}, Class ID {$lockedStudent->class_id}, Session ID {$lockedStudent->session_year_id}."
+                "No active {$typeLabel} found for Branch ID {$lockedStudent->branch_id}, Class ID {$lockedStudent->class_id}, Session ID {$lockedStudent->session_year_id}."
             );
         }
 
         $this->assertNoDuplicateActiveAdmissionInvoice($lockedStudent, $lockedInvoices);
-        $this->assertNoActiveLegacyAdmissionOverlap($lockedStudent, $legacyInvoices);
-        $this->assertNoMonthlyFirstTuitionConflict($lockedStudent, $activeStructure, $legacyInvoices);
+        if ($resolvedType === AdmissionFeeStructure::TYPE_NEW_ADMISSION) {
+            $this->assertNoActiveLegacyAdmissionOverlap($lockedStudent, $legacyInvoices);
+        }
 
-        $calculation = $this->calculateAllocations($activeStructure, $discountType, $discountValue);
+        $excludeTuitionHeads = false;
+        $unpaidMonthlyToCancel = collect();
+        $reconciliationNote = null;
+
+        if ($resolvedType === AdmissionFeeStructure::TYPE_PROMOTED) {
+            $reconciliation = $this->reconcilePromotedFirstTuition($lockedStudent, $activeStructure, $legacyInvoices);
+            $excludeTuitionHeads = $reconciliation['exclude_tuition_heads'];
+            $unpaidMonthlyToCancel = $reconciliation['unpaid_to_cancel'];
+            $reconciliationNote = $reconciliation['note'];
+        } else {
+            $this->assertNoMonthlyFirstTuitionConflict($lockedStudent, $activeStructure, $legacyInvoices);
+        }
+
+        $calculation = $this->calculateAllocations($activeStructure, $discountType, $discountValue, $excludeTuitionHeads);
 
         $branchName = Branch::whereKey($lockedStudent->branch_id)->value('branch_name');
         if (empty($branchName)) {
@@ -143,7 +165,41 @@ class AdmissionInvoiceService
             ]);
         }
 
-        [$invoiceNo, $dueDate] = $this->resolveInvoiceNumberAndDueDate($lockedStudent, $options);
+        [$invoiceNo, $dueDate] = $this->resolveInvoiceNumberAndDueDate($lockedStudent, $options, $resolvedType, $activeStructure);
+
+        $cancelledMonthlyInvoiceNos = [];
+        if ($unpaidMonthlyToCancel->isNotEmpty()) {
+            foreach ($unpaidMonthlyToCancel as $monthlyInv) {
+                $prevDue = bcadd((string) $monthlyInv->due_amount, '0.00', 2);
+                $monthlyInv->status = 'Cancelled';
+                $monthlyInv->due_amount = '0.00';
+                $monthlyInv->save();
+
+                FeeAdjustmentLog::create([
+                    'fee_invoice_id' => $monthlyInv->id,
+                    'student_id' => $lockedStudent->id,
+                    'user_id' => $resolvedActorId,
+                    'invoice_no' => $monthlyInv->invoice_no,
+                    'student_identity' => $lockedStudent->student_identity,
+                    'mode' => 'set_amount',
+                    'scope' => 'single',
+                    'adjustment_amount' => $prevDue,
+                    'previous_amount' => $monthlyInv->amount,
+                    'previous_discount' => $monthlyInv->discount,
+                    'previous_net_amount' => $monthlyInv->net_amount,
+                    'previous_due_amount' => $prevDue,
+                    'new_amount' => $monthlyInv->amount,
+                    'new_discount' => $monthlyInv->discount,
+                    'new_net_amount' => $monthlyInv->net_amount,
+                    'new_due_amount' => '0.00',
+                    'paid_amount' => '0.00',
+                    'reason' => "Auto-cancelled unpaid standalone Monthly Fee upon issuing promoted Session & Annual Fee invoice ({$invoiceNo}).",
+                ]);
+
+                $cancelledMonthlyInvoiceNos[] = (string) $monthlyInv->invoice_no;
+            }
+            $reconciliationNote = 'Auto-cancelled unpaid standalone Monthly Fee invoice(s): ' . implode(', ', $cancelledMonthlyInvoiceNos) . '.';
+        }
 
         // Newly generated active invoices must always begin as 'Unpaid' with paid_amount = '0.00'
         // even when 100% discounted (total_net = '0.00', due_amount = '0.00'); never mark Paid without payment.
@@ -198,12 +254,25 @@ class AdmissionInvoiceService
         // Pre-load relations immediately so any downstream feeSetup()->withDefault() access sees complete snapshots.
         $invoice->load(['admissionFeeStructure', 'admissionHeadAllocations', 'branch', 'sessionYear']);
 
+        $packageNoun = $resolvedType === AdmissionFeeStructure::TYPE_PROMOTED
+            ? 'Session & Annual Fee'
+            : 'Admission Fee';
+
+        $message = "{$packageNoun} invoice '{$invoiceNo}' generated successfully.";
+        if ($reconciliationNote) {
+            $message .= ' ' . $reconciliationNote;
+        }
+
         return [
             'success' => true,
             'created' => true,
             'legacy' => false,
+            'structure_type' => $resolvedType,
+            'excluded_tuition_head' => $excludeTuitionHeads,
+            'cancelled_monthly_invoice_nos' => $cancelledMonthlyInvoiceNos,
+            'reconciliation_note' => $reconciliationNote,
             'invoice' => $invoice,
-            'message' => "Admission Fee invoice '{$invoiceNo}' generated successfully.",
+            'message' => $message,
         ];
     }
 
@@ -511,24 +580,17 @@ class AdmissionInvoiceService
     }
 
     /**
-     * Policy 2: Monthly-First Tuition Conflict Check (HTTP 422).
-     * Never silently cancel or alter existing historical Monthly Fee invoices.
+     * Find non-cancelled legacy Monthly Fee invoices matching the structure's included tuition month.
      *
      * @param  Collection<int, FeeInvoice>  $legacyInvoices
-     * @throws ValidationException
+     * @return Collection<int, FeeInvoice>
      */
-    private function assertNoMonthlyFirstTuitionConflict(
+    public function findMatchingLegacyMonthlyInvoices(
         Student $student,
-        AdmissionFeeStructure $structure,
+        int $targetMonthNum,
         Collection $legacyInvoices
-    ): void {
-        if (!(bool) $structure->includes_monthly_tuition || empty($structure->tuition_month_number)) {
-            return;
-        }
-
-        $targetMonthNum = (int) $structure->tuition_month_number;
-
-        $conflictingMonthly = $legacyInvoices->first(function (FeeInvoice $inv) use ($student, $targetMonthNum): bool {
+    ): Collection {
+        return $legacyInvoices->filter(function (FeeInvoice $inv) use ($student, $targetMonthNum): bool {
             if ($inv->status === 'Cancelled' || !$inv->feeSetup) {
                 return false;
             }
@@ -552,7 +614,128 @@ class AdmissionInvoiceService
             }
 
             return $resolvedMonth === $targetMonthNum;
-        });
+        })->values();
+    }
+
+    /**
+     * Detect whether a student should receive a `promoted` or `new_admission` package.
+     *
+     * @param  array<string, mixed>  $options
+     * @throws ValidationException
+     */
+    private function resolveStructureType(Student $lockedStudent, array $options): string
+    {
+        if (array_key_exists('structure_type', $options) && $options['structure_type'] !== null && $options['structure_type'] !== '') {
+            $explicit = (string) $options['structure_type'];
+            if (!in_array($explicit, AdmissionFeeStructure::VALID_TYPES, true)) {
+                throw ValidationException::withMessages([
+                    'structure_type' => ["Invalid structure type '{$explicit}'."],
+                ]);
+            }
+
+            return $explicit;
+        }
+
+        if (
+            Schema::hasTable('student_academic_histories')
+            && DB::table('student_academic_histories')
+                ->where('student_id', $lockedStudent->id)
+                ->where('session_year_id', '<', $lockedStudent->session_year_id)
+                ->exists()
+        ) {
+            return AdmissionFeeStructure::TYPE_PROMOTED;
+        }
+
+        return AdmissionFeeStructure::TYPE_NEW_ADMISSION;
+    }
+
+    /**
+     * Option 4A reconciliation for `promoted` packages with included Monthly Tuition:
+     * - If any matching standalone Monthly Fee invoice is Paid/Partial (or has Active payments),
+     *   leave it untouched and exclude `is_tuition_head = true` head(s) from the promoted package.
+     * - Otherwise, if matching standalone Monthly Fee invoice(s) are strictly Unpaid with zero payments,
+     *   mark them for atomic cancellation inside the issuing transaction.
+     *
+     * @param  Collection<int, FeeInvoice>  $legacyInvoices
+     * @return array{exclude_tuition_heads: bool, unpaid_to_cancel: Collection<int, FeeInvoice>, note: ?string}
+     */
+    private function reconcilePromotedFirstTuition(
+        Student $student,
+        AdmissionFeeStructure $structure,
+        Collection $legacyInvoices
+    ): array {
+        if (!(bool) $structure->includes_monthly_tuition || empty($structure->tuition_month_number)) {
+            return [
+                'exclude_tuition_heads' => false,
+                'unpaid_to_cancel' => collect(),
+                'note' => null,
+            ];
+        }
+
+        $targetMonthNum = (int) $structure->tuition_month_number;
+        $matchingMonthly = $this->findMatchingLegacyMonthlyInvoices($student, $targetMonthNum, $legacyInvoices);
+
+        if ($matchingMonthly->isEmpty()) {
+            return [
+                'exclude_tuition_heads' => false,
+                'unpaid_to_cancel' => collect(),
+                'note' => null,
+            ];
+        }
+
+        $paidOrPartialNos = [];
+        $unpaidZeroPay = collect();
+
+        foreach ($matchingMonthly as $mInv) {
+            $hasActivePayment = FeePayment::where('fee_invoice_id', $mInv->id)
+                ->where('status', 'Active')
+                ->lockForUpdate()
+                ->exists();
+
+            $paidDecimal = bcadd((string) ($mInv->paid_amount ?? '0'), '0.00', 2);
+
+            if ($hasActivePayment || $mInv->status !== 'Unpaid' || bccomp($paidDecimal, '0.00', 2) > 0) {
+                $paidOrPartialNos[] = (string) $mInv->invoice_no;
+            } else {
+                $unpaidZeroPay->push($mInv);
+            }
+        }
+
+        if (!empty($paidOrPartialNos)) {
+            $monthName = date('F', mktime(0, 0, 0, $targetMonthNum, 10));
+
+            return [
+                'exclude_tuition_heads' => true,
+                'unpaid_to_cancel' => collect(),
+                'note' => "Excluded {$monthName} tuition head because standalone Monthly Fee invoice (" . implode(', ', $paidOrPartialNos) . ') is already paid/partial.',
+            ];
+        }
+
+        return [
+            'exclude_tuition_heads' => false,
+            'unpaid_to_cancel' => $unpaidZeroPay,
+            'note' => null,
+        ];
+    }
+
+    /**
+     * Policy 2: Monthly-First Tuition Conflict Check (HTTP 422) for `new_admission` structures.
+     * Never silently cancel or alter existing historical Monthly Fee invoices.
+     *
+     * @param  Collection<int, FeeInvoice>  $legacyInvoices
+     * @throws ValidationException
+     */
+    private function assertNoMonthlyFirstTuitionConflict(
+        Student $student,
+        AdmissionFeeStructure $structure,
+        Collection $legacyInvoices
+    ): void {
+        if (!(bool) $structure->includes_monthly_tuition || empty($structure->tuition_month_number)) {
+            return;
+        }
+
+        $targetMonthNum = (int) $structure->tuition_month_number;
+        $conflictingMonthly = $this->findMatchingLegacyMonthlyInvoices($student, $targetMonthNum, $legacyInvoices)->first();
 
         if ($conflictingMonthly) {
             $monthName = date('F', mktime(0, 0, 0, $targetMonthNum, 10));
@@ -573,15 +756,24 @@ class AdmissionInvoiceService
     private function calculateAllocations(
         AdmissionFeeStructure $structure,
         string $discountType,
-        string $discountValue
+        string $discountValue,
+        bool $excludeTuitionHeads = false
     ): array {
-        if ($structure->items->isEmpty()) {
+        $items = $excludeTuitionHeads
+            ? $structure->items->filter(static fn ($item): bool => !(bool) $item->is_tuition_head)->values()
+            : $structure->items;
+
+        if ($items->isEmpty()) {
             throw ValidationException::withMessages([
-                'items' => ['Active Admission Fee Structure has no configured fee heads.'],
+                'items' => [
+                    $excludeTuitionHeads
+                        ? 'No non-tuition fee heads remain after excluding already-paid Monthly Tuition Fee.'
+                        : 'Active Admission Fee Structure has no configured fee heads.',
+                ],
             ]);
         }
 
-        $headsPayload = $structure->items->map(static fn ($item): array => [
+        $headsPayload = $items->map(static fn ($item): array => [
             'id' => (int) $item->id,
             'sort_order' => (int) $item->sort_order,
             'amount' => bcadd((string) $item->amount, '0.00', 2),
@@ -598,19 +790,36 @@ class AdmissionInvoiceService
     }
 
     /**
-     * Resolve deterministic canonical `INV-ADM-S{S}-{YYYY}{MM}-{STUDENT_ID}[-Vn]` number and due date
+     * Resolve deterministic canonical `INV-{ADM|SES}-S{S}-{YYYY}{MM}-{STUDENT_ID}[-Vn]` number and due date
      * under Tier 2 invoice locking.
      *
      * @param  array<string, mixed>  $options
      * @return array{0: string, 1: string}
      */
-    private function resolveInvoiceNumberAndDueDate(Student $lockedStudent, array $options): array
-    {
-        SessionYear::findOrFail($lockedStudent->session_year_id);
+    private function resolveInvoiceNumberAndDueDate(
+        Student $lockedStudent,
+        array $options,
+        string $structureType = AdmissionFeeStructure::TYPE_NEW_ADMISSION,
+        ?AdmissionFeeStructure $structure = null
+    ): array {
+        $sessionYear = SessionYear::findOrFail($lockedStudent->session_year_id);
 
-        $issueCarbon = !empty($options['issue_date'])
-            ? Carbon::parse((string) $options['issue_date'])
-            : ($lockedStudent->created_at ?? now());
+        if (!empty($options['issue_date'])) {
+            $issueCarbon = Carbon::parse((string) $options['issue_date']);
+        } elseif ($structureType === AdmissionFeeStructure::TYPE_PROMOTED) {
+            $sessionName = trim((string) ($sessionYear->session_name ?? ''));
+            if (preg_match('/(20\d{2})/', $sessionName, $matches)) {
+                $targetYear = (int) $matches[1];
+                $targetMonth = ($structure && $structure->includes_monthly_tuition && !empty($structure->tuition_month_number))
+                    ? max(1, min(12, (int) $structure->tuition_month_number))
+                    : 1;
+                $issueCarbon = Carbon::create($targetYear, $targetMonth, 1, 0, 0, 0, 'Asia/Dhaka');
+            } else {
+                $issueCarbon = now('Asia/Dhaka');
+            }
+        } else {
+            $issueCarbon = $lockedStudent->created_at ?? now();
+        }
 
         $year = (int) $issueCarbon->format('Y');
         $month = (int) $issueCarbon->format('m');
@@ -619,8 +828,13 @@ class AdmissionInvoiceService
             ? Carbon::parse((string) $options['due_date'])->toDateString()
             : sprintf('%04d-%02d-10', $year, $month);
 
+        $prefix = $structureType === AdmissionFeeStructure::TYPE_PROMOTED
+            ? FeeInvoice::SESSION_INVOICE_PREFIX
+            : FeeInvoice::ADMISSION_INVOICE_PREFIX;
+
         $baseNo = sprintf(
-            'INV-ADM-S%d-%04d%02d-%d',
+            '%sS%d-%04d%02d-%d',
+            $prefix,
             (int) $lockedStudent->session_year_id,
             $year,
             $month,
