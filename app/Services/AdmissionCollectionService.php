@@ -1267,7 +1267,9 @@ class AdmissionCollectionService
                 $discountableHeadsPayload[] = [
                     'id' => (int) $head->id,
                     'sort_order' => (int) $head->sort_order,
-                    'amount' => $headDue,
+                    'due_paisa' => (int) bcmul($headDue, '100', 0),
+                    'category_name' => (string) ($head->fee_category_name_snapshot ?? ''),
+                    'head_name' => (string) ($head->head_name_snapshot ?? ''),
                     'is_discountable' => true,
                 ];
                 $eligibleDiscountableDue = bcadd($eligibleDiscountableDue, $headDue, 2);
@@ -1290,10 +1292,12 @@ class AdmissionCollectionService
             ]);
         }
 
-        $allocatedDiscountRows = AdmissionDiscountEngine::allocate($discountableHeadsPayload, $directDiscountAmount);
+        // Option 3B: Priority-First allocation (Tier 1 Admission Fee -> Tier 2 Session Fee -> Tier 3 sort_order ASC, id ASC).
+        $discountPaisa = (int) bcmul($directDiscountAmount, '100', 0);
+        $allocatedPaisaByHeadId = AdmissionDiscountEngine::allocatePriorityFirst($discountableHeadsPayload, $discountPaisa);
         $addDiscountByHeadId = [];
-        foreach ($allocatedDiscountRows as $row) {
-            $addDiscountByHeadId[(int) $row['id']] = $row['discount'];
+        foreach ($allocatedPaisaByHeadId as $headId => $paisa) {
+            $addDiscountByHeadId[(int) $headId] = bcdiv((string) $paisa, '100', 2);
         }
 
         foreach ($orderedHeads as $head) {
@@ -1342,6 +1346,11 @@ class AdmissionCollectionService
         $lockedInvoice->save();
 
         $trimmedReason = trim((string) ($rawReason ?? ''));
+        $isPromotedPackage = (bool) ($lockedInvoice->admissionFeeStructure?->isPromoted() ?? false);
+        $defaultReason = $isPromotedPackage
+            ? 'Direct session fee discount applied during collection'
+            : 'Direct admission discount applied during collection';
+
         FeeAdjustmentLog::create([
             'fee_invoice_id' => $lockedInvoice->id,
             'student_id' => $lockedStudent->id,
@@ -1360,7 +1369,7 @@ class AdmissionCollectionService
             'new_net_amount' => $newInvoiceNet,
             'new_due_amount' => $newInvoiceDue,
             'paid_amount' => $verifiedActivePaid,
-            'reason' => $trimmedReason !== '' ? $trimmedReason : 'Direct admission discount applied during collection',
+            'reason' => $trimmedReason !== '' ? $trimmedReason : $defaultReason,
         ]);
     }
 

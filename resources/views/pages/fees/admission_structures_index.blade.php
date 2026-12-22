@@ -786,8 +786,8 @@
              @keydown.escape.window="if (cloneModalOpen && !isCloning) closeCloneModal()"
              class="!m-0 fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center bg-themeDark/50 backdrop-blur-md p-4">
             <div @click.away="if (!isCloning) closeCloneModal()"
-                 class="bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl w-full max-w-lg overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex items-start justify-between gap-4">
+                 class="bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex items-start justify-between gap-4 flex-shrink-0">
                     <div>
                         <h3 class="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider">Clone to Promoted / Session Fee</h3>
                         <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5"
@@ -798,17 +798,46 @@
                     </button>
                 </div>
 
-                <form @submit.prevent="submitCloneModal()" class="p-6 space-y-4">
+                <form @submit.prevent="submitCloneModal()" class="p-6 space-y-4 overflow-y-auto">
+                    <input type="hidden" name="discountable_item_ids_present" value="1">
                     <div x-show="cloneError !== ''" x-cloak class="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-300" x-text="cloneError"></div>
 
                     <div class="rounded-2xl border border-emerald-200/70 dark:border-themeGreen/25 bg-emerald-50/60 dark:bg-themeGreen/10 px-4 py-3 text-xs font-semibold text-gray-700 dark:text-gray-200">
-                        All non-admission heads (including Monthly Tuition, Session, Sports, Cultural, and Development charges) are copied in exact <span class="font-mono font-black">sort_order</span> sequence. Any <strong class="text-themeGreen">Admission Fee</strong> head is excluded automatically.
+                        All non-admission heads are copied in exact <span class="font-mono font-black">sort_order</span> sequence. Any <strong class="text-themeGreen">Admission Fee</strong> head is excluded automatically.
                     </div>
 
                     <div>
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5">Promoted Package Name *</label>
                         <input type="text" x-model.trim="cloneForm.structure_name" maxlength="150" required
                                class="w-full h-11 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                    </div>
+
+                    <!-- Option 1C: Discountable Heads Checklist -->
+                    <div class="rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/40 dark:bg-amber-950/15 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-amber-200/60 dark:border-amber-500/20 flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">Discountable Heads on Promoted Package</span>
+                            <span class="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 font-mono text-[10px] font-black"
+                                  x-text="'Max Discountable: ৳' + cloneMaxDiscountableFormatted()"></span>
+                        </div>
+                        <div class="max-h-52 overflow-y-auto divide-y divide-amber-100/80 dark:divide-white/[0.06]">
+                            <template x-for="item in cloneEligibleHeads()" :key="'clh-' + item.id">
+                                <label class="px-4 py-2 flex items-center justify-between gap-3 text-xs transition-colors"
+                                       :class="item.is_tuition_head ? 'opacity-65 cursor-not-allowed bg-gray-50/60 dark:bg-themeDark/30' : 'cursor-pointer hover:bg-amber-100/40 dark:hover:bg-themeDark/40'">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <input type="checkbox"
+                                               :value="item.id"
+                                               :checked="!item.is_tuition_head && cloneForm.discountable_item_ids.includes(Number(item.id))"
+                                               :disabled="item.is_tuition_head"
+                                               @change="toggleCloneDiscountHead(item.id, $event.target.checked)"
+                                               class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-themeBlue focus:ring-themeBlue disabled:cursor-not-allowed">
+                                        <span class="font-mono text-[10px] font-bold text-gray-400 w-6 flex-shrink-0" x-text="'#' + item.sort_order"></span>
+                                        <span class="font-bold text-gray-800 dark:text-gray-100 truncate" x-text="item.head_name"></span>
+                                        <span x-show="item.is_tuition_head" class="px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-[9px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300 flex-shrink-0">Tuition locked</span>
+                                    </div>
+                                    <span class="font-mono font-bold text-gray-700 dark:text-gray-200 flex-shrink-0" x-text="'৳ ' + item.amount"></span>
+                                </label>
+                            </template>
+                        </div>
                     </div>
 
                     <div class="space-y-2.5 pt-1">
@@ -862,7 +891,8 @@
             cloneForm: {
                 structure_name: '',
                 activate_now: true,
-                replace_active: false
+                replace_active: false,
+                discountable_item_ids: []
             },
             isLoading: false,
             modalOpen: false,
@@ -890,6 +920,40 @@
                 this.fetchStructures();
             },
 
+            cloneEligibleHeads() {
+                if (!this.cloneSource || !Array.isArray(this.cloneSource.items)) return [];
+                return this.cloneSource.items.filter((it) => {
+                    const cat = String(it.category_name || '').trim().toLowerCase();
+                    const head = String(it.head_name || '').trim().toLowerCase();
+                    return cat !== 'admission fee' && head !== 'admission fee';
+                });
+            },
+
+            toggleCloneDiscountHead(itemId, checked) {
+                const numId = Number(itemId);
+                if (checked) {
+                    if (!this.cloneForm.discountable_item_ids.includes(numId)) {
+                        this.cloneForm.discountable_item_ids.push(numId);
+                    }
+                } else {
+                    this.cloneForm.discountable_item_ids = this.cloneForm.discountable_item_ids.filter((id) => Number(id) !== numId);
+                }
+            },
+
+            cloneMaxDiscountableFormatted() {
+                let totalPaisa = 0;
+                for (const it of this.cloneEligibleHeads()) {
+                    if (it.is_tuition_head) continue;
+                    if (this.cloneForm.discountable_item_ids.includes(Number(it.id))) {
+                        const p = this.parseToPaisa(it.amount);
+                        if (p !== null) totalPaisa += p;
+                    }
+                }
+                const whole = Math.floor(totalPaisa / 100);
+                const frac = String(totalPaisa % 100).padStart(2, '0');
+                return `${whole}.${frac}`;
+            },
+
             openCloneModal(st) {
                 if (!this.schemaReady || !st) return;
                 this.cloneSource = st;
@@ -902,10 +966,20 @@
                 } else {
                     suggested = `${suggested} (Promoted / Session Fee)`;
                 }
+                const defaultDiscountIds = this.cloneEligibleHeads()
+                    .filter((it) => {
+                        if (it.is_tuition_head) return false;
+                        const cat = String(it.category_name || '').trim().toLowerCase();
+                        const head = String(it.head_name || '').trim().toLowerCase();
+                        return cat === 'session fee' || head === 'session fee';
+                    })
+                    .map((it) => Number(it.id));
+
                 this.cloneForm = {
                     structure_name: suggested.slice(0, 150),
                     activate_now: true,
-                    replace_active: false
+                    replace_active: false,
+                    discountable_item_ids: defaultDiscountIds
                 };
                 this.cloneModalOpen = true;
                 document.body.classList.add('overflow-hidden');
@@ -926,7 +1000,9 @@
                     const res = await axios.post(`${config.urls.base}/${this.cloneSource.id}/clone-promoted`, {
                         structure_name: this.cloneForm.structure_name,
                         status: this.cloneForm.activate_now ? 'Active' : 'Inactive',
-                        replace_active: Boolean(this.cloneForm.replace_active)
+                        replace_active: Boolean(this.cloneForm.replace_active),
+                        discountable_item_ids_present: true,
+                        discountable_item_ids: this.cloneForm.discountable_item_ids.map((id) => Number(id))
                     }, { headers: { 'Accept': 'application/json' } });
 
                     this.closeCloneModal();

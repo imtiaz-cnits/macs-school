@@ -633,4 +633,351 @@ class PromotedSessionFeeAndPartialPaymentTest extends TestCase
             ->assertSee('Promoted / Session Fee')
             ->assertSee('Clone to Promoted');
     }
+
+    /**
+     * Build a realistic Nursery v2 New Admission structure (৳4,450) matching live sort_order sequence.
+     */
+    private function createNurseryV2AdmissionStructure(): AdmissionFeeStructure
+    {
+        $othersCat = FeeCategory::firstOrCreate(
+            ['name' => 'Others'],
+            ['status' => 'Active', 'user_id' => $this->superAdmin->id]
+        );
+
+        return $this->structureService->createStructure([
+            'branch_id' => $this->branchJalalpur->id,
+            'class_id' => $this->clsNursery->id,
+            'session_year_id' => null,
+            'structure_type' => AdmissionFeeStructure::TYPE_NEW_ADMISSION,
+            'structure_name' => 'Nursery Admission Fee',
+            'status' => 'Active',
+            'total_amount' => '4450.00',
+            'includes_monthly_tuition' => true,
+            'tuition_month_number' => 1,
+            'items' => [
+                ['fee_category_id' => $this->monthlyCat->id, 'head_name' => 'Monthly Tuition Fee (January)', 'amount' => '670.00', 'is_discountable' => false, 'is_tuition_head' => true, 'sort_order' => 10],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'ICT Fee', 'amount' => '60.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 20],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Syllabus Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 30],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Sports Fee', 'amount' => '200.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 40],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Welfare Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 50],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Electricity Fee', 'amount' => '20.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 60],
+                ['fee_category_id' => $this->sessionCat->id, 'head_name' => 'Session Fee', 'amount' => '1400.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 70],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Development Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 80],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'ID Card Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 90],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Milad Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 100],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Cultural Fee', 'amount' => '200.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 110],
+                ['fee_category_id' => $this->admissionCat->id, 'head_name' => 'Admission Fee', 'amount' => '1200.00', 'is_discountable' => true, 'is_tuition_head' => false, 'sort_order' => 120],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Scout Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 130],
+                ['fee_category_id' => $othersCat->id, 'head_name' => 'Science Fee', 'amount' => '100.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 140],
+            ],
+        ], $this->superAdmin->id);
+    }
+
+    public function test_option_1c_clone_checkboxes_default_session_fee_and_lock_tuition(): void
+    {
+        $source = $this->createNurseryV2AdmissionStructure()->load('items');
+        $itemsByName = $source->items->keyBy('head_name');
+
+        // 1. Omitted discountable_item_ids -> defaults strictly to Session Fee only
+        $defaultRes = $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.clone_promoted', $source->id), [
+                'structure_name' => 'Nursery Session Default',
+                'status' => 'Active',
+            ]);
+        $defaultRes->assertStatus(201);
+        $defaultDiscNames = collect($defaultRes->json('structure.items'))
+            ->where('is_discountable', true)
+            ->pluck('head_name')
+            ->values()
+            ->all();
+        $this->assertSame(['Session Fee'], $defaultDiscNames);
+
+        // 2. Explicit selection incl. forged Monthly Tuition ID -> tuition MUST remain false
+        $customRes = $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.clone_promoted', $source->id), [
+                'structure_name' => 'Nursery Session Custom',
+                'status' => 'Inactive',
+                'discountable_item_ids_present' => true,
+                'discountable_item_ids' => [
+                    $itemsByName['Monthly Tuition Fee (January)']->id, // forged!
+                    $itemsByName['Session Fee']->id,
+                    $itemsByName['Development Fee']->id,
+                    $itemsByName['Cultural Fee']->id,
+                ],
+            ]);
+        $customRes->assertStatus(201);
+        $customDiscNames = collect($customRes->json('structure.items'))
+            ->where('is_discountable', true)
+            ->pluck('head_name')
+            ->values()
+            ->all();
+        $this->assertSame(['Session Fee', 'Development Fee', 'Cultural Fee'], $customDiscNames);
+        $tuitionRow = collect($customRes->json('structure.items'))
+            ->firstWhere('head_name', 'Monthly Tuition Fee (January)');
+        $this->assertFalse((bool) $tuitionRow['is_discountable']);
+
+        // 3. Explicit empty selection (all unchecked) -> all 13 heads non-discountable
+        $noneRes = $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.clone_promoted', $source->id), [
+                'structure_name' => 'Nursery Session None',
+                'status' => 'Inactive',
+                'discountable_item_ids_present' => true,
+                'discountable_item_ids' => [],
+            ]);
+        $noneRes->assertStatus(201);
+        $noneDiscCount = collect($noneRes->json('structure.items'))->where('is_discountable', true)->count();
+        $this->assertSame(0, $noneDiscCount);
+
+        // 4. Option 2A: Source new_admission remains strictly untouched (Admission Fee only)
+        $sourceDiscNames = $source->fresh()->items->where('is_discountable', true)->pluck('head_name')->values()->all();
+        $this->assertSame(['Admission Fee'], $sourceDiscNames);
+    }
+
+    public function test_option_3b_single_head_discount_with_waterfall_on_1st_and_2nd_installments(): void
+    {
+        $source = $this->createNurseryV2AdmissionStructure();
+        $this->structureService->cloneToPromoted($source->id, $this->adminUser->id);
+
+        // Student 1: 1st installment -> 400.00 discount + 1500.00 cash on 3250.00
+        $stu1 = $this->createStudentRecord('STD-PROM-D1', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '1');
+        StudentAcademicHistory::create([
+            'student_id' => $stu1->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '1', 'status' => 'Promoted',
+        ]);
+        $inv1 = $this->invoiceService->generateForStudent($stu1, [], $this->adminUser->id)['invoice'];
+
+        $this->actingAs($this->adminUser)->postJson(route('fees.collection.store'), [
+            'invoice_id' => $inv1->id,
+            'direct_discount_amount' => '400.00',
+            'pay_amount' => '1500.00',
+            'payment_method' => 'Cash',
+            'payment_date' => '2027-01-05',
+            'idempotency_key' => 'prom-d1-inst1',
+        ])->assertOk();
+
+        $inv1->refresh()->load('admissionHeadAllocations');
+        $h1 = $inv1->admissionHeadAllocations->keyBy('head_name_snapshot');
+        $this->assertSame('Partial', $inv1->status);
+        $this->assertEquals('3250.00', bcadd((string) $inv1->amount, '0.00', 2));
+        $this->assertEquals('400.00', bcadd((string) $inv1->discount, '0.00', 2));
+        $this->assertEquals('2850.00', bcadd((string) $inv1->net_amount, '0.00', 2));
+        $this->assertEquals('1500.00', bcadd((string) $inv1->paid_amount, '0.00', 2));
+        $this->assertEquals('1350.00', bcadd((string) $inv1->due_amount, '0.00', 2));
+        $this->assertEquals('670.00', bcadd((string) $h1['Monthly Tuition Fee (January)']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $h1['Electricity Fee']->due_amount, '0.00', 2));
+        $this->assertEquals('400.00', bcadd((string) $h1['Session Fee']->discount, '0.00', 2));
+        $this->assertEquals('1000.00', bcadd((string) $h1['Session Fee']->net_amount, '0.00', 2));
+        $this->assertEquals('350.00', bcadd((string) $h1['Session Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('650.00', bcadd((string) $h1['Session Fee']->due_amount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $h1['Development Fee']->allocated_paid_amount, '0.00', 2));
+
+        $log1 = FeeAdjustmentLog::where('fee_invoice_id', $inv1->id)->firstOrFail();
+        $this->assertStringContainsString('session fee discount', strtolower((string) $log1->reason));
+
+        // Student 2: Pay 1500.00 cash first, then 300.00 discount on 2nd installment
+        $stu2 = $this->createStudentRecord('STD-PROM-D2', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '2');
+        StudentAcademicHistory::create([
+            'student_id' => $stu2->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '2', 'status' => 'Promoted',
+        ]);
+        $inv2 = $this->invoiceService->generateForStudent($stu2, [], $this->adminUser->id)['invoice'];
+
+        $this->collectionService->collectSinglePayment($inv2->id, [
+            'pay_amount' => '1500.00', 'payment_method' => 'Cash', 'payment_date' => '2027-01-05', 'idempotency_key' => 'prom-d2-inst1',
+        ], $this->adminUser->id);
+
+        // Over-discounting remaining Session Fee due (1050.00) must fail 422
+        $this->actingAs($this->adminUser)->postJson(route('fees.collection.store'), [
+            'invoice_id' => $inv2->id,
+            'direct_discount_amount' => '1100.00',
+            'pay_amount' => '0.00',
+            'payment_method' => 'Cash',
+        ])->assertStatus(422);
+
+        $this->actingAs($this->adminUser)->postJson(route('fees.collection.store'), [
+            'invoice_id' => $inv2->id,
+            'direct_discount_amount' => '300.00',
+            'pay_amount' => '0.00',
+            'payment_method' => 'Cash',
+            'idempotency_key' => 'prom-d2-inst2',
+        ])->assertOk();
+
+        $inv2->refresh()->load('admissionHeadAllocations');
+        $h2 = $inv2->admissionHeadAllocations->keyBy('head_name_snapshot');
+        $this->assertSame('Partial', $inv2->status);
+        $this->assertEquals('300.00', bcadd((string) $h2['Session Fee']->discount, '0.00', 2));
+        $this->assertEquals('1100.00', bcadd((string) $h2['Session Fee']->net_amount, '0.00', 2));
+        $this->assertEquals('350.00', bcadd((string) $h2['Session Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('750.00', bcadd((string) $h2['Session Fee']->due_amount, '0.00', 2));
+    }
+
+    public function test_option_3b_multi_head_priority_first_discount_reversal_and_reports(): void
+    {
+        $source = $this->createNurseryV2AdmissionStructure()->load('items');
+        $itemsByName = $source->items->keyBy('head_name');
+
+        // Enable Session Fee (1400), Development Fee (100), Cultural Fee (200) -> max eligible 1700.00
+        $this->structureService->cloneToPromoted($source->id, $this->adminUser->id, [], [
+            $itemsByName['Session Fee']->id,
+            $itemsByName['Development Fee']->id,
+            $itemsByName['Cultural Fee']->id,
+        ]);
+
+        $stu = $this->createStudentRecord('STD-PROM-PRIO', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '3');
+        StudentAcademicHistory::create([
+            'student_id' => $stu->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '3', 'status' => 'Promoted',
+        ]);
+        $inv = $this->invoiceService->generateForStudent($stu, [], $this->adminUser->id)['invoice'];
+
+        // Apply 1600.00 discount + 1000.00 cash:
+        // Discount priority-first: Session Fee = 1400 (due 0), Development = 100 (due 0), Cultural = 100 (due 100)
+        // Cash waterfall (1000): Tuition 670, ICT 60, Syllabus 100, Sports 170 (due 30)
+        $payRes = $this->collectionService->collectSinglePayment($inv->id, [
+            'direct_discount_amount' => '1600.00',
+            'pay_amount' => '1000.00',
+            'payment_method' => 'Cash',
+            'payment_date' => '2027-01-08',
+            'idempotency_key' => 'prom-prio-1',
+        ], $this->adminUser->id);
+
+        $inv->refresh()->load('admissionHeadAllocations');
+        $h = $inv->admissionHeadAllocations->keyBy('head_name_snapshot');
+
+        $this->assertSame('Partial', $inv->status);
+        $this->assertEquals('3250.00', bcadd((string) $inv->amount, '0.00', 2));
+        $this->assertEquals('1600.00', bcadd((string) $inv->discount, '0.00', 2));
+        $this->assertEquals('1650.00', bcadd((string) $inv->net_amount, '0.00', 2));
+        $this->assertEquals('1000.00', bcadd((string) $inv->paid_amount, '0.00', 2));
+        $this->assertEquals('650.00', bcadd((string) $inv->due_amount, '0.00', 2));
+
+        // Priority-first discount checks
+        $this->assertEquals('1400.00', bcadd((string) $h['Session Fee']->discount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $h['Session Fee']->due_amount, '0.00', 2));
+        $this->assertEquals('100.00', bcadd((string) $h['Development Fee']->discount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $h['Development Fee']->due_amount, '0.00', 2));
+        $this->assertEquals('100.00', bcadd((string) $h['Cultural Fee']->discount, '0.00', 2));
+        $this->assertEquals('100.00', bcadd((string) $h['Cultural Fee']->due_amount, '0.00', 2));
+
+        // Cash waterfall checks
+        $this->assertEquals('670.00', bcadd((string) $h['Monthly Tuition Fee (January)']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('60.00', bcadd((string) $h['ICT Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('100.00', bcadd((string) $h['Syllabus Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('170.00', bcadd((string) $h['Sports Fee']->allocated_paid_amount, '0.00', 2));
+        $this->assertEquals('30.00', bcadd((string) $h['Sports Fee']->due_amount, '0.00', 2));
+
+        // Reversal preserves discount & net_amount, restores due_amount = net - remainingActivePaid (1650.00)
+        $this->reversalService->reversePayment($payRes['payment']->id, 'Wrong cash entry', $this->adminUser->id);
+        $inv->refresh();
+        $this->assertSame('Unpaid', $inv->status);
+        $this->assertEquals('1600.00', bcadd((string) $inv->discount, '0.00', 2));
+        $this->assertEquals('1650.00', bcadd((string) $inv->net_amount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $inv->paid_amount, '0.00', 2));
+        $this->assertEquals('1650.00', bcadd((string) $inv->due_amount, '0.00', 2));
+
+        // Reports reconcile 100%
+        $admReport = app(AdmissionFeeReportService::class)->generateReport(['mode' => 'class']);
+        $this->assertTrue($admReport['reconciliation']['is_reconciled']);
+        $this->assertTrue($admReport['class_matrix']['is_reconciled']);
+
+        $cwReport = app(\App\Services\ClassWiseFinancialReportService::class)->generateReport([
+            'session_year_id' => $this->session2027->id,
+            'branch_id' => $this->branchJalalpur->id,
+        ]);
+        $this->assertIsArray($cwReport);
+    }
+
+    public function test_option_4a_sync_promoted_discountable_heads_dry_run_commit_and_idempotency(): void
+    {
+        $source = $this->createNurseryV2AdmissionStructure();
+        // Simulate legacy clone created before Option 1C (all 13 heads is_discountable = 0)
+        $promoted = $this->structureService->cloneToPromoted($source->id, $this->adminUser->id, [], []);
+
+        // Create 1 unpaid INV-SES-* invoice and 1 settled INV-SES-* invoice
+        $stuUnpaid = $this->createStudentRecord('STD-SYNC-UNP', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '10');
+        StudentAcademicHistory::create([
+            'student_id' => $stuUnpaid->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '10', 'status' => 'Promoted',
+        ]);
+        $invUnpaid = $this->invoiceService->generateForStudent($stuUnpaid, [], $this->adminUser->id)['invoice'];
+
+        $stuPaid = $this->createStudentRecord('STD-SYNC-PAID', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '11');
+        StudentAcademicHistory::create([
+            'student_id' => $stuPaid->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '11', 'status' => 'Promoted',
+        ]);
+        $invPaid = $this->invoiceService->generateForStudent($stuPaid, [], $this->adminUser->id)['invoice'];
+        $this->collectionService->collectSinglePayment($invPaid->id, [
+            'pay_amount' => '3250.00', 'payment_method' => 'Cash', 'payment_date' => '2027-01-05', 'idempotency_key' => 'sync-paid-full',
+        ], $this->adminUser->id);
+
+        // 1. DRY-RUN modifies 0 rows
+        $exitDry = Artisan::call('fees:sync-promoted-discountable-heads');
+        $this->assertSame(0, $exitDry);
+        $this->assertStringContainsString('[DRY-RUN MODE]', Artisan::output());
+        $this->assertSame(0, $promoted->fresh()->items->where('is_discountable', true)->count());
+        $this->assertSame(0, $invUnpaid->fresh()->admissionHeadAllocations->where('is_discountable', true)->count());
+
+        // 2. COMMIT updates strictly is_discountable=1 on Session Fee (structure item + unpaid INV-SES-* only)
+        $exitCommit = Artisan::call('fees:sync-promoted-discountable-heads', ['--commit' => true]);
+        $this->assertSame(0, $exitCommit);
+
+        $this->assertSame(['Session Fee'], $promoted->fresh()->items->where('is_discountable', true)->pluck('head_name')->values()->all());
+        $this->assertSame(['Session Fee'], $invUnpaid->fresh()->admissionHeadAllocations->where('is_discountable', true)->pluck('head_name_snapshot')->values()->all());
+        // Settled due=0 invoice head must stay untouched
+        $this->assertSame(0, $invPaid->fresh()->admissionHeadAllocations->where('is_discountable', true)->count());
+        // Monetary totals untouched
+        $this->assertEquals('3250.00', bcadd((string) $invUnpaid->fresh()->amount, '0.00', 2));
+        $this->assertEquals('0.00', bcadd((string) $invUnpaid->fresh()->discount, '0.00', 2));
+        $this->assertEquals('3250.00', bcadd((string) $invUnpaid->fresh()->due_amount, '0.00', 2));
+
+        // 3. Re-run is 100% idempotent
+        $exitRerun = Artisan::call('fees:sync-promoted-discountable-heads', ['--commit' => true]);
+        $this->assertSame(0, $exitRerun);
+        $this->assertStringContainsString('0 rows require updating', Artisan::output());
+    }
+
+    public function test_option_5a_ui_guardrails_clone_checklist_and_dynamic_discount_copy(): void
+    {
+        $source = $this->createNurseryV2AdmissionStructure();
+        $this->structureService->cloneToPromoted($source->id, $this->adminUser->id);
+
+        $stu = $this->createStudentRecord('STD-UI-5A', $this->branchJalalpur, $this->session2027, $this->clsNursery, $this->secNursery2027, '12');
+        StudentAcademicHistory::create([
+            'student_id' => $stu->id, 'session_year_id' => $this->session2026->id,
+            'class_id' => $this->clsPlay->id, 'section_id' => $this->secPlay2026->id,
+            'branch_id' => $this->branchJalalpur->id, 'roll_number' => '12', 'status' => 'Promoted',
+        ]);
+        $this->invoiceService->generateForStudent($stu, [], $this->adminUser->id);
+
+        $structHtml = $this->actingAs($this->adminUser)
+            ->get(route('fees.admission.structures.index'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('discountable_item_ids_present', $structHtml);
+        $this->assertStringContainsString('Discountable Heads on Promoted Package', $structHtml);
+        $this->assertStringContainsString('Tuition locked', $structHtml);
+        $this->assertStringNotContainsString('<select', strtolower($structHtml));
+        $this->assertStringNotContainsString('x-html', strtolower($structHtml));
+
+        $colHtml = $this->actingAs($this->adminUser)
+            ->get(route('fees.collection.index', [
+                'mode' => 'single',
+                'student_identity' => $stu->student_identity,
+            ]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Principal approved session fee discount', $colHtml);
+        $this->assertStringContainsString('eligibleDiscountableHeads', $colHtml);
+        $this->assertStringContainsString('Priority: Admission/Session Fee first', $colHtml);
+        $this->assertStringNotContainsString('<select', strtolower($colHtml));
+        $this->assertStringNotContainsString('x-html', strtolower($colHtml));
+    }
 }

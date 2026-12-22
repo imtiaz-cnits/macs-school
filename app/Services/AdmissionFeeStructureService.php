@@ -269,13 +269,24 @@ class AdmissionFeeStructureService
      * Clone a `new_admission` structure into a `promoted` (Session & Annual Fee) structure,
      * dynamically excluding any Admission Fee head (matched by category name or head name).
      *
+     * Option 1C:
+     * - When `$discountableItemIds === null`, defaults `Session Fee` head(s) to discountable
+     *   and leaves tuition/other heads non-discountable.
+     * - When `$discountableItemIds` is explicitly provided (including `[]`), marks exactly those
+     *   non-tuition heads as discountable (always locking `is_tuition_head = true` to false).
+     *
      * @param  array<string, mixed>  $options
+     * @param  array<int, int|string>|null  $discountableItemIds
      * @throws ValidationException
      */
-    public function cloneToPromoted(int $sourceStructureId, int $actorUserId, array $options = []): AdmissionFeeStructure
-    {
+    public function cloneToPromoted(
+        int $sourceStructureId,
+        int $actorUserId,
+        array $options = [],
+        ?array $discountableItemIds = null
+    ): AdmissionFeeStructure {
         return $this->transactionRunner->runWithDeadlockRetry(
-            fn () => $this->cloneToPromotedWithinTransaction($sourceStructureId, $actorUserId, $options)
+            fn () => $this->cloneToPromotedWithinTransaction($sourceStructureId, $actorUserId, $options, $discountableItemIds)
         );
     }
 
@@ -283,12 +294,14 @@ class AdmissionFeeStructureService
      * Clone a `new_admission` structure to `promoted` inside an active outer transaction.
      *
      * @param  array<string, mixed>  $options
+     * @param  array<int, int|string>|null  $discountableItemIds
      * @throws ValidationException
      */
     public function cloneToPromotedWithinTransaction(
         int $sourceStructureId,
         int $actorUserId,
-        array $options = []
+        array $options = [],
+        ?array $discountableItemIds = null
     ): AdmissionFeeStructure {
         $this->transactionRunner->assertInTransaction('AdmissionFeeStructureService::cloneToPromotedWithinTransaction');
         $this->assertUserExists($actorUserId);
@@ -343,14 +356,33 @@ class AdmissionFeeStructureService
             $targetStatus = self::STATUS_ACTIVE;
         }
 
+        $explicitDiscountIds = null;
+        if ($discountableItemIds !== null) {
+            $explicitDiscountIds = array_values(array_unique(array_filter(array_map('intval', $discountableItemIds), static fn (int $id): bool => $id > 0)));
+        } elseif (array_key_exists('discountable_item_ids', $options) && is_array($options['discountable_item_ids'])) {
+            $explicitDiscountIds = array_values(array_unique(array_filter(array_map('intval', $options['discountable_item_ids']), static fn (int $id): bool => $id > 0)));
+        }
+
         $itemsPayload = [];
         foreach ($remainingItems as $idx => $item) {
+            $isTuition = (bool) $item->is_tuition_head;
+            if ($isTuition) {
+                // Tuition heads are always locked non-discountable during clone (Option 1C).
+                $isDiscountable = false;
+            } elseif ($explicitDiscountIds !== null) {
+                $isDiscountable = in_array((int) $item->id, $explicitDiscountIds, true);
+            } else {
+                $catName = mb_strtolower(trim((string) ($item->category?->name ?? '')));
+                $headName = mb_strtolower(trim((string) $item->head_name));
+                $isDiscountable = ($catName === 'session fee' || $headName === 'session fee');
+            }
+
             $itemsPayload[] = [
                 'fee_category_id' => (int) $item->fee_category_id,
                 'head_name' => (string) $item->head_name,
                 'amount' => bcadd((string) $item->amount, '0.00', 2),
-                'is_discountable' => (bool) $item->is_discountable,
-                'is_tuition_head' => (bool) $item->is_tuition_head,
+                'is_discountable' => $isDiscountable,
+                'is_tuition_head' => $isTuition,
                 'sort_order' => ((int) $item->sort_order > 0) ? (int) $item->sort_order : (($idx + 1) * 10),
             ];
         }

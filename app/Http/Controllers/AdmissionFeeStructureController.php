@@ -311,10 +311,18 @@ class AdmissionFeeStructureController extends Controller
             'status' => 'nullable|in:Active,Inactive',
             'replace_active' => 'nullable|boolean',
             'notes' => 'nullable|string|max:1000',
+            'discountable_item_ids_present' => 'nullable|boolean',
+            'discountable_item_ids' => 'nullable|array',
+            'discountable_item_ids.*' => 'integer',
         ]);
 
+        // Distinguish omitted key (null -> default Session Fee) vs explicit empty array ([] -> none discountable)
+        $discountableItemIds = ($request->has('discountable_item_ids') || $request->boolean('discountable_item_ids_present'))
+            ? array_values(array_map('intval', (array) ($options['discountable_item_ids'] ?? [])))
+            : null;
+
         try {
-            $cloned = $this->structureService->cloneToPromoted($id, (int) $actor->id, $options);
+            $cloned = $this->structureService->cloneToPromoted($id, (int) $actor->id, $options, $discountableItemIds);
             $hydrated = $this->structureService->findStructure((int) $cloned->id);
 
             return response()->json([

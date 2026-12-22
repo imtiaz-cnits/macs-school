@@ -1809,14 +1809,26 @@
                                class="w-full h-10 px-3 border-2 border-amber-200/70 dark:border-gray-800 rounded-xl bg-white dark:bg-themeDark focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 text-sm font-mono font-black text-amber-700 dark:text-amber-300 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                     </div>
                     <div>
-                        <label class="text-[10px] font-black tracking-widest text-gray-555 dark:text-gray-400 uppercase mb-1 block">Discount Reason (Optional)</label>
+                        <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1 block">Discount Reason (Optional)</label>
                         <input type="text"
                                :disabled="eligibleDiscountablePaisa <= 0"
                                x-model="discountReason"
-                               placeholder="e.g. Principal approved admission discount"
+                               :placeholder="structureType === 'promoted' ? 'e.g. Principal approved session fee discount' : 'e.g. Principal approved admission discount'"
                                class="w-full h-10 px-3 border-2 border-amber-200/70 dark:border-gray-800 rounded-xl bg-white dark:bg-themeDark focus:border-themeBlue focus:ring-4 focus:ring-themeBlue/10 text-xs font-semibold text-gray-800 dark:text-gray-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                     </div>
                 </div>
+
+                <!-- Option 5A: Eligible Head Chips & Priority-First Allocation Note -->
+                <div x-show="eligibleDiscountableHeads.length > 0" x-cloak class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span class="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300 mr-1">Eligible:</span>
+                    <template x-for="dh in eligibleDiscountableHeads" :key="'edh-' + dh.id">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-white dark:bg-themeNavy border border-amber-200 dark:border-amber-500/30 text-[10px] font-bold text-gray-700 dark:text-gray-200 font-mono"
+                              x-text="dh.head_name + ' · ৳' + formatMoney(toPaisa(dh.due_amount))"></span>
+                    </template>
+                </div>
+                <p x-show="eligibleDiscountableHeads.length > 1" x-cloak class="text-[10px] font-semibold text-amber-700/90 dark:text-amber-300/90">
+                    Priority: Admission/Session Fee first, then remaining eligible heads in package order.
+                </p>
             </div>
 
             <!-- Payment Metadata Fields -->
@@ -3143,43 +3155,43 @@
                 return Math.max(0, this.totalDuePaisa - this.directDiscountPaisa);
             },
 
+            get discountPriorityTier() {
+                return (h) => {
+                    const cat = String(h.category_name || '').trim().toLowerCase();
+                    const head = String(h.head_name || '').trim().toLowerCase();
+                    if (cat === 'admission fee' || head === 'admission fee') return 1;
+                    if (cat === 'session fee' || head === 'session fee') return 2;
+                    return 3;
+                };
+            },
+
+            get eligibleDiscountableHeads() {
+                return this.heads
+                    .filter((h) => Boolean(h.is_discountable) && this.toPaisa(h.due_amount) > 0)
+                    .sort((a, b) => {
+                        const tDiff = this.discountPriorityTier(a) - this.discountPriorityTier(b);
+                        if (tDiff !== 0) return tDiff;
+                        const sDiff = (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+                        return sDiff !== 0 ? sDiff : (Number(a.id) - Number(b.id));
+                    });
+            },
+
             get discountShareByHeadId() {
+                // Option 3B: Mirrors AdmissionDiscountEngine::allocatePriorityFirst() 1:1
                 const shares = {};
-                const discTotal = this.directDiscountPaisa;
-                const eligibleTotal = this.eligibleDiscountablePaisa;
-                if (discTotal <= 0 || eligibleTotal <= 0) {
+                let remaining = this.directDiscountPaisa;
+                if (remaining <= 0) {
                     return shares;
                 }
 
-                const items = this.heads
-                    .filter((h) => Boolean(h.is_discountable) && this.toPaisa(h.due_amount) > 0)
-                    .map((h) => {
-                        const duePaisa = this.toPaisa(h.due_amount);
-                        const exact = discTotal * duePaisa;
-                        const floored = Math.floor(exact / eligibleTotal);
-                        const rem = exact % eligibleTotal;
-                        return { id: h.id, sortOrder: Number(h.sort_order || 0), duePaisa, share: floored, rem };
-                    });
-
-                let allocated = items.reduce((s, it) => s + it.share, 0);
-                let leftover = discTotal - allocated;
-
-                const byRem = [...items].sort((a, b) => {
-                    if (b.rem !== a.rem) return b.rem - a.rem;
-                    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-                    return Number(a.id) - Number(b.id);
-                });
-
-                for (const it of byRem) {
-                    if (leftover <= 0) break;
-                    if (it.share < it.duePaisa) {
-                        it.share += 1;
-                        leftover -= 1;
+                for (const h of this.eligibleDiscountableHeads) {
+                    if (remaining <= 0) break;
+                    const duePaisa = Math.max(0, this.toPaisa(h.due_amount));
+                    const take = Math.min(remaining, duePaisa);
+                    if (take > 0) {
+                        shares[h.id] = take;
+                        remaining -= take;
                     }
-                }
-
-                for (const it of items) {
-                    shares[it.id] = it.share;
                 }
                 return shares;
             },

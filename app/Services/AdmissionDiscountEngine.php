@@ -133,6 +133,136 @@ class AdmissionDiscountEngine
     }
 
     /**
+     * Resolve deterministic Priority-First discount tier (Option 3B):
+     *   - Tier 1: Admission Fee
+     *   - Tier 2: Session Fee
+     *   - Tier 3: All other discountable heads
+     */
+    public static function resolvePriorityTier(string $categoryName, string $headName): int
+    {
+        $cat = mb_strtolower(trim($categoryName));
+        $head = mb_strtolower(trim($headName));
+
+        if ($cat === 'admission fee' || $head === 'admission fee') {
+            return 1;
+        }
+
+        if ($cat === 'session fee' || $head === 'session fee') {
+            return 2;
+        }
+
+        return 3;
+    }
+
+    /**
+     * Allocate a fixed integer-paisa discount sequentially using Priority-First ordering:
+     *   Tier 1 (Admission Fee) -> Tier 2 (Session Fee) -> Tier 3 (others),
+     *   breaking ties strictly by `sort_order ASC, id ASC`.
+     *
+     * Returns an associative map `[head_id => allocated_paisa]` containing entries only for
+     * eligible heads that received a positive discount allocation.
+     *
+     * @param  array<int, array<string, mixed>>  $heads
+     * @return array<int, int>
+     *
+     * @throws InvalidArgumentException|LogicException
+     */
+    public static function allocatePriorityFirst(array $heads, int $discountPaisa): array
+    {
+        if ($discountPaisa < 0) {
+            throw new InvalidArgumentException("Priority-first discount paisa ({$discountPaisa}) cannot be negative.");
+        }
+
+        $eligible = [];
+        $eligibleTotalPaisa = 0;
+
+        foreach ($heads as $idx => $head) {
+            if (!is_array($head)) {
+                throw new InvalidArgumentException("Malformed head structure at index {$idx}.");
+            }
+
+            if (array_key_exists('is_discountable', $head) && !$head['is_discountable']) {
+                continue;
+            }
+
+            $rawId = $head['id'] ?? $head['head_id'] ?? null;
+            if (!is_int($rawId) && !(is_string($rawId) && ctype_digit($rawId))) {
+                throw new InvalidArgumentException("Missing or invalid integer head identifier at index {$idx}.");
+            }
+            $headId = (int) $rawId;
+
+            if (array_key_exists('due_paisa', $head)) {
+                $duePaisa = (int) $head['due_paisa'];
+            } elseif (array_key_exists('amount', $head)) {
+                $amountStr = self::validateMonetaryString($head['amount'], "heads[{$idx}].amount");
+                $duePaisa = (int) bcmul($amountStr, '100', 0);
+            } else {
+                throw new InvalidArgumentException("Missing 'due_paisa' or 'amount' at index {$idx}.");
+            }
+
+            if ($duePaisa <= 0) {
+                continue;
+            }
+
+            $categoryName = (string) ($head['category_name'] ?? $head['fee_category_name'] ?? $head['fee_category_name_snapshot'] ?? '');
+            $headName = (string) ($head['head_name'] ?? $head['head_name_snapshot'] ?? '');
+            $sortOrder = isset($head['sort_order']) ? (int) $head['sort_order'] : (int) $idx;
+
+            $eligible[] = [
+                'id' => $headId,
+                'tier' => self::resolvePriorityTier($categoryName, $headName),
+                'sort_order' => $sortOrder,
+                'due_paisa' => $duePaisa,
+            ];
+            $eligibleTotalPaisa += $duePaisa;
+        }
+
+        if ($discountPaisa > $eligibleTotalPaisa) {
+            $discStr = bcdiv((string) $discountPaisa, '100', 2);
+            $eligStr = bcdiv((string) $eligibleTotalPaisa, '100', 2);
+            throw new InvalidArgumentException(
+                "Total discount ({$discStr}) cannot exceed total discountable amount ({$eligStr})."
+            );
+        }
+
+        if ($discountPaisa === 0) {
+            return [];
+        }
+
+        usort($eligible, static function (array $a, array $b): int {
+            if ($a['tier'] !== $b['tier']) {
+                return $a['tier'] <=> $b['tier'];
+            }
+            if ($a['sort_order'] !== $b['sort_order']) {
+                return $a['sort_order'] <=> $b['sort_order'];
+            }
+
+            return $a['id'] <=> $b['id'];
+        });
+
+        $remaining = $discountPaisa;
+        $allocated = [];
+
+        foreach ($eligible as $item) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $take = min($remaining, $item['due_paisa']);
+            if ($take > 0) {
+                $allocated[$item['id']] = $take;
+                $remaining -= $take;
+            }
+        }
+
+        if ($remaining !== 0) {
+            throw new LogicException("Invariant Violation: Priority-first discount left {$remaining} unallocated paisa.");
+        }
+
+        return $allocated;
+    }
+
+    /**
      * Validate and normalize head rows, summing gross and eligible totals cleanly.
      *
      * @param  array<int|string, array<string, mixed>>  $heads
