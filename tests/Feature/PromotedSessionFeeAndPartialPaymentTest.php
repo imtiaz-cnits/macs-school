@@ -15,6 +15,7 @@ use App\Models\SessionYear;
 use App\Models\Student;
 use App\Models\StudentAcademicHistory;
 use App\Models\User;
+use App\Models\UserPrivilegeOverride;
 use App\Services\AdmissionCollectionService;
 use App\Services\AdmissionFeeReportService;
 use App\Services\AdmissionFeeStructureService;
@@ -22,6 +23,7 @@ use App\Services\AdmissionInvoiceService;
 use App\Services\AdmissionPaymentReversalService;
 use App\Services\FeeGenerationService;
 use App\Services\Students\StudentPromotionService;
+use HasinHayder\Tyro\Models\Privilege;
 use HasinHayder\Tyro\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -979,5 +981,581 @@ class PromotedSessionFeeAndPartialPaymentTest extends TestCase
         $this->assertStringContainsString('Priority: Admission/Session Fee first', $colHtml);
         $this->assertStringNotContainsString('<select', strtolower($colHtml));
         $this->assertStringNotContainsString('x-html', strtolower($colHtml));
+    }
+
+    /**
+     * Helper to seed Active, Inactive, and Archived structures for BOTH new_admission and promoted types.
+     *
+     * @return array<string, int>
+     */
+    protected function seedMixedLifecycleStructures(): array
+    {
+        $newArch = $this->createNewAdmissionStructure($this->branchJalalpur, $this->clsPlay);
+        $this->structureService->deactivateStructure($newArch->id, $this->adminUser->id, true);
+
+        $newActive = $this->structureService->createStructure([
+            'branch_id' => $this->branchJalalpur->id,
+            'class_id' => $this->clsPlay->id,
+            'session_year_id' => null,
+            'structure_type' => AdmissionFeeStructure::TYPE_NEW_ADMISSION,
+            'structure_name' => 'Play Admission Fee Active',
+            'status' => 'Active',
+            'replace_active' => true,
+            'total_amount' => '4450.00',
+            'includes_monthly_tuition' => true,
+            'tuition_month_number' => 1,
+            'items' => [
+                ['fee_category_id' => $this->monthlyCat->id, 'head_name' => 'Monthly Tuition Fee (January)', 'amount' => '670.00', 'is_discountable' => false, 'is_tuition_head' => true, 'sort_order' => 10],
+                ['fee_category_id' => $this->sessionCat->id, 'head_name' => 'Session Fee', 'amount' => '2580.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 20],
+                ['fee_category_id' => $this->admissionCat->id, 'head_name' => 'Admission Fee', 'amount' => '1200.00', 'is_discountable' => true, 'is_tuition_head' => false, 'sort_order' => 30],
+            ],
+        ], $this->superAdmin->id);
+
+        $newInactive = $this->structureService->createStructure([
+            'branch_id' => $this->branchJalalpur->id,
+            'class_id' => $this->clsNursery->id,
+            'session_year_id' => null,
+            'structure_type' => AdmissionFeeStructure::TYPE_NEW_ADMISSION,
+            'structure_name' => 'Nursery Admission Draft',
+            'status' => 'Inactive',
+            'replace_active' => false,
+            'total_amount' => '4450.00',
+            'includes_monthly_tuition' => true,
+            'tuition_month_number' => 1,
+            'items' => [
+                ['fee_category_id' => $this->monthlyCat->id, 'head_name' => 'Monthly Tuition Fee (January)', 'amount' => '670.00', 'is_discountable' => false, 'is_tuition_head' => true, 'sort_order' => 10],
+                ['fee_category_id' => $this->sessionCat->id, 'head_name' => 'Session Fee', 'amount' => '2580.00', 'is_discountable' => false, 'is_tuition_head' => false, 'sort_order' => 20],
+                ['fee_category_id' => $this->admissionCat->id, 'head_name' => 'Admission Fee', 'amount' => '1200.00', 'is_discountable' => true, 'is_tuition_head' => false, 'sort_order' => 30],
+            ],
+        ], $this->superAdmin->id);
+
+        $promArch = $this->structureService->cloneToPromoted($newActive->id, $this->adminUser->id, [
+            'structure_name' => 'Play Session Fee v1 Archived',
+            'status' => 'Active',
+        ]);
+        $this->structureService->deactivateStructure($promArch->id, $this->adminUser->id, true);
+
+        $promActive = $this->structureService->cloneToPromoted($newActive->id, $this->adminUser->id, [
+            'structure_name' => 'Play Session Fee v2 Active',
+            'status' => 'Active',
+            'replace_active' => true,
+        ]);
+
+        $promInactive = $this->structureService->cloneToPromoted($newActive->id, $this->adminUser->id, [
+            'structure_name' => 'Play Session Fee Draft',
+            'status' => 'Inactive',
+            'replace_active' => false,
+        ]);
+
+        return [
+            'new_archived' => $newArch->id,
+            'new_active' => $newActive->id,
+            'new_inactive' => $newInactive->id,
+            'prom_archived' => $promArch->id,
+            'prom_active' => $promActive->id,
+            'prom_inactive' => $promInactive->id,
+        ];
+    }
+
+    public function test_archived_tab_default_isolation_and_both_types_in_archived_tab(): void
+    {
+        $ids = $this->seedMixedLifecycleStructures();
+
+        // Default (no params) excludes Archived and omits tab count payloads (Options 1A, 4B)
+        $defaultRes = $this->actingAs($this->adminUser)
+            ->getJson(route('fees.admission.structures.index'))
+            ->assertOk()
+            ->assertJsonMissingPath('counts')
+            ->assertJsonMissingPath('tabCounts');
+        $defaultIds = collect($defaultRes->json('structures'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing(
+            [$ids['new_active'], $ids['new_inactive'], $ids['prom_active'], $ids['prom_inactive']],
+            $defaultIds
+        );
+        $this->assertNotContains($ids['new_archived'], $defaultIds);
+        $this->assertNotContains($ids['prom_archived'], $defaultIds);
+
+        // tab=all matches default
+        $allIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'all']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing(
+            [$ids['new_active'], $ids['new_inactive'], $ids['prom_active'], $ids['prom_inactive']],
+            $allIds
+        );
+
+        // tab=new_admission shows only non-archived new_admission rows
+        $newIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'new_admission']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_active'], $ids['new_inactive']], $newIds);
+
+        // tab=promoted shows only non-archived promoted rows
+        $promIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'promoted']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['prom_active'], $ids['prom_inactive']], $promIds);
+
+        // tab=archived shows ALL archived rows across both types and zero Active/Inactive rows
+        $archIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'archived']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_archived'], $ids['prom_archived']], $archIds);
+    }
+
+    public function test_archived_tab_status_sync_and_backward_compatibility(): void
+    {
+        $ids = $this->seedMixedLifecycleStructures();
+
+        $activeIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'all', 'status' => 'Active']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_active'], $ids['prom_active']], $activeIds);
+
+        $inactiveIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'all', 'status' => 'Inactive']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_inactive'], $ids['prom_inactive']], $inactiveIds);
+
+        // Conflicting status=Active on tab=archived still returns strictly Archived rows
+        $archLockedIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'archived', 'status' => 'Active']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_archived'], $ids['prom_archived']], $archLockedIds);
+
+        // Legacy ?status=Archived without tab param still works cleanly
+        $legacyArchIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['status' => 'Archived']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_archived'], $ids['prom_archived']], $legacyArchIds);
+
+        // Stale status=Archived combined with explicit tab=new_admission clears Archived safely
+        $nonArchNewIds = collect(
+            $this->actingAs($this->adminUser)
+                ->getJson(route('fees.admission.structures.index', ['tab' => 'new_admission', 'status' => 'Archived']))
+                ->assertOk()
+                ->json('structures')
+        )->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$ids['new_active'], $ids['new_inactive']], $nonArchNewIds);
+    }
+
+    public function test_clone_to_promoted_blocks_archived_source_with_422_and_preserves_inactive_draft_clone(): void
+    {
+        $ids = $this->seedMixedLifecycleStructures();
+        $beforeCount = AdmissionFeeStructure::count();
+
+        // Option 3A: Archived source rejected with HTTP 422 JSON and errors.status
+        $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.clone_promoted', $ids['new_archived']))
+            ->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonValidationErrors(['status']);
+
+        $this->assertSame($beforeCount, AdmissionFeeStructure::count());
+
+        // Inactive draft cloning remains untouched (201)
+        $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.clone_promoted', $ids['new_inactive']), [
+                'structure_name' => 'Nursery Session Fee From Draft',
+                'status' => 'Inactive',
+                'replace_active' => false,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('structure.structure_type', 'promoted')
+            ->assertJsonPath('structure.status', 'Inactive');
+
+        $this->assertSame($beforeCount + 1, AdmissionFeeStructure::count());
+    }
+
+    public function test_archived_tab_ui_plain_labels_guards_and_static_hygiene(): void
+    {
+        $this->seedMixedLifecycleStructures();
+
+        $html = $this->actingAs($this->adminUser)
+            ->get(route('fees.admission.structures.index'))
+            ->assertOk()
+            ->getContent();
+
+        $blade = (string) file_get_contents(resource_path('views/pages/fees/admission_structures_index.blade.php'));
+
+        // 4 plain-label tabs (Option 4B) and no count badge keys
+        foreach (['All Packages', 'New Admission', 'Promoted / Session Fee', 'Archived'] as $label) {
+            $this->assertStringContainsString($label, $html);
+        }
+        $this->assertStringNotContainsString('tabCounts', $blade);
+        $this->assertStringNotContainsString('res.data.counts', $blade);
+
+        // Option 2A + 3A copy and guards
+        $this->assertStringContainsString('Active &amp; Inactive (Default)', $html);
+        $this->assertStringContainsString('Archived Fee Packages', $html);
+        $this->assertStringContainsString("st.structure_type !== 'promoted' && st.status !== 'Archived'", $blade);
+        $this->assertStringContainsString("st.status === 'Archived' || st.structure_type === 'promoted'", $blade);
+
+        // Static hygiene checks matching AdmissionFeeUiAndRbacTest
+        $this->assertStringNotContainsString('<style', strtolower($blade));
+        $this->assertDoesNotMatchRegularExpression('/[\x{0980}-\x{09FF}]/u', str_replace('৳', '', $blade));
+        $this->assertDoesNotMatchRegularExpression('/\b(?:window\.)?(?:alert|confirm)\s*\(/', $blade);
+        $this->assertStringNotContainsString('<select', strtolower($blade));
+        $this->assertStringNotContainsString('x-html', strtolower($blade));
+    }
+
+    /**
+     * Seed promoted cohort covering full issue, unpaid Jan monthly, paid Jan monthly,
+     * existing INV-SES-* package, inactive student, plus a second class in Ekdanto.
+     *
+     * @return array<string, mixed>
+     */
+    protected function seedPromotedUiInvoiceFixture(): array
+    {
+        $nurseryAdm = $this->createNewAdmissionStructure($this->branchJalalpur, $this->clsNursery);
+        $nurseryProm = $this->structureService->cloneToPromoted($nurseryAdm->id, $this->adminUser->id, [
+            'structure_name' => 'Nursery Session Fee All-Time',
+            'status' => 'Active',
+        ]);
+
+        $playEkdAdm = $this->createNewAdmissionStructure($this->branchEkdanto, $this->clsPlay);
+        $playEkdProm = $this->structureService->cloneToPromoted($playEkdAdm->id, $this->adminUser->id, [
+            'structure_name' => 'Play Ekdanto Session Fee',
+            'status' => 'Active',
+        ]);
+
+        $janSetup = FeeSetup::create([
+            'branch_id' => $this->branchJalalpur->id,
+            'class_id' => $this->clsNursery->id,
+            'session_year_id' => $this->session2027->id,
+            'fee_category_id' => $this->monthlyCat->id,
+            'fee_month' => 'January',
+            'amount' => '670.00',
+            'due_date' => '2027-01-10',
+            'status' => 'Active',
+            'user_id' => $this->superAdmin->id,
+        ]);
+
+        $makePromoted = function (string $idCode, Branch $branch, Classes $cls, Section $sec, string $roll, string $status = 'Active'): Student {
+            $stu = $this->createStudentRecord($idCode, $branch, $this->session2027, $cls, $sec, $roll);
+            if ($status !== 'Active') {
+                $stu->status = $status;
+                $stu->save();
+            }
+            StudentAcademicHistory::create([
+                'student_id' => $stu->id,
+                'session_year_id' => $this->session2026->id,
+                'class_id' => $this->clsPlay->id,
+                'section_id' => $this->secPlay2026->id,
+                'branch_id' => $branch->id,
+                'roll_number' => $roll,
+                'status' => 'Promoted',
+            ]);
+
+            return $stu;
+        };
+
+        $stuFull = $makePromoted('STD-UIG-FULL', $this->branchJalalpur, $this->clsNursery, $this->secNursery2027, '1');
+        $stuUnpaid = $makePromoted('STD-UIG-UNP', $this->branchJalalpur, $this->clsNursery, $this->secNursery2027, '2');
+        $stuPaid = $makePromoted('STD-UIG-PAID', $this->branchJalalpur, $this->clsNursery, $this->secNursery2027, '3');
+        $stuExisting = $makePromoted('STD-UIG-EXS', $this->branchJalalpur, $this->clsNursery, $this->secNursery2027, '4');
+        $stuInactive = $makePromoted('STD-UIG-INA', $this->branchJalalpur, $this->clsNursery, $this->secNursery2027, '5', 'Inactive');
+
+        $secPlayEkd2027 = Section::create([
+            'section_name' => 'A',
+            'class_id' => $this->clsPlay->id,
+            'session_year_id' => $this->session2027->id,
+            'user_id' => $this->superAdmin->id,
+        ]);
+        $stuEkd = $makePromoted('STD-UIG-EKD', $this->branchEkdanto, $this->clsPlay, $secPlayEkd2027, '1');
+
+        $unpaidJan = FeeInvoice::create([
+            'invoice_no' => 'INV-202701-9001',
+            'student_id' => $stuUnpaid->id,
+            'branch_id' => $this->branchJalalpur->id,
+            'session_year_id' => $this->session2027->id,
+            'branch_name_snapshot' => $this->branchJalalpur->branch_name,
+            'fee_setup_id' => $janSetup->id,
+            'amount' => '670.00',
+            'discount' => '0.00',
+            'net_amount' => '670.00',
+            'paid_amount' => '0.00',
+            'due_amount' => '670.00',
+            'status' => 'Unpaid',
+            'due_date' => '2027-01-10',
+            'user_id' => $this->superAdmin->id,
+        ]);
+
+        $paidJan = FeeInvoice::create([
+            'invoice_no' => 'INV-202701-9002',
+            'student_id' => $stuPaid->id,
+            'branch_id' => $this->branchJalalpur->id,
+            'session_year_id' => $this->session2027->id,
+            'branch_name_snapshot' => $this->branchJalalpur->branch_name,
+            'fee_setup_id' => $janSetup->id,
+            'amount' => '670.00',
+            'discount' => '0.00',
+            'net_amount' => '670.00',
+            'paid_amount' => '670.00',
+            'due_amount' => '0.00',
+            'status' => 'Paid',
+            'due_date' => '2027-01-10',
+            'user_id' => $this->superAdmin->id,
+        ]);
+        FeePayment::create([
+            'receipt_no' => 'RCPT-UIG-9002',
+            'fee_invoice_id' => $paidJan->id,
+            'student_id' => $stuPaid->id,
+            'paid_amount' => '670.00',
+            'payment_method' => 'Cash',
+            'payment_date' => '2027-01-03',
+            'status' => 'Active',
+            'collected_by' => $this->superAdmin->id,
+        ]);
+
+        $this->invoiceService->generateForStudent($stuExisting, [
+            'structure_type' => AdmissionFeeStructure::TYPE_PROMOTED,
+        ], $this->adminUser->id);
+
+        return compact(
+            'nurseryAdm',
+            'nurseryProm',
+            'playEkdAdm',
+            'playEkdProm',
+            'stuFull',
+            'stuUnpaid',
+            'stuPaid',
+            'stuExisting',
+            'stuInactive',
+            'stuEkd',
+            'unpaidJan',
+            'paidJan'
+        );
+    }
+
+    public function test_promoted_invoice_ui_preview_parity_zero_writes_single_and_all_modes(): void
+    {
+        $fx = $this->seedPromotedUiInvoiceFixture();
+        $invCountBefore = FeeInvoice::count();
+
+        // Single-structure preview (Option 1B): All-Time structure defaults cleanly to latest session (2027)
+        $single = $this->actingAs($this->adminUser)
+            ->getJson(route('fees.admission.structures.promoted_invoices.preview', $fx['nurseryProm']->id))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('mode', 'single')
+            ->assertJsonPath('session.session_name', '2027')
+            ->assertJsonPath('has_override_mismatch', false)
+            ->assertJsonPath('totals.eligible', 4)
+            ->assertJsonPath('totals.skipped_existing_package', 1)
+            ->assertJsonPath('totals.will_issue_full', 2)
+            ->assertJsonPath('totals.will_cancel_unpaid_monthly', 1)
+            ->assertJsonPath('totals.cancelled_monthly_total', '670.00')
+            ->assertJsonPath('totals.will_exclude_paid_tuition', 1)
+            ->assertJsonPath('totals.pending_count', 3)
+            ->assertJsonPath('totals.expected_gross_total', '9080.00'); // 3250 + 3250 + (3250 - 670)
+
+        $this->assertSame($invCountBefore, FeeInvoice::count());
+        $this->assertSame('Unpaid', $fx['unpaidJan']->fresh()->status);
+
+        // All-pending preview (Option 2B): covers both Jalalpur Nursery + Ekdanto Play
+        $this->actingAs($this->superAdmin)
+            ->getJson(route('fees.admission.structures.promoted_invoices.preview_all', ['session_year_id' => $this->session2027->id]))
+            ->assertOk()
+            ->assertJsonPath('mode', 'all')
+            ->assertJsonPath('totals.eligible', 5)
+            ->assertJsonPath('totals.pending_count', 4)
+            ->assertJsonPath('totals.expected_gross_total', '12330.00') // 9080 + 3250
+            ->assertJsonCount(2, 'rows');
+
+        // Filtered all-pending preview isolates Ekdanto branch cleanly
+        $this->actingAs($this->superAdmin)
+            ->getJson(route('fees.admission.structures.promoted_invoices.preview_all', [
+                'session_year_id' => $this->session2027->id,
+                'branch_id' => $this->branchEkdanto->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('totals.eligible', 1)
+            ->assertJsonPath('totals.pending_count', 1)
+            ->assertJsonPath('totals.expected_gross_total', '3250.00');
+
+        $this->assertSame($invCountBefore, FeeInvoice::count());
+        $this->assertNotEmpty($single->json('effective_structure.id'));
+    }
+
+    public function test_promoted_invoice_ui_generate_reconciles_idempotent_and_blocks_override_mismatch(): void
+    {
+        $fx = $this->seedPromotedUiInvoiceFixture();
+
+        // Single-structure generate creates 3 invoices, auto-cancels unpaid Jan, skips paid Jan tuition head
+        $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.promoted_invoices.generate', $fx['nurseryProm']->id))
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('committed', 3)
+            ->assertJsonPath('failed', 0);
+
+        $this->assertSame('Cancelled', $fx['unpaidJan']->fresh()->status);
+        $this->assertSame('Paid', $fx['paidJan']->fresh()->status);
+
+        $paidStuPkg = FeeInvoice::where('student_id', $fx['stuPaid']->id)
+            ->whereNotNull('admission_fee_structure_id')
+            ->firstOrFail();
+        $this->assertEquals('2580.00', bcadd((string) $paidStuPkg->amount, '0.00', 2));
+
+        $this->assertSame(0, FeeInvoice::where('student_id', $fx['stuInactive']->id)->count());
+
+        // Re-running is strictly idempotent (0 new invoices)
+        $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.promoted_invoices.generate', $fx['nurseryProm']->id))
+            ->assertOk()
+            ->assertJsonPath('committed', 0)
+            ->assertJsonPath('totals.pending_count', 0);
+
+        // Non-promoted New Admission structure rejected (422)
+        $this->actingAs($this->adminUser)
+            ->postJson(route('fees.admission.structures.promoted_invoices.generate', $fx['nurseryAdm']->id))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['structure_type']);
+
+        // Creating a Session 2027 override causes override mismatch warning & 422 guard on All-Time row
+        $override = $this->structureService->createStructure([
+            'branch_id' => $this->branchJalalpur->id,
+            'class_id' => $this->clsNursery->id,
+            'session_year_id' => $this->session2027->id,
+            'structure_type' => AdmissionFeeStructure::TYPE_PROMOTED,
+            'structure_name' => 'Nursery Session Fee 2027 Override',
+            'status' => 'Active',
+            'total_amount' => '3350.00',
+            'includes_monthly_tuition' => true,
+            'tuition_month_number' => 1,
+            'items' => [
+                ['fee_category_id' => $this->monthlyCat->id, 'head_name' => 'Monthly Tuition Fee (January)', 'amount' => '670.00', 'is_discountable' => false, 'is_tuition_head' => true, 'sort_order' => 10],
+                ['fee_category_id' => $this->sessionCat->id, 'head_name' => 'Session Fee', 'amount' => '2680.00', 'is_discountable' => true, 'is_tuition_head' => false, 'sort_order' => 20],
+            ],
+        ], $this->superAdmin->id);
+
+        $this->actingAs($this->superAdmin)
+            ->getJson(route('fees.admission.structures.promoted_invoices.preview', [
+                'id' => $fx['nurseryProm']->id,
+                'session_year_id' => $this->session2027->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('has_override_mismatch', true)
+            ->assertJsonPath('effective_structure.id', $override->id);
+
+        $this->actingAs($this->superAdmin)
+            ->postJson(route('fees.admission.structures.promoted_invoices.generate', $fx['nurseryProm']->id), [
+                'session_year_id' => $this->session2027->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['structure_id']);
+
+        // All-pending (2B) generates the remaining Ekdanto Play promoted invoice
+        $this->actingAs($this->superAdmin)
+            ->postJson(route('fees.admission.structures.promoted_invoices.generate_all'), [
+                'session_year_id' => $this->session2027->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('committed', 1)
+            ->assertJsonPath('failed', 0);
+    }
+
+    public function test_promoted_invoice_ui_rbac_strictly_super_admin_and_admin_only(): void
+    {
+        $fx = $this->seedPromotedUiInvoiceFixture();
+        $managePriv = Privilege::firstOrCreate(
+            ['slug' => 'fees.admission_structures.manage'],
+            ['name' => 'Manage Admission Fee Structures']
+        );
+        $adminRole = Role::where('slug', 'admin')->firstOrFail();
+        $adminRole->privileges()->syncWithoutDetaching([$managePriv->id]);
+        app(\App\Services\AccessControlService::class)->forgetUserCache($this->adminUser->id);
+
+        $acctRole = Role::firstOrCreate(['slug' => 'account-manager'], ['name' => 'Account Manager']);
+        $accountant = User::create([
+            'name' => 'Account Manager',
+            'email' => 'psf_acct@macs.test',
+            'password' => bcrypt('secret'),
+        ]);
+        $accountant->assignRole($acctRole);
+        UserPrivilegeOverride::create([
+            'user_id' => $accountant->id,
+            'privilege_id' => $managePriv->id,
+            'effect' => UserPrivilegeOverride::EFFECT_ALLOW,
+            'granted_by' => $this->superAdmin->id,
+        ]);
+
+        // Even with fees.admission_structures.manage override, non-admin roles get 403 on all 4 endpoints
+        foreach ([$accountant->fresh(), $this->teacherUser] as $blocked) {
+            $this->actingAs($blocked)
+                ->getJson(route('fees.admission.structures.promoted_invoices.preview_all'))
+                ->assertStatus(403);
+            $this->actingAs($blocked)
+                ->postJson(route('fees.admission.structures.promoted_invoices.generate_all'))
+                ->assertStatus(403);
+            $this->actingAs($blocked)
+                ->getJson(route('fees.admission.structures.promoted_invoices.preview', $fx['nurseryProm']->id))
+                ->assertStatus(403);
+            $this->actingAs($blocked)
+                ->postJson(route('fees.admission.structures.promoted_invoices.generate', $fx['nurseryProm']->id))
+                ->assertStatus(403);
+        }
+
+        // Accountant can open page via manage override, but promoted invoice UI triggers stay hidden
+        $acctHtml = $this->actingAs($accountant->fresh())
+            ->get(route('fees.admission.structures.index'))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringNotContainsString('Generate All Pending', $acctHtml);
+        $this->assertStringNotContainsString('Open invoice preview right after Clone', $acctHtml);
+        $this->assertStringNotContainsString('Confirm &amp; Generate Invoices', $acctHtml);
+
+        // Super Admin and Admin see all triggers
+        foreach ([$this->superAdmin, $this->adminUser] as $allowed) {
+            $adminHtml = $this->actingAs($allowed)
+                ->get(route('fees.admission.structures.index'))
+                ->assertOk()
+                ->getContent();
+            $this->assertStringContainsString('Generate All Pending', $adminHtml);
+            $this->assertStringContainsString('Generate Invoices', $adminHtml);
+            $this->assertStringContainsString('Open invoice preview right after Clone', $adminHtml);
+            $this->assertStringContainsString('Confirm &amp; Generate Invoices', $adminHtml);
+        }
+    }
+
+    public function test_promoted_invoice_ui_modal_markup_and_static_hygiene(): void
+    {
+        $this->seedPromotedUiInvoiceFixture();
+
+        $blade = (string) file_get_contents(resource_path('views/pages/fees/admission_structures_index.blade.php'));
+        $this->assertStringContainsString('promoGenModalOpen', $blade);
+        $this->assertStringContainsString('<template x-teleport="body">', $blade);
+        $this->assertStringContainsString('Generate All Pending', $blade);
+        $this->assertStringContainsString('Open invoice preview right after Clone', $blade);
+        $this->assertStringNotContainsString('<style', strtolower($blade));
+        $this->assertDoesNotMatchRegularExpression('/[\x{0980}-\x{09FF}]/u', str_replace('৳', '', $blade));
+        $this->assertDoesNotMatchRegularExpression('/\b(?:window\.)?(?:alert|confirm)\s*\(/', $blade);
+        $this->assertStringNotContainsString('<select', strtolower($blade));
+        $this->assertStringNotContainsString('x-html', strtolower($blade));
     }
 }

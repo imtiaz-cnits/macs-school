@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\AdmissionCollectionService;
 use App\Services\AdmissionDiscountEngine;
 use App\Services\AdmissionFeeStructureService;
+use App\Services\PromotedSessionInvoiceService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,49 @@ class AdmissionFeeStructureController extends Controller
 
         if (!method_exists($user, 'hasAccess') || !$user->hasAccess('fees.admission_structures.manage')) {
             abort(403, 'Unauthorized access to Admission Fee Structures.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Strictly enforce Super Admin and Admin authority for Promoted / Session Fee
+     * invoice preview and bulk generation (even if another role holds manage access).
+     */
+    public static function userCanGeneratePromotedInvoices(?User $user): bool
+    {
+        if (!$user || !empty($user->suspended_at)) {
+            return false;
+        }
+
+        $allowedSlugs = ['super-admin', 'admin'];
+        $allowedNames = ['super admin', 'admin'];
+
+        if (method_exists($user, 'tyroRoleSlugs')) {
+            $slugs = array_map(
+                static fn ($slug): string => mb_strtolower(trim((string) $slug)),
+                (array) $user->tyroRoleSlugs()
+            );
+            if (count(array_intersect($allowedSlugs, $slugs)) > 0) {
+                return true;
+            }
+        }
+
+        return $user->roles()
+            ->get(['name', 'slug'])
+            ->contains(function ($role) use ($allowedSlugs, $allowedNames): bool {
+                $slug = mb_strtolower(trim((string) ($role->slug ?? '')));
+                $name = mb_strtolower(trim((string) ($role->name ?? '')));
+
+                return in_array($slug, $allowedSlugs, true) || in_array($name, $allowedNames, true);
+            });
+    }
+
+    protected function authorizePromotedInvoiceAdmin(): User
+    {
+        $user = $this->authorizeStructureAdmin();
+        if (!self::userCanGeneratePromotedInvoices($user)) {
+            abort(403, 'Only Super Admin and Admin users may preview or generate Promoted / Session Fee invoices.');
         }
 
         return $user;
@@ -135,10 +179,43 @@ class AdmissionFeeStructureController extends Controller
                     }
                 },
             ],
+            'tab' => 'nullable|in:all,new_admission,promoted,archived',
             'structure_type' => 'nullable|in:new_admission,promoted',
             'status' => 'nullable|in:Active,Inactive,Archived',
             'search' => 'nullable|string|max:120',
         ]);
+
+        $rawTab = strtolower(trim((string) ($filters['tab'] ?? '')));
+        $rawType = trim((string) ($filters['structure_type'] ?? ''));
+        $rawStatus = trim((string) ($filters['status'] ?? ''));
+
+        if ($rawTab === 'archived') {
+            $filters['tab'] = 'archived';
+            $filters['structure_type'] = '';
+            $filters['status'] = 'Archived';
+        } elseif ($rawTab === '' && $rawStatus === 'Archived') {
+            // Backward compatibility for legacy ?status=Archived requests without tab param.
+            $filters['tab'] = 'archived';
+            $filters['structure_type'] = '';
+            $filters['status'] = 'Archived';
+        } else {
+            if ($rawTab === '') {
+                $filters['tab'] = in_array($rawType, ['new_admission', 'promoted'], true)
+                    ? $rawType
+                    : 'all';
+            } else {
+                $filters['tab'] = $rawTab;
+                if (in_array($rawTab, ['new_admission', 'promoted'], true)) {
+                    $filters['structure_type'] = $rawTab;
+                } elseif ($rawTab === 'all') {
+                    $filters['structure_type'] = '';
+                }
+            }
+            if ($rawStatus === 'Archived') {
+                // Prevent stale Archived status from contradicting non-archived tabs.
+                $filters['status'] = '';
+            }
+        }
 
         if (!$schemaReady) {
             if ($request->expectsJson() || $request->wantsJson()) {
@@ -161,6 +238,7 @@ class AdmissionFeeStructureController extends Controller
                 'classes' => $options['classes'],
                 'sessions' => $options['sessions'],
                 'feeCategories' => $options['feeCategories'],
+                'canGeneratePromotedInvoices' => self::userCanGeneratePromotedInvoices(Auth::user()),
             ]);
         }
 
@@ -187,6 +265,7 @@ class AdmissionFeeStructureController extends Controller
             'classes' => $options['classes'],
             'sessions' => $options['sessions'],
             'feeCategories' => $options['feeCategories'],
+            'canGeneratePromotedInvoices' => self::userCanGeneratePromotedInvoices(Auth::user()),
         ]);
     }
 
@@ -335,6 +414,176 @@ class AdmissionFeeStructureController extends Controller
         } catch (ValidationException $e) {
             return $this->validationErrorJson($e);
         }
+    }
+
+    /**
+     * Dry-run preview for generating Promoted / Session Fee invoices across all active
+     * promoted packages matching optional session / branch / class filters (Option 2B).
+     */
+    public function previewAllPromotedInvoices(
+        Request $request,
+        PromotedSessionInvoiceService $promotedInvoiceService
+    ): JsonResponse {
+        $this->authorizePromotedInvoiceAdmin();
+        if (!$this->admissionSchemaReady() || !$promotedInvoiceService->schemaReady()) {
+            return $this->pendingSchemaJsonResponse();
+        }
+
+        try {
+            $validated = $request->validate([
+                'session_year_id' => 'nullable|integer|exists:session_years,id',
+                'branch_id' => 'nullable|integer|exists:branches,id',
+                'class_id' => 'nullable|integer|exists:classes,id',
+            ]);
+
+            $session = $this->resolvePromotedTargetSession($validated['session_year_id'] ?? null);
+            $branchId = !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+            $classId = !empty($validated['class_id']) ? (int) $validated['class_id'] : null;
+
+            $preview = $promotedInvoiceService->preview($session, $branchId, $classId);
+
+            return response()->json(array_merge([
+                'success' => true,
+                'mode' => 'all',
+            ], $preview));
+        } catch (ValidationException $e) {
+            return $this->validationErrorJson($e);
+        }
+    }
+
+    /**
+     * Synchronously generate all pending Promoted / Session Fee invoices (Options 2B, 3A).
+     */
+    public function generateAllPromotedInvoices(
+        Request $request,
+        PromotedSessionInvoiceService $promotedInvoiceService
+    ): JsonResponse {
+        $actor = $this->authorizePromotedInvoiceAdmin();
+        if (!$this->admissionSchemaReady() || !$promotedInvoiceService->schemaReady()) {
+            return $this->pendingSchemaJsonResponse();
+        }
+
+        try {
+            $validated = $request->validate([
+                'session_year_id' => 'nullable|integer|exists:session_years,id',
+                'branch_id' => 'nullable|integer|exists:branches,id',
+                'class_id' => 'nullable|integer|exists:classes,id',
+            ]);
+
+            $session = $this->resolvePromotedTargetSession($validated['session_year_id'] ?? null);
+            $branchId = !empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+            $classId = !empty($validated['class_id']) ? (int) $validated['class_id'] : null;
+
+            $result = $promotedInvoiceService->generate($session, (int) $actor->id, $branchId, $classId);
+            $committed = (int) ($result['committed'] ?? 0);
+            $failed = (int) ($result['failed'] ?? 0);
+
+            return response()->json(array_merge([
+                'success' => $failed === 0,
+                'mode' => 'all',
+                'message' => $failed > 0
+                    ? "Generated {$committed} Promoted / Session Fee invoice(s) for Session {$session->session_name}; {$failed} failed."
+                    : "Generated {$committed} Promoted / Session Fee invoice(s) for Session {$session->session_name}.",
+            ], $result));
+        } catch (ValidationException $e) {
+            return $this->validationErrorJson($e);
+        }
+    }
+
+    /**
+     * Dry-run preview for generating Promoted / Session Fee invoices for one structure row (Option 1B).
+     */
+    public function previewPromotedInvoices(
+        Request $request,
+        int $id,
+        PromotedSessionInvoiceService $promotedInvoiceService
+    ): JsonResponse {
+        $this->authorizePromotedInvoiceAdmin();
+        if (!$this->admissionSchemaReady() || !$promotedInvoiceService->schemaReady()) {
+            return $this->pendingSchemaJsonResponse();
+        }
+
+        try {
+            $validated = $request->validate([
+                'session_year_id' => 'nullable|integer|exists:session_years,id',
+            ]);
+
+            $structure = AdmissionFeeStructure::findOrFail($id);
+            $requestedSessionId = $validated['session_year_id'] ?? ($structure->session_year_id ? (int) $structure->session_year_id : null);
+            $session = $this->resolvePromotedTargetSession($requestedSessionId);
+
+            $preview = $promotedInvoiceService->preview($session, null, null, (int) $structure->id);
+
+            return response()->json(array_merge([
+                'success' => true,
+                'mode' => 'single',
+            ], $preview));
+        } catch (ModelNotFoundException) {
+            return response()->json(['success' => false, 'message' => 'Promoted / Session Fee structure not found.'], 404);
+        } catch (ValidationException $e) {
+            return $this->validationErrorJson($e);
+        }
+    }
+
+    /**
+     * Synchronously generate Promoted / Session Fee invoices for one active structure row (Options 1B, 3A).
+     */
+    public function generatePromotedInvoices(
+        Request $request,
+        int $id,
+        PromotedSessionInvoiceService $promotedInvoiceService
+    ): JsonResponse {
+        $actor = $this->authorizePromotedInvoiceAdmin();
+        if (!$this->admissionSchemaReady() || !$promotedInvoiceService->schemaReady()) {
+            return $this->pendingSchemaJsonResponse();
+        }
+
+        try {
+            $validated = $request->validate([
+                'session_year_id' => 'nullable|integer|exists:session_years,id',
+            ]);
+
+            $structure = AdmissionFeeStructure::findOrFail($id);
+            $requestedSessionId = $validated['session_year_id'] ?? ($structure->session_year_id ? (int) $structure->session_year_id : null);
+            $session = $this->resolvePromotedTargetSession($requestedSessionId);
+
+            $result = $promotedInvoiceService->generate($session, (int) $actor->id, null, null, (int) $structure->id);
+            $committed = (int) ($result['committed'] ?? 0);
+            $failed = (int) ($result['failed'] ?? 0);
+
+            return response()->json(array_merge([
+                'success' => $failed === 0,
+                'mode' => 'single',
+                'message' => $failed > 0
+                    ? "Generated {$committed} invoice(s) for {$structure->structure_name} (Session {$session->session_name}); {$failed} failed."
+                    : "Generated {$committed} invoice(s) for {$structure->structure_name} (Session {$session->session_name}).",
+            ], $result));
+        } catch (ModelNotFoundException) {
+            return response()->json(['success' => false, 'message' => 'Promoted / Session Fee structure not found.'], 404);
+        } catch (ValidationException $e) {
+            return $this->validationErrorJson($e);
+        }
+    }
+
+    /**
+     * Resolve target SessionYear for promoted invoice preview/generation (defaulting to latest session).
+     *
+     * @throws ValidationException
+     */
+    protected function resolvePromotedTargetSession(mixed $sessionYearId): SessionYear
+    {
+        if ($sessionYearId !== null && $sessionYearId !== '') {
+            return SessionYear::findOrFail((int) $sessionYearId);
+        }
+
+        $latest = SessionYear::orderByDesc('id')->first();
+        if (!$latest) {
+            throw ValidationException::withMessages([
+                'session_year_id' => ['No academic session year is available for invoice generation.'],
+            ]);
+        }
+
+        return $latest;
     }
 
     /**

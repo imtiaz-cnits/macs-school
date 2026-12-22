@@ -27,9 +27,11 @@
 <div class="w-full min-w-0 min-h-screen"
      x-data="admissionStructureConsole({
          schemaReady: @js((bool) $schemaReady),
+         canGeneratePromotedInvoices: @js((bool) ($canGeneratePromotedInvoices ?? false)),
          schemaWarning: @js($schemaWarning ?? ''),
          structures: @js($structuresPayload),
          initialFilters: {
+             tab: @js((string) ($filters['tab'] ?? 'all')),
              branch_id: @js((string) ($filters['branch_id'] ?? '')),
              class_id: @js((string) ($filters['class_id'] ?? '')),
              session_year_id: @js((string) ($filters['session_year_id'] ?? '')),
@@ -40,7 +42,9 @@
          urls: {
              index: @js(route('fees.admission.structures.index')),
              store: @js(route('fees.admission.structures.store')),
-             base: @js(url('/fees/admission-structures'))
+             base: @js(url('/fees/admission-structures')),
+             promotedPreviewAll: @js(route('fees.admission.structures.promoted_invoices.preview_all')),
+             promotedGenerateAll: @js(route('fees.admission.structures.promoted_invoices.generate_all'))
          },
          options: {
              branches: @js($branchesPayload),
@@ -50,8 +54,7 @@
              months: @js($monthsPayload),
              statuses: [
                  { id: 'Active', name: 'Active' },
-                 { id: 'Inactive', name: 'Inactive' },
-                 { id: 'Archived', name: 'Archived' }
+                 { id: 'Inactive', name: 'Inactive' }
              ],
              formStatuses: [
                  { id: 'Active', name: 'Active' },
@@ -83,6 +86,18 @@
                class="h-11 px-4 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-700 dark:text-gray-200 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-95">
                 Admission Reports
             </a>
+            @if(!empty($canGeneratePromotedInvoices))
+                <button type="button"
+                        @click="openPromotedInvoiceModal('all', null)"
+                        :disabled="!schemaReady"
+                        :class="!schemaReady ? 'opacity-50 cursor-not-allowed' : ''"
+                        class="h-11 px-4 border-2 border-emerald-200 dark:border-themeGreen/40 rounded-xl bg-emerald-50 dark:bg-themeGreen/15 hover:bg-themeGreen hover:text-white hover:border-themeGreen text-themeGreen text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-95">
+                    <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.3">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Generate All Pending
+                </button>
+            @endif
             <button type="button"
                     @click="openCreateModal()"
                     :disabled="!schemaReady"
@@ -111,25 +126,31 @@
         </div>
     @endif
 
-    <!-- Structure Type Segmented Tabs (Option 1A) -->
+    <!-- Structure Segmented Tabs (Option 1A, 4B) -->
     <div class="mb-4 inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-gray-100 dark:border-white/[0.06] bg-white dark:bg-themeNavy p-1.5 shadow-sm">
         <button type="button"
-                @click="setStructureTypeTab('')"
-                :class="filters.structure_type === '' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                @click="setTab('all')"
+                :class="filters.tab === 'all' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
                 class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
             All Packages
         </button>
         <button type="button"
-                @click="setStructureTypeTab('new_admission')"
-                :class="filters.structure_type === 'new_admission' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                @click="setTab('new_admission')"
+                :class="filters.tab === 'new_admission' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
                 class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
             New Admission
         </button>
         <button type="button"
-                @click="setStructureTypeTab('promoted')"
-                :class="filters.structure_type === 'promoted' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                @click="setTab('promoted')"
+                :class="filters.tab === 'promoted' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
                 class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
             Promoted / Session Fee
+        </button>
+        <button type="button"
+                @click="setTab('archived')"
+                :class="filters.tab === 'archived' ? 'bg-gray-700 dark:bg-gray-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/50'"
+                class="h-9 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all">
+            Archived
         </button>
     </div>
 
@@ -210,26 +231,44 @@
                     </div>
                 </div>
 
-                <!-- Status Filter -->
+                <!-- Status Filter (Option 2A Synced with Archived Tab) -->
                 <div class="relative" @click.away="if (activeFilterDropdown === 'status') activeFilterDropdown = null">
                     <div class="flex items-center justify-between mb-1.5 px-1">
                         <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase">Status</label>
-                        <button type="button" x-show="filters.status !== ''" x-cloak @click="clearFilter('status')" class="text-[10px] font-black text-themeBlue hover:underline uppercase tracking-wider">Clear</button>
+                        <button type="button" x-show="filters.tab !== 'archived' && filters.status !== ''" x-cloak @click="clearFilter('status')" class="text-[10px] font-black text-themeBlue hover:underline uppercase tracking-wider">Clear</button>
                     </div>
-                    <button type="button" @click="toggleFilterDropdown('status')" class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span class="truncate" x-text="optionLabel('statuses', filters.status, 'All Statuses')"></span>
-                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
-                    </button>
-                    <div x-show="activeFilterDropdown === 'status'" x-cloak x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
-                        <template x-for="opt in options.statuses" :key="opt.id">
-                            <button type="button" @click="chooseFilter('status', opt.id)" :class="filters.status === opt.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
-                                <span x-text="opt.name"></span>
-                                <template x-if="filters.status === opt.id">
-                                    <svg class="w-3.5 h-3.5 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                </template>
+                    <template x-if="filters.tab === 'archived'">
+                        <button type="button" disabled aria-disabled="true" class="w-full h-11 px-3.5 bg-gray-100 dark:bg-themeDark/60 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-black text-gray-600 dark:text-gray-300 cursor-not-allowed opacity-80 text-left">
+                            <span class="truncate">Archived</span>
+                            <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                            </svg>
+                        </button>
+                    </template>
+                    <template x-if="filters.tab !== 'archived'">
+                        <div>
+                            <button type="button" @click="toggleFilterDropdown('status')" class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                <span class="truncate" x-text="optionLabel('statuses', filters.status, 'Active & Inactive (Default)')"></span>
+                                <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
                             </button>
-                        </template>
-                    </div>
+                            <div x-show="activeFilterDropdown === 'status'" x-cloak x-transition class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto">
+                                <button type="button" @click="chooseFilter('status', '')" :class="filters.status === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                    <span>Active &amp; Inactive (Default)</span>
+                                    <template x-if="filters.status === ''">
+                                        <svg class="w-3.5 h-3.5 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    </template>
+                                </button>
+                                <template x-for="opt in options.statuses" :key="opt.id">
+                                    <button type="button" @click="chooseFilter('status', opt.id)" :class="filters.status === opt.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                        <span x-text="opt.name"></span>
+                                        <template x-if="filters.status === opt.id">
+                                            <svg class="w-3.5 h-3.5 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        </template>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
                 </div>
             </div>
 
@@ -258,7 +297,8 @@
     <!-- Directory Table Card (AGENTS.md Rule 9 Borderless) -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm overflow-hidden">
         <div class="flex items-center justify-between pb-3 mb-2 border-b border-gray-100 dark:border-white/[0.06]">
-            <h2 class="text-sm font-black uppercase tracking-wider text-gray-800 dark:text-white">Configured Admission Packages</h2>
+            <h2 class="text-sm font-black uppercase tracking-wider text-gray-800 dark:text-white"
+                x-text="filters.tab === 'archived' ? 'Archived Fee Packages' : 'Configured Admission Packages'"></h2>
             <span class="text-xs font-mono font-bold text-gray-500 dark:text-gray-400" x-text="structures.length + ' structure(s)'"></span>
         </div>
 
@@ -297,7 +337,7 @@
                         <tr>
                             <td colspan="7" class="py-12 text-center">
                                 <p class="text-sm font-bold text-gray-500 dark:text-gray-400"
-                                   x-text="!schemaReady ? 'No admission structures available while schema migrations are pending.' : 'No admission fee structures matched the current filter criteria.'"></p>
+                                   x-text="!schemaReady ? 'No admission structures available while schema migrations are pending.' : (filters.tab === 'archived' ? 'No archived fee structures matched the current filter criteria.' : 'No admission fee structures matched the current filter criteria.')"></p>
                             </td>
                         </tr>
                     </template>
@@ -361,8 +401,8 @@
                                         </svg>
                                     </button>
 
-                                    <!-- Clone to Promoted / Session Fee (1-click Option 1A) -->
-                                    <template x-if="st.structure_type !== 'promoted'">
+                                    <!-- Clone to Promoted / Session Fee (1-click Option 1A, guarded Option 3A) -->
+                                    <template x-if="st.structure_type !== 'promoted' && st.status !== 'Archived'">
                                         <button type="button"
                                                 @click="openCloneModal(st)"
                                                 class="px-2.5 h-8 rounded-lg bg-sky-50 hover:bg-themeBlue text-themeBlue hover:text-white border border-sky-200 dark:bg-themeBlue/15 dark:border-themeBlue/30 text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap"
@@ -370,6 +410,18 @@
                                             Clone to Promoted
                                         </button>
                                     </template>
+
+                                    @if(!empty($canGeneratePromotedInvoices))
+                                        <!-- Generate Promoted Session Fee Invoices (Options 1B, 3A; Super Admin & Admin only) -->
+                                        <template x-if="st.structure_type === 'promoted' && st.status === 'Active'">
+                                            <button type="button"
+                                                    @click="openPromotedInvoiceModal('single', st)"
+                                                    class="px-2.5 h-8 rounded-lg bg-emerald-50 hover:bg-themeGreen text-themeGreen hover:text-white border border-emerald-200 dark:bg-themeGreen/15 dark:border-themeGreen/30 text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap"
+                                                    title="Preview and generate Promoted / Session Fee invoices">
+                                                Generate Invoices
+                                            </button>
+                                        </template>
+                                    @endif
 
                                     <!-- Activate -->
                                     <template x-if="st.status !== 'Active'">
@@ -849,6 +901,12 @@
                             <input type="checkbox" x-model="cloneForm.replace_active" class="w-4 h-4 rounded border-gray-300 text-themeBlue focus:ring-themeBlue">
                             <span>Replace any existing Active Promoted structure in this scope</span>
                         </label>
+                        @if(!empty($canGeneratePromotedInvoices))
+                            <label x-show="cloneForm.activate_now" class="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" x-model="cloneForm.open_invoice_preview" class="w-4 h-4 rounded border-gray-300 text-themeGreen focus:ring-themeGreen">
+                                <span>Open invoice preview right after Clone</span>
+                            </label>
+                        @endif
                     </div>
 
                     <div class="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 dark:border-white/[0.06]">
@@ -867,6 +925,270 @@
         </div>
     </template>
 
+    @if(!empty($canGeneratePromotedInvoices))
+        <!-- Promoted Session Fee Invoice Preview & Generate Modal (Teleported Glassmorphic, Options 1B, 2B, 3A) -->
+        <template x-teleport="body">
+            <div x-show="promoGenModalOpen"
+                 x-cloak
+                 @keydown.escape.window="if (promoGenModalOpen && !isPromoGenRunning) closePromotedInvoiceModal()"
+                 class="!m-0 fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center bg-themeDark/50 backdrop-blur-md p-4">
+                <div @click.away="if (!isPromoGenRunning) closePromotedInvoiceModal()"
+                     class="bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                    <!-- Sticky Header -->
+                    <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.06] flex items-start justify-between gap-4 flex-shrink-0">
+                        <div class="min-w-0">
+                            <h3 class="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider"
+                                x-text="promoGenMode === 'all' ? 'Generate All Pending Promoted Invoices' : 'Generate Promoted / Session Fee Invoices'"></h3>
+                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-0.5 truncate"
+                               x-text="promoGenMode === 'single' && promoGenStructure ? (promoGenStructure.structure_name + ' (v' + promoGenStructure.version + ') · ' + promoGenStructure.branch_name + ' · Class ' + promoGenStructure.class_name) : 'Dry-run preview across all active Promoted / Session Fee packages before committing invoices.'"></p>
+                        </div>
+                        <button type="button" @click="closePromotedInvoiceModal()" :disabled="isPromoGenRunning"
+                                class="h-8 w-8 rounded-xl border border-gray-200 dark:border-white/[0.08] flex items-center justify-center text-gray-400 hover:text-rose-500 transition-colors flex-shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- Scrollable Body -->
+                    <div class="p-6 space-y-5 overflow-y-auto flex-1">
+                        <!-- Scope Controls (Rule-7 Custom Alpine Dropdowns) -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <!-- Session Scope -->
+                            <div class="relative" @click.away="if (activePromoDropdown === 'session') activePromoDropdown = null">
+                                <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Target Session</label>
+                                <template x-if="promoGenMode === 'single' && promoGenStructure && promoGenStructure.session_year_id">
+                                    <button type="button" disabled aria-disabled="true"
+                                            class="w-full h-11 px-3.5 bg-gray-100 dark:bg-themeDark/60 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-black text-gray-600 dark:text-gray-300 cursor-not-allowed opacity-80 text-left">
+                                        <span class="truncate" x-text="'Session ' + promoGenStructure.session_name"></span>
+                                        <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                                        </svg>
+                                    </button>
+                                </template>
+                                <template x-if="!(promoGenMode === 'single' && promoGenStructure && promoGenStructure.session_year_id)">
+                                    <div>
+                                        <button type="button" @click="activePromoDropdown = activePromoDropdown === 'session' ? null : 'session'" :disabled="isPromoGenRunning"
+                                                class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                            <span class="truncate" x-text="optionLabel('sessions', promoGenFilters.session_year_id, 'Latest Session')"></span>
+                                            <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                        </button>
+                                        <div x-show="activePromoDropdown === 'session'" x-cloak x-transition
+                                             class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                            <template x-for="opt in options.sessions" :key="'pg-s-' + opt.id">
+                                                <button type="button" @click="choosePromoFilter('session_year_id', opt.id)"
+                                                        :class="String(promoGenFilters.session_year_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                        class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                                    <span x-text="'Session ' + opt.name"></span>
+                                                    <template x-if="String(promoGenFilters.session_year_id) === String(opt.id)">
+                                                        <svg class="w-3.5 h-3.5 text-themeBlue flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                                    </template>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Branch Filter (All Mode only) -->
+                            <template x-if="promoGenMode === 'all'">
+                                <div class="relative" @click.away="if (activePromoDropdown === 'branch') activePromoDropdown = null">
+                                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Branch Scope</label>
+                                    <button type="button" @click="activePromoDropdown = activePromoDropdown === 'branch' ? null : 'branch'" :disabled="isPromoGenRunning"
+                                            class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                        <span class="truncate" x-text="optionLabel('branches', promoGenFilters.branch_id, 'All Branches')"></span>
+                                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                    </button>
+                                    <div x-show="activePromoDropdown === 'branch'" x-cloak x-transition
+                                         class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                        <button type="button" @click="choosePromoFilter('branch_id', '')"
+                                                :class="promoGenFilters.branch_id === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                            <span>All Branches</span>
+                                        </button>
+                                        <template x-for="opt in options.branches" :key="'pg-b-' + opt.id">
+                                            <button type="button" @click="choosePromoFilter('branch_id', opt.id)"
+                                                    :class="String(promoGenFilters.branch_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                    class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                                <span x-text="opt.name"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Class Filter (All Mode only) -->
+                            <template x-if="promoGenMode === 'all'">
+                                <div class="relative" @click.away="if (activePromoDropdown === 'class') activePromoDropdown = null">
+                                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 px-1">Class Scope</label>
+                                    <button type="button" @click="activePromoDropdown = activePromoDropdown === 'class' ? null : 'class'" :disabled="isPromoGenRunning"
+                                            class="w-full h-11 px-3.5 bg-gray-50/50 dark:bg-themeDark/40 border-2 border-gray-200 dark:border-white/[0.08] rounded-xl flex items-center justify-between text-xs font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                                        <span class="truncate" x-text="optionLabel('classes', promoGenFilters.class_id, 'All Classes')"></span>
+                                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                                    </button>
+                                    <div x-show="activePromoDropdown === 'class'" x-cloak x-transition
+                                         class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-52 overflow-y-auto">
+                                        <button type="button" @click="choosePromoFilter('class_id', '')"
+                                                :class="promoGenFilters.class_id === '' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                            <span>All Classes</span>
+                                        </button>
+                                        <template x-for="opt in options.classes" :key="'pg-c-' + opt.id">
+                                            <button type="button" @click="choosePromoFilter('class_id', opt.id)"
+                                                    :class="String(promoGenFilters.class_id) === String(opt.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"
+                                                    class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
+                                                <span x-text="opt.name"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Fixed Info Pill (Single Mode) -->
+                            <template x-if="promoGenMode === 'single' && promoGenStructure">
+                                <div class="sm:col-span-2 flex items-end">
+                                    <div class="w-full h-11 px-4 rounded-xl border border-emerald-200/70 dark:border-themeGreen/25 bg-emerald-50/60 dark:bg-themeGreen/10 flex items-center justify-between gap-2 text-xs font-semibold text-gray-700 dark:text-gray-200">
+                                        <span class="truncate" x-text="'Scope: ' + promoGenStructure.branch_name + ' · Class ' + promoGenStructure.class_name"></span>
+                                        <span class="font-mono font-black text-themeGreen whitespace-nowrap" x-text="'৳ ' + promoGenStructure.total_amount"></span>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Error Alert -->
+                        <div x-show="promoGenError !== ''" x-cloak
+                             class="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-300"
+                             x-text="promoGenError"></div>
+
+                        <!-- Post-Run Commit Result -->
+                        <div x-show="promoGenResult !== null" x-cloak
+                             class="rounded-2xl border border-emerald-200 dark:border-themeGreen/30 bg-emerald-50/80 dark:bg-themeGreen/15 px-4 py-3.5 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="text-xs font-black text-themeGreen uppercase tracking-wider"
+                                   x-text="promoGenResult ? promoGenResult.message : ''"></p>
+                                <span class="font-mono text-xs font-black text-gray-700 dark:text-gray-200"
+                                      x-text="promoGenResult ? ('Committed: ' + promoGenResult.committed + ' · Failed: ' + promoGenResult.failed) : ''"></span>
+                            </div>
+                            <template x-if="promoGenResult && Array.isArray(promoGenResult.errors) && promoGenResult.errors.length > 0">
+                                <div class="rounded-xl bg-white/80 dark:bg-themeDark/50 border border-rose-200/70 dark:border-rose-500/30 p-3 space-y-1 max-h-28 overflow-y-auto">
+                                    <template x-for="errItem in promoGenResult.errors" :key="'pg-err-' + errItem.student_id">
+                                        <p class="text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+                                           x-text="'Student #' + errItem.student_id + ': ' + errItem.message"></p>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Override Warning Banner -->
+                        <div x-show="promoGenPreview && promoGenPreview.override_warning" x-cloak
+                             class="rounded-2xl border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs font-bold text-amber-800 dark:text-amber-300"
+                             x-text="promoGenPreview ? promoGenPreview.override_warning : ''"></div>
+
+                        <!-- Skeleton Loading -->
+                        <div x-show="isPromoGenLoading" x-cloak class="space-y-4 animate-pulse">
+                            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                                <div class="h-20 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                            </div>
+                            <div class="h-32 rounded-2xl bg-gray-200 dark:bg-gray-700/50"></div>
+                        </div>
+
+                        <!-- Dry-Run KPI Summary Cards & Breakdown -->
+                        <div x-show="!isPromoGenLoading && promoGenPreview" x-cloak class="space-y-4">
+                            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                                <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] bg-gray-50/70 dark:bg-themeDark/40 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Eligible</div>
+                                    <div class="text-xl font-black font-mono text-gray-900 dark:text-white mt-1" x-text="promoGenPreview ? promoGenPreview.totals.eligible : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-400 mt-0.5" x-text="promoGenPreview ? ('Has pkg: ' + promoGenPreview.totals.skipped_existing_package) : ''"></div>
+                                </div>
+                                <div class="rounded-2xl border border-indigo-200/70 dark:border-themeBlue/30 bg-indigo-50/60 dark:bg-themeBlue/10 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-themeBlue">Full Issue</div>
+                                    <div class="text-xl font-black font-mono text-themeBlue mt-1" x-text="promoGenPreview ? promoGenPreview.totals.will_issue_full : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5" x-text="promoGenPreview ? ('No struct: ' + promoGenPreview.totals.skipped_no_promoted_structure) : ''"></div>
+                                </div>
+                                <div class="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-950/20 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Cancel Unpaid Jan</div>
+                                    <div class="text-xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1" x-text="promoGenPreview ? promoGenPreview.totals.will_cancel_unpaid_monthly : 0"></div>
+                                    <div class="text-[10px] font-mono font-semibold text-amber-600 dark:text-amber-400 mt-0.5" x-text="promoGenPreview ? ('৳ ' + promoGenPreview.totals.cancelled_monthly_total) : '৳ 0.00'"></div>
+                                </div>
+                                <div class="rounded-2xl border border-sky-200/80 dark:border-sky-500/30 bg-sky-50/60 dark:bg-sky-950/20 p-3.5">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300">Excl. Paid Tuition</div>
+                                    <div class="text-xl font-black font-mono text-sky-700 dark:text-sky-300 mt-1" x-text="promoGenPreview ? promoGenPreview.totals.will_exclude_paid_tuition : 0"></div>
+                                    <div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5">Tuition skipped</div>
+                                </div>
+                                <div class="rounded-2xl border border-emerald-200/80 dark:border-themeGreen/30 bg-emerald-50/70 dark:bg-themeGreen/10 p-3.5 col-span-2 lg:col-span-1">
+                                    <div class="text-[10px] font-black uppercase tracking-wider text-themeGreen">Projected Total</div>
+                                    <div class="text-lg font-black font-mono text-themeGreen mt-1 whitespace-nowrap" x-text="promoGenPreview ? ('৳ ' + promoGenPreview.totals.expected_gross_total) : '৳ 0.00'"></div>
+                                    <div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5" x-text="promoGenPreview ? ('Pending: ' + promoGenPreview.totals.pending_count) : ''"></div>
+                                </div>
+                            </div>
+
+                            <!-- Per-Class Breakdown Table -->
+                            <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] overflow-x-auto">
+                                <table class="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr class="bg-gray-50 dark:bg-themeDark/70 border-b border-gray-200 dark:border-white/[0.08]">
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Branch | Class</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Promoted</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Has Pkg</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Full</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Cancel Jan</th>
+                                            <th class="py-2.5 px-2 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center whitespace-nowrap">Excl. Paid</th>
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 text-right whitespace-nowrap">Projected</th>
+                                            <th class="py-2.5 px-3 text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 whitespace-nowrap">Effective Structure</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100 dark:divide-white/[0.06]">
+                                        <template x-if="!promoGenPreview || promoGenPreview.rows.length === 0">
+                                            <tr>
+                                                <td colspan="8" class="py-8 text-center text-xs font-bold text-gray-500 dark:text-gray-400">
+                                                    No active promoted students matched this scope and session.
+                                                </td>
+                                            </tr>
+                                        </template>
+                                        <template x-for="row in (promoGenPreview ? promoGenPreview.rows : [])" :key="'pg-row-' + row.branch_id + '-' + row.class_id">
+                                            <tr class="hover:bg-gray-50/70 dark:hover:bg-themeDark/30">
+                                                <td class="py-2.5 px-3 text-xs font-bold text-gray-800 dark:text-gray-100 whitespace-nowrap" x-text="row.scope"></td>
+                                                <td class="py-2.5 px-2 text-xs font-mono font-bold text-gray-700 dark:text-gray-200 text-center" x-text="row.students"></td>
+                                                <td class="py-2.5 px-2 text-xs font-mono text-gray-500 dark:text-gray-400 text-center" x-text="row.existing_pkg"></td>
+                                                <td class="py-2.5 px-2 text-xs font-mono font-bold text-themeBlue text-center" x-text="row.full"></td>
+                                                <td class="py-2.5 px-2 text-xs font-mono font-bold text-amber-600 dark:text-amber-400 text-center" x-text="row.cancel_jan"></td>
+                                                <td class="py-2.5 px-2 text-xs font-mono font-bold text-sky-600 dark:text-sky-400 text-center" x-text="row.excl_jan"></td>
+                                                <td class="py-2.5 px-3 text-xs font-mono font-black text-themeGreen text-right whitespace-nowrap" x-text="'৳ ' + row.expected"></td>
+                                                <td class="py-2.5 px-3 text-[11px] font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap" x-text="row.status"></td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sticky Footer -->
+                    <div class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3 flex-shrink-0 bg-gray-50/60 dark:bg-themeDark/30">
+                        <span class="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                            Dry-run makes zero changes until you confirm. Re-running skips students who already have an active package.
+                        </span>
+                        <div class="flex items-center gap-2.5">
+                            <button type="button" @click="closePromotedInvoiceModal()" :disabled="isPromoGenRunning"
+                                    class="h-11 px-5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-black uppercase tracking-wider transition-all">
+                                Close
+                            </button>
+                            <button type="button"
+                                    @click="confirmGeneratePromotedInvoices()"
+                                    :disabled="isPromoGenLoading || isPromoGenRunning || !promoGenPreview || Number((promoGenPreview.totals || {}).pending_count || 0) === 0 || Boolean(promoGenPreview.has_override_mismatch) || (promoGenResult !== null && Number(promoGenResult.failed || 0) === 0)"
+                                    class="h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-widest shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap">
+                                <span x-show="!isPromoGenRunning">Confirm &amp; Generate Invoices</span>
+                                <span x-show="isPromoGenRunning" x-cloak>Generating...</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+    @endif
+
 </div>
 @endsection
 
@@ -876,12 +1198,14 @@
     window.admissionStructureConsole = function(config) {
         return {
             schemaReady: Boolean(config.schemaReady),
+            canGeneratePromotedInvoices: Boolean(config.canGeneratePromotedInvoices),
             structures: config.structures || [],
             options: config.options,
             filters: { ...config.initialFilters },
             activeFilterDropdown: null,
             activeModalDropdown: null,
             activeHeadDropdown: null,
+            activePromoDropdown: null,
             quickViewModalOpen: false,
             quickViewItem: null,
             cloneModalOpen: false,
@@ -892,8 +1216,22 @@
                 structure_name: '',
                 activate_now: true,
                 replace_active: false,
+                open_invoice_preview: false,
                 discountable_item_ids: []
             },
+            promoGenModalOpen: false,
+            promoGenMode: 'single',
+            promoGenStructure: null,
+            promoGenFilters: {
+                session_year_id: '',
+                branch_id: '',
+                class_id: ''
+            },
+            promoGenPreview: null,
+            promoGenResult: null,
+            promoGenError: '',
+            isPromoGenLoading: false,
+            isPromoGenRunning: false,
             isLoading: false,
             modalOpen: false,
             isEditMode: false,
@@ -915,8 +1253,19 @@
                 items: []
             },
 
-            setStructureTypeTab(type) {
-                this.filters.structure_type = String(type || '');
+            setTab(tab) {
+                const normalized = String(tab || 'all');
+                this.filters.tab = normalized;
+                this.activeFilterDropdown = null;
+                if (normalized === 'archived') {
+                    this.filters.structure_type = '';
+                    this.filters.status = 'Archived';
+                } else {
+                    this.filters.structure_type = normalized === 'all' ? '' : normalized;
+                    if (this.filters.status === 'Archived') {
+                        this.filters.status = '';
+                    }
+                }
                 this.fetchStructures();
             },
 
@@ -955,7 +1304,7 @@
             },
 
             openCloneModal(st) {
-                if (!this.schemaReady || !st) return;
+                if (!this.schemaReady || !st || st.status === 'Archived' || st.structure_type === 'promoted') return;
                 this.cloneSource = st;
                 this.cloneError = '';
                 let suggested = String(st.structure_name || '').trim();
@@ -979,6 +1328,7 @@
                     structure_name: suggested.slice(0, 150),
                     activate_now: true,
                     replace_active: false,
+                    open_invoice_preview: false,
                     discountable_item_ids: defaultDiscountIds
                 };
                 this.cloneModalOpen = true;
@@ -996,6 +1346,11 @@
                 if (this.isCloning || !this.cloneSource) return;
                 this.cloneError = '';
                 this.isCloning = true;
+                const shouldOpenPreview = Boolean(
+                    this.canGeneratePromotedInvoices
+                    && this.cloneForm.activate_now
+                    && this.cloneForm.open_invoice_preview
+                );
                 try {
                     const res = await axios.post(`${config.urls.base}/${this.cloneSource.id}/clone-promoted`, {
                         structure_name: this.cloneForm.structure_name,
@@ -1005,17 +1360,135 @@
                         discountable_item_ids: this.cloneForm.discountable_item_ids.map((id) => Number(id))
                     }, { headers: { 'Accept': 'application/json' } });
 
+                    const clonedStructure = res.data.structure || null;
                     this.closeCloneModal();
-                    if (typeof showSuccess === 'function') {
-                        await showSuccess(res.data.message || 'Promoted / Session Fee package cloned successfully.');
-                    } else if (typeof showAlert === 'function') {
-                        await showAlert(res.data.message || 'Promoted / Session Fee package cloned successfully.', 'Success');
+                    if (!shouldOpenPreview) {
+                        if (typeof showSuccess === 'function') {
+                            await showSuccess(res.data.message || 'Promoted / Session Fee package cloned successfully.');
+                        } else if (typeof showAlert === 'function') {
+                            await showAlert(res.data.message || 'Promoted / Session Fee package cloned successfully.', 'Success');
+                        }
                     }
                     await this.fetchStructures();
+                    if (shouldOpenPreview && clonedStructure && clonedStructure.status === 'Active') {
+                        await this.openPromotedInvoiceModal('single', clonedStructure);
+                    }
                 } catch (err) {
                     this.cloneError = err?.response?.data?.message || 'Unable to clone structure to Promoted / Session Fee.';
                 } finally {
                     this.isCloning = false;
+                }
+            },
+
+            async openPromotedInvoiceModal(mode, st = null) {
+                if (!this.schemaReady || !this.canGeneratePromotedInvoices) return;
+                this.promoGenMode = mode === 'all' ? 'all' : 'single';
+                this.promoGenStructure = this.promoGenMode === 'single' ? st : null;
+                this.promoGenPreview = null;
+                this.promoGenResult = null;
+                this.promoGenError = '';
+                this.activePromoDropdown = null;
+
+                const latestSessionId = (Array.isArray(this.options.sessions) && this.options.sessions.length > 0)
+                    ? String(this.options.sessions[0].id)
+                    : '';
+
+                this.promoGenFilters = {
+                    session_year_id: (this.promoGenMode === 'single' && st && st.session_year_id)
+                        ? String(st.session_year_id)
+                        : latestSessionId,
+                    branch_id: '',
+                    class_id: ''
+                };
+
+                this.promoGenModalOpen = true;
+                document.body.classList.add('overflow-hidden');
+                await this.fetchPromotedInvoicePreview();
+            },
+
+            closePromotedInvoiceModal() {
+                if (this.isPromoGenRunning) return;
+                this.promoGenModalOpen = false;
+                this.promoGenStructure = null;
+                this.promoGenPreview = null;
+                this.promoGenResult = null;
+                this.promoGenError = '';
+                this.activePromoDropdown = null;
+                document.body.classList.remove('overflow-hidden');
+            },
+
+            async choosePromoFilter(field, val) {
+                this.promoGenFilters[field] = String(val);
+                this.activePromoDropdown = null;
+                this.promoGenResult = null;
+                await this.fetchPromotedInvoicePreview();
+            },
+
+            async fetchPromotedInvoicePreview() {
+                if (!this.canGeneratePromotedInvoices || this.isPromoGenLoading) return;
+                this.isPromoGenLoading = true;
+                this.promoGenError = '';
+                try {
+                    const params = new URLSearchParams();
+                    if (this.promoGenFilters.session_year_id) {
+                        params.set('session_year_id', String(this.promoGenFilters.session_year_id));
+                    }
+                    let url = config.urls.promotedPreviewAll;
+                    if (this.promoGenMode === 'all') {
+                        if (this.promoGenFilters.branch_id) params.set('branch_id', String(this.promoGenFilters.branch_id));
+                        if (this.promoGenFilters.class_id) params.set('class_id', String(this.promoGenFilters.class_id));
+                    } else if (this.promoGenStructure) {
+                        url = `${config.urls.base}/${this.promoGenStructure.id}/promoted-invoices/preview`;
+                    }
+                    const qs = params.toString();
+                    const res = await axios.get(qs ? `${url}?${qs}` : url, {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    this.promoGenPreview = res.data;
+                } catch (err) {
+                    this.promoGenPreview = null;
+                    this.promoGenError = err?.response?.data?.message || 'Unable to load promoted invoice preview.';
+                } finally {
+                    this.isPromoGenLoading = false;
+                }
+            },
+
+            async confirmGeneratePromotedInvoices() {
+                if (this.isPromoGenRunning || this.isPromoGenLoading || !this.promoGenPreview) return;
+                if (this.promoGenPreview.has_override_mismatch) return;
+                const pending = Number((this.promoGenPreview.totals || {}).pending_count || 0);
+                if (pending === 0) return;
+
+                this.isPromoGenRunning = true;
+                this.promoGenError = '';
+                try {
+                    const payload = {};
+                    if (this.promoGenFilters.session_year_id) {
+                        payload.session_year_id = parseInt(this.promoGenFilters.session_year_id, 10);
+                    }
+                    let url = config.urls.promotedGenerateAll;
+                    if (this.promoGenMode === 'all') {
+                        if (this.promoGenFilters.branch_id) payload.branch_id = parseInt(this.promoGenFilters.branch_id, 10);
+                        if (this.promoGenFilters.class_id) payload.class_id = parseInt(this.promoGenFilters.class_id, 10);
+                    } else if (this.promoGenStructure) {
+                        url = `${config.urls.base}/${this.promoGenStructure.id}/promoted-invoices/generate`;
+                    }
+
+                    const res = await axios.post(url, payload, { headers: { 'Accept': 'application/json' } });
+                    this.promoGenResult = res.data;
+                    this.promoGenPreview = {
+                        ...this.promoGenPreview,
+                        totals: res.data.totals || this.promoGenPreview.totals,
+                        rows: res.data.rows || this.promoGenPreview.rows
+                    };
+                    if (typeof showSuccess === 'function' && Number(res.data.failed || 0) === 0) {
+                        await showSuccess(res.data.message || 'Promoted / Session Fee invoices generated.');
+                    }
+                    await this.fetchStructures();
+                } catch (err) {
+                    this.promoGenError = err?.response?.data?.message || 'Unable to generate Promoted / Session Fee invoices.';
+                } finally {
+                    this.isPromoGenRunning = false;
                 }
             },
 
@@ -1169,11 +1642,18 @@
                 this.isLoading = true;
                 try {
                     const params = new URLSearchParams();
+                    const activeTab = String(this.filters.tab || 'all');
+                    params.set('tab', activeTab);
                     Object.entries(this.filters).forEach(([k, v]) => {
+                        if (k === 'tab') return;
+                        if (activeTab === 'archived' && (k === 'status' || k === 'structure_type')) return;
                         if (v !== null && v !== undefined && String(v).trim() !== '') {
                             params.set(k, String(v).trim());
                         }
                     });
+                    if (activeTab === 'archived') {
+                        params.set('status', 'Archived');
+                    }
                     const qs = params.toString();
                     const res = await axios.get(qs ? `${config.urls.index}?${qs}` : config.urls.index, {
                         headers: { 'Accept': 'application/json' }
@@ -1189,7 +1669,8 @@
             },
 
             resetFilters() {
-                this.filters = { branch_id: '', class_id: '', session_year_id: '', structure_type: '', status: '', search: '' };
+                this.filters = { tab: 'all', branch_id: '', class_id: '', session_year_id: '', structure_type: '', status: '', search: '' };
+                this.activeFilterDropdown = null;
                 this.fetchStructures();
             },
 

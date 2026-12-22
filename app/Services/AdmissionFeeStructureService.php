@@ -322,6 +322,12 @@ class AdmissionFeeStructureService
             ]);
         }
 
+        if ($source->status === self::STATUS_ARCHIVED) {
+            throw ValidationException::withMessages([
+                'status' => ['Archived structures cannot be cloned to Promoted / Session Fee. Clone from an Active package or restore this version first.'],
+            ]);
+        }
+
         $remainingItems = $source->items
             ->filter(function (AdmissionFeeStructureItem $item): bool {
                 $catName = mb_strtolower(trim((string) ($item->category?->name ?? '')));
@@ -476,15 +482,27 @@ class AdmissionFeeStructureService
                 $query->where('session_year_id', (int) $filters['session_year_id']);
             }
         }
+        $tab = strtolower(trim((string) ($filters['tab'] ?? '')));
+        $structureTypeFilter = trim((string) ($filters['structure_type'] ?? ''));
+        if ($structureTypeFilter === '' && in_array($tab, AdmissionFeeStructure::VALID_TYPES, true)) {
+            $structureTypeFilter = $tab;
+        }
+        $statusFilter = trim((string) ($filters['status'] ?? ''));
+
         if (
             $this->hasStructureTypeColumn()
-            && !empty($filters['structure_type'])
-            && in_array((string) $filters['structure_type'], AdmissionFeeStructure::VALID_TYPES, true)
+            && $structureTypeFilter !== ''
+            && in_array($structureTypeFilter, AdmissionFeeStructure::VALID_TYPES, true)
         ) {
-            $query->where('structure_type', (string) $filters['structure_type']);
+            $query->where('structure_type', $structureTypeFilter);
         }
-        if (!empty($filters['status'])) {
-            $query->where('status', (string) $filters['status']);
+
+        if ($tab === 'archived') {
+            $query->where('status', self::STATUS_ARCHIVED);
+        } elseif ($statusFilter !== '') {
+            $query->where('status', $statusFilter);
+        } else {
+            $query->where('status', '!=', self::STATUS_ARCHIVED);
         }
         if (!empty($filters['search'])) {
             $term = trim((string) $filters['search']);
