@@ -557,9 +557,17 @@
                 </td>
 
                 <!-- Center: School Details & Combined Progress Report Title (60% dead center) -->
+                @php
+                    $headerBranchName = trim((string) ($student->branch->branch_name ?? ''));
+                    if ($headerBranchName !== '' && stripos($headerBranchName, 'jalalpur') === false) {
+                        $headerAddressLine = (str_ends_with(strtolower($headerBranchName), 'branch') ? $headerBranchName : ($headerBranchName . ' Branch')) . ' • Pabna Sadar, Pabna • Bangladesh';
+                    } else {
+                        $headerAddressLine = 'Jalalpur, Pabna Sadar, Pabna • Bangladesh';
+                    }
+                @endphp
                 <td style="width: 60%; text-align: center; vertical-align: middle;">
                     <div class="school-name">MACS School &amp; College</div>
-                    <div class="school-address">Jalalpur, Pabna Sadar, Pabna &bull; Bangladesh</div>
+                    <div class="school-address">{{ $headerAddressLine }}</div>
                     <div class="school-contact">Hotline: 01896-220299, 01896-220300 &bull; Web: macs.edu.bd</div>
                     <div class="report-badge">Academic Progress Report (Combined 3-Terms)</div>
                     <div class="exam-banner-title">Final Consolidated Evaluation &bull; Academic Session: {{ $sessionYear->session_name }}</div>

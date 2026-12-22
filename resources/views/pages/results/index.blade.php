@@ -3,7 +3,14 @@
 @section('title', 'Generate Marksheet')
 
 @section('content')
-<div x-data="marksheetGenerator({{ json_encode($classSections ?? []) }})" class="w-full min-h-screen">
+<div x-data="marksheetGenerator(
+    @js($classSections ?? []),
+    @js($examsPayload ?? []),
+    @js($sessions->map(fn ($s) => ['id' => (int) $s->id, 'name' => (string) $s->session_name])->values()->all()),
+    @js($branches->map(fn ($b) => ['id' => (int) $b->id, 'name' => (string) $b->branch_name])->values()->all()),
+    {{ $defaultSessionId ? (int) $defaultSessionId : 'null' }},
+    {{ $defaultBranchId ? (int) $defaultBranchId : 'null' }}
+)" class="w-full min-h-screen">
     
     <!-- Header Section -->
     <div class="mb-8 flex flex-col md:flex-row justify-between items-center gap-4 no-print">
@@ -29,6 +36,8 @@
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
         <form action="{{ route('results.generate') }}" method="POST" target="_blank" @submit="
             if(!form.session_year_id) { event.preventDefault(); showAlert('Please select Academic Session!', 'Validation'); return; }
+            if(!form.branch_id) { event.preventDefault(); showAlert('Please select Branch!', 'Validation'); return; }
+            if(availableExams.length === 0) { event.preventDefault(); showAlert('No exams are configured for the selected academic session.', 'Validation'); return; }
             if(reportType === 'single' && !form.exam_id) { event.preventDefault(); showAlert('Please select Exam!', 'Validation'); return; }
             if(!form.student_identity && !form.class_id) { event.preventDefault(); showAlert('Please enter a Student ID/Roll OR select a Class for bulk marksheet generation!', 'Validation'); return; }
         ">
@@ -36,6 +45,7 @@
             
             <input type="hidden" name="report_type" :value="reportType">
             <input type="hidden" name="session_year_id" :value="form.session_year_id">
+            <input type="hidden" name="branch_id" :value="form.branch_id">
             <input type="hidden" name="exam_id" :value="form.exam_id">
             <input type="hidden" name="class_id" :value="form.class_id">
             <input type="hidden" name="section_id" :value="form.section_id">
@@ -63,19 +73,32 @@
                 </div>
             </template>
             
+            <!-- Empty-Exam Guard Banner (Option 2A) -->
+            <template x-if="form.session_year_id && availableExams.length === 0">
+                <div class="mb-6 p-4 bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-500/30 rounded-2xl flex items-center gap-3">
+                    <svg class="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
+                    </svg>
+                    <p class="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                        No exams are configured for <strong x-text="sessionText"></strong> yet. Switch to a session with exams to generate marksheets.
+                    </p>
+                </div>
+            </template>
+
+            <!-- Balanced 2x3 Grid (Row 1: Session, Branch, Class | Row 2: Exam/Included, Student ID/Roll, Publish Date) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                <!-- Session Dropdown -->
+                <!-- Row 1 Col 1: Session Dropdown -->
                 <div class="relative" @click.away="if(activeDropdown === 'session') activeDropdown = null">
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Academic Session *</label>
-                    <button type="button" @click="activeDropdown = activeDropdown === 'session' ? null : 'session'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-250 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Academic Session *</label>
+                    <button type="button" @click="activeDropdown = activeDropdown === 'session' ? null : 'session'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
                         <span class="truncate" x-text="sessionText"></span>
                         <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
-                    <div x-show="activeDropdown === 'session'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                    <div x-show="activeDropdown === 'session'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
                         @foreach($sessions as $session)
-                            <button type="button" @click="selectSession('{{ $session->id }}', '{{ $session->session_name }}')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="form.session_year_id == '{{ $session->id }}' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                            <button type="button" @click="selectSession(@js((string) $session->id), @js((string) $session->session_name))" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="String(form.session_year_id) === @js((string) $session->id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
                                 <span>{{ $session->session_name }}</span>
-                                <template x-if="form.session_year_id == '{{ $session->id }}'">
+                                <template x-if="String(form.session_year_id) === @js((string) $session->id)">
                                     <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                                 </template>
                             </button>
@@ -83,21 +106,40 @@
                     </div>
                 </div>
 
-                <!-- Class Dropdown (Helper for Roll lookup or Bulk Target) -->
+                <!-- Row 1 Col 2: Branch Dropdown (Option 1A Required) -->
+                <div class="relative" @click.away="if(activeDropdown === 'branch') activeDropdown = null">
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Branch *</label>
+                    <button type="button" @click="activeDropdown = activeDropdown === 'branch' ? null : 'branch'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                        <span class="truncate" x-text="branchText"></span>
+                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div x-show="activeDropdown === 'branch'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                        @foreach($branches as $branch)
+                            <button type="button" @click="selectBranch(@js((string) $branch->id), @js((string) $branch->branch_name))" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="String(form.branch_id) === @js((string) $branch->id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                <span>{{ $branch->branch_name }}</span>
+                                <template x-if="String(form.branch_id) === @js((string) $branch->id)">
+                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </template>
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                <!-- Row 1 Col 3: Class Dropdown (Helper for Roll lookup or Bulk Target) -->
                 <div class="relative" @click.away="if(activeDropdown === 'class') activeDropdown = null">
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Class <span class="text-themeBlue font-bold">(Required for Bulk)</span></label>
-                    <button type="button" @click="activeDropdown = activeDropdown === 'class' ? null : 'class'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-250 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Class <span class="text-themeBlue font-bold">(Required for Bulk)</span></label>
+                    <button type="button" @click="activeDropdown = activeDropdown === 'class' ? null : 'class'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
                         <span class="truncate" x-text="classText"></span>
                         <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
-                    <div x-show="activeDropdown === 'class'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
-                        <button type="button" @click="selectClass('', 'All Classes')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors text-gray-500">
+                    <div x-show="activeDropdown === 'class'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                        <button type="button" @click="selectClass('', 'All Classes')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors text-gray-500 dark:text-gray-400">
                             <span>All Classes</span>
                         </button>
                         @foreach($classes as $class)
-                            <button type="button" @click="selectClass('{{ $class->id }}', '{{ $class->class_name }}')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="form.class_id == '{{ $class->id }}' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                            <button type="button" @click="selectClass(@js((string) $class->id), @js((string) $class->class_name))" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="String(form.class_id) === @js((string) $class->id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
                                 <span>{{ $class->class_name }}</span>
-                                <template x-if="form.class_id == '{{ $class->id }}'">
+                                <template x-if="String(form.class_id) === @js((string) $class->id)">
                                     <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                                 </template>
                             </button>
@@ -105,24 +147,23 @@
                     </div>
                 </div>
 
-                <!-- Section Dropdown (Conditionally displayed when class has multiple sections) -->
-                <div x-show="hasSections" x-cloak class="relative" @click.away="if(activeDropdown === 'section') activeDropdown = null" x-transition>
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Section <span class="text-gray-400 font-normal lowercase">(optional for all)</span></label>
-                    <button type="button" @click="activeDropdown = activeDropdown === 'section' ? null : 'section'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-250 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span class="truncate" x-text="sectionText"></span>
+                <!-- Row 2 Col 1: Dynamic Exam Dropdown (Visible only for Single Exam, Option 2A) -->
+                <div class="relative" x-show="reportType === 'single'" @click.away="if(activeDropdown === 'exam') activeDropdown = null">
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Select Exam *</label>
+                    <button type="button" @click="activeDropdown = activeDropdown === 'exam' ? null : 'exam'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left" :class="availableExams.length === 0 ? 'text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-200'">
+                        <span class="truncate" x-text="examText"></span>
                         <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                     </button>
-                    <div x-show="activeDropdown === 'section'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
-                        <button type="button" @click="selectSection('', 'All Sections')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="!form.section_id || form.section_id === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                            <span>All Sections</span>
-                            <template x-if="!form.section_id || form.section_id === 'all'">
-                                <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                            </template>
-                        </button>
-                        <template x-for="sec in availableSections" :key="sec.id">
-                            <button type="button" @click="selectSection(sec.id, sec.section_name)" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="form.section_id == sec.id ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                <span x-text="sec.section_name"></span>
-                                <template x-if="form.section_id == sec.id">
+                    <div x-show="activeDropdown === 'exam'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                        <template x-if="availableExams.length === 0">
+                            <div class="px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 text-center">
+                                No exams found for selected session
+                            </div>
+                        </template>
+                        <template x-for="exam in availableExams" :key="'exam-' + exam.id">
+                            <button type="button" @click="selectExam(exam.id, exam.name)" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="String(form.exam_id) === String(exam.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                <span x-text="exam.name"></span>
+                                <template x-if="String(form.exam_id) === String(exam.id)">
                                     <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                                 </template>
                             </button>
@@ -130,36 +171,18 @@
                     </div>
                 </div>
 
-                <!-- Exam Dropdown (Visible only for Single Exam) -->
-                <div class="relative" x-show="reportType === 'single'" @click.away="if(activeDropdown === 'exam') activeDropdown = null">
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Select Exam *</label>
-                    <button type="button" @click="activeDropdown = activeDropdown === 'exam' ? null : 'exam'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-250 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
-                        <span class="truncate" x-text="examText"></span>
-                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                    </button>
-                    <div x-show="activeDropdown === 'exam'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
-                        @foreach($exams as $exam)
-                            <button type="button" @click="selectExam('{{ $exam->id }}', '{{ $exam->name }}')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="form.exam_id == '{{ $exam->id }}' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
-                                <span>{{ $exam->name }}</span>
-                                <template x-if="form.exam_id == '{{ $exam->id }}'">
-                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                                </template>
-                            </button>
-                        @endforeach
-                    </div>
-                </div>
-
-                <!-- Combined Info Card when in combined mode -->
+                <!-- Row 2 Col 1: Combined Info Card when in combined mode -->
                 <div x-show="reportType === 'combined'" class="flex flex-col justify-center">
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Included Exams</label>
-                    <div class="h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center text-xs font-bold text-themeBlue truncate">
-                        1st Term + 2nd Term + Annual
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Included Exams</label>
+                    <div class="h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center text-xs font-bold truncate"
+                         :class="availableExams.length === 0 ? 'text-amber-600 dark:text-amber-400' : 'text-themeBlue'"
+                         x-text="availableExams.length === 0 ? 'No exams configured for selected session' : availableExams.map(e => e.name).join(' + ')">
                     </div>
                 </div>
 
-                <!-- Student Identity -->
+                <!-- Row 2 Col 2: Student Identity -->
                 <div>
-                    <label class="block text-[10px] font-black text-gray-555 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Student ID or Roll</label>
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Student ID or Roll</label>
                     <input type="text" name="student_identity" x-model="form.student_identity" placeholder="Enter ID / Roll (Leave empty for All Class Students)" class="w-full h-11 px-4 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                 </div>
 
@@ -216,15 +239,46 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Conditional Section Dropdown (Rendered cleanly when selected Branch+Session+Class has >1 section) -->
+                <div x-show="hasSections" x-cloak class="relative" @click.away="if(activeDropdown === 'section') activeDropdown = null" x-transition>
+                    <label class="block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Section <span class="text-gray-400 font-normal lowercase">(optional for all)</span></label>
+                    <button type="button" @click="activeDropdown = activeDropdown === 'section' ? null : 'section'" class="w-full h-11 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                        <span class="truncate" x-text="sectionText"></span>
+                        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div x-show="activeDropdown === 'section'" x-cloak class="absolute z-50 w-full mt-1.5 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-60 overflow-y-auto" x-transition>
+                        <button type="button" @click="selectSection('', 'All Sections')" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="!form.section_id || form.section_id === 'all' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                            <span>All Sections</span>
+                            <template x-if="!form.section_id || form.section_id === 'all'">
+                                <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            </template>
+                        </button>
+                        <template x-for="sec in availableSections" :key="sec.id">
+                            <button type="button" @click="selectSection(sec.id, sec.section_name)" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="String(form.section_id) === String(sec.id) ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200'">
+                                <span x-text="sec.section_name"></span>
+                                <template x-if="String(form.section_id) === String(sec.id)">
+                                    <svg class="w-3.5 h-3.5 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </template>
+                            </button>
+                        </template>
+                    </div>
+                </div>
             </div>
 
             <div class="flex flex-col items-center justify-center border-t border-gray-100 dark:border-white/[0.06] pt-6 gap-2">
-                <button type="submit" class="bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black py-3.5 px-14 rounded-xl shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all uppercase tracking-widest text-xs active:scale-95 flex items-center justify-center gap-2">
+                <button type="submit"
+                        :disabled="!canSubmit"
+                        :class="!canSubmit ? 'opacity-50 cursor-not-allowed' : 'hover:shadow-xl hover:-translate-y-0.5 active:scale-95'"
+                        class="bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black py-3.5 px-14 rounded-xl shadow-lg transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                     <span x-text="!form.student_identity && form.class_id ? 'Generate Bulk Class Marksheets PDF' : 'Generate Marksheet PDF'"></span>
                 </button>
-                <p class="text-[11px] font-semibold text-themeBlue dark:text-blue-400" x-show="!form.student_identity && form.class_id">
-                    * Bulk Mode: Marksheets will be generated for all students in the selected class.
+                <p class="text-[11px] font-semibold text-amber-600 dark:text-amber-400" x-show="form.session_year_id && availableExams.length === 0" x-cloak>
+                    * Generation disabled until a session with configured exams is selected.
+                </p>
+                <p class="text-[11px] font-semibold text-themeBlue dark:text-blue-400" x-show="availableExams.length > 0 && !form.student_identity && form.class_id">
+                    * Bulk Mode: Marksheets will be generated for all students in the selected branch and class.
                 </p>
             </div>
         </form>
@@ -327,57 +381,121 @@
         };
     }
 
-    function marksheetGenerator(classSectionsData = {}) {
+    function marksheetGenerator(
+        classSectionsData = {},
+        examsData = [],
+        sessionsData = [],
+        branchesData = [],
+        defaultSessionId = null,
+        defaultBranchId = null
+    ) {
         return {
             classSections: classSectionsData,
+            allExams: Array.isArray(examsData) ? examsData : [],
+            allSessions: Array.isArray(sessionsData) ? sessionsData : [],
+            allBranches: Array.isArray(branchesData) ? branchesData : [],
             availableSections: [],
             hasSections: false,
             reportType: 'single',
             activeDropdown: null,
             sessionText: 'Select Session',
-            examText: 'Select Exam',
+            branchText: 'Select Branch',
+            examText: 'No exams found',
             classText: 'All Classes',
             sectionText: 'All Sections',
-            
+
             form: {
-                session_year_id: '{{ $sessions->first()->id ?? "" }}',
-                exam_id: '{{ $exams->first()->id ?? "" }}',
+                session_year_id: defaultSessionId ? String(defaultSessionId) : '',
+                branch_id: defaultBranchId ? String(defaultBranchId) : '',
+                exam_id: '',
                 class_id: '',
                 section_id: '',
                 student_identity: '',
                 publish_date: '{{ \Carbon\Carbon::now("Asia/Dhaka")->format("Y-m-d") }}'
             },
 
-            init() {
-                @if($sessions->isNotEmpty())
-                    this.sessionText = '{{ $sessions->first()->session_name }}';
-                @endif
-                @if($exams->isNotEmpty())
-                    this.examText = '{{ $exams->first()->name }}';
-                @endif
-            },
-            
-            selectSession(id, name) {
-                this.form.session_year_id = id;
-                this.sessionText = name;
-                this.activeDropdown = null;
-            },
-            selectExam(id, name) {
-                this.form.exam_id = id;
-                this.examText = name;
-                this.activeDropdown = null;
-            },
-            selectClass(id, name) {
-                this.form.class_id = id;
-                this.classText = name;
-                this.activeDropdown = null;
+            get availableExams() {
+                if (!this.form.session_year_id) {
+                    return [];
+                }
+                const targetSessionId = Number(this.form.session_year_id);
+                const targetBranchId = this.form.branch_id ? Number(this.form.branch_id) : null;
 
-                const sections = this.classSections[id] || [];
+                return this.allExams.filter((ex) => {
+                    if (Number(ex.session_year_id) !== targetSessionId) {
+                        return false;
+                    }
+                    if (ex.branch_id !== null && ex.branch_id !== '' && targetBranchId !== null) {
+                        return Number(ex.branch_id) === targetBranchId;
+                    }
+                    return true;
+                });
+            },
+
+            get canSubmit() {
+                if (!this.form.session_year_id || !this.form.branch_id) {
+                    return false;
+                }
+                if (this.availableExams.length === 0) {
+                    return false;
+                }
+                if (this.reportType === 'single' && !this.form.exam_id) {
+                    return false;
+                }
+                return true;
+            },
+
+            init() {
+                if (this.form.session_year_id) {
+                    const matchedSession = this.allSessions.find((s) => String(s.id) === String(this.form.session_year_id));
+                    if (matchedSession) {
+                        this.sessionText = matchedSession.name;
+                    }
+                }
+                if (this.form.branch_id) {
+                    const matchedBranch = this.allBranches.find((b) => String(b.id) === String(this.form.branch_id));
+                    if (matchedBranch) {
+                        this.branchText = matchedBranch.name;
+                    }
+                }
+                this.syncExamsForScope();
+                this.refreshSections();
+            },
+
+            syncExamsForScope() {
+                const matching = this.availableExams;
+                const currentValid = matching.find((ex) => String(ex.id) === String(this.form.exam_id));
+                if (currentValid) {
+                    this.examText = currentValid.name;
+                    return;
+                }
+                if (matching.length > 0) {
+                    this.form.exam_id = String(matching[0].id);
+                    this.examText = matching[0].name;
+                } else {
+                    this.form.exam_id = '';
+                    this.examText = 'No exams found for selected session';
+                }
+            },
+
+            refreshSections() {
+                if (!this.form.branch_id || !this.form.session_year_id || !this.form.class_id) {
+                    this.availableSections = [];
+                    this.hasSections = false;
+                    this.form.section_id = '';
+                    this.sectionText = 'All Sections';
+                    return;
+                }
+                const key = `${this.form.branch_id}:${this.form.session_year_id}:${this.form.class_id}`;
+                const sections = this.classSections[key] || [];
                 if (sections.length > 1) {
                     this.availableSections = sections;
                     this.hasSections = true;
-                    this.form.section_id = '';
-                    this.sectionText = 'All Sections';
+                    const stillValid = sections.find((s) => String(s.id) === String(this.form.section_id));
+                    if (!stillValid) {
+                        this.form.section_id = '';
+                        this.sectionText = 'All Sections';
+                    }
                 } else {
                     this.availableSections = [];
                     this.hasSections = false;
@@ -385,8 +503,38 @@
                     this.sectionText = 'All Sections';
                 }
             },
+
+            selectSession(id, name) {
+                this.form.session_year_id = String(id);
+                this.sessionText = name;
+                this.activeDropdown = null;
+                this.syncExamsForScope();
+                this.refreshSections();
+            },
+
+            selectBranch(id, name) {
+                this.form.branch_id = String(id);
+                this.branchText = name;
+                this.activeDropdown = null;
+                this.syncExamsForScope();
+                this.refreshSections();
+            },
+
+            selectExam(id, name) {
+                this.form.exam_id = String(id);
+                this.examText = name;
+                this.activeDropdown = null;
+            },
+
+            selectClass(id, name) {
+                this.form.class_id = String(id);
+                this.classText = name;
+                this.activeDropdown = null;
+                this.refreshSections();
+            },
+
             selectSection(id, name) {
-                this.form.section_id = id;
+                this.form.section_id = String(id);
                 this.sectionText = name;
                 this.activeDropdown = null;
             }

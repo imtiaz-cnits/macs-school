@@ -30,22 +30,103 @@ class ResultController extends Controller
     // Search page for marksheets
     public function index()
     {
-        $exams = Exam::orderBy('name', 'asc')->get();
+        $exams = Exam::orderBy('name', 'asc')->get(['id', 'name', 'session_year_id', 'branch_id']);
         $sessions = SessionYear::orderBy('session_name', 'desc')->get();
         $classes = Classes::all();
-        $branches = Branch::all();
-        // Get sections mapped per class where students exist
-        $classSections = Student::select('class_id', 'section_id')
+        $branches = Branch::query()->orderBy('id')->get(['id', 'branch_name']);
+
+        // Default Branch: prefer Jalalpur Branch, fallback to first branch (Option 1A)
+        $defaultBranch = $branches->first(
+            static fn (Branch $b): bool => stripos((string) $b->branch_name, 'jalalpur') !== false
+        ) ?? $branches->first();
+        $defaultBranchId = $defaultBranch ? (int) $defaultBranch->id : null;
+
+        // Default Session: latest session that actually has exams configured (Option 2A)
+        $sessionIdsWithExams = $exams->pluck('session_year_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->all();
+        $defaultSession = $sessions->first(
+            static fn (SessionYear $s): bool => in_array((int) $s->id, $sessionIdsWithExams, true)
+        ) ?? $sessions->first();
+        $defaultSessionId = $defaultSession ? (int) $defaultSession->id : null;
+
+        $examsPayload = $exams->map(static fn (Exam $e): array => [
+            'id'              => (int) $e->id,
+            'name'            => (string) $e->name,
+            'session_year_id' => $e->session_year_id !== null ? (int) $e->session_year_id : null,
+            'branch_id'       => $e->branch_id !== null ? (int) $e->branch_id : null,
+        ])->values()->all();
+
+        // Scope sections by (branch_id, session_year_id, class_id) across live students & promoted history
+        $sectionNames = Section::pluck('section_name', 'id');
+        $scopedSectionBuckets = [];
+
+        $liveRows = Student::select('branch_id', 'session_year_id', 'class_id', 'section_id')
+            ->whereNotNull('branch_id')
+            ->whereNotNull('session_year_id')
+            ->whereNotNull('class_id')
             ->whereNotNull('section_id')
             ->distinct()
-            ->with('section:id,section_name')
-            ->get()
-            ->groupBy('class_id')
-            ->map(function ($items) {
-                return $items->pluck('section')->filter()->unique('id')->values();
-            });
+            ->get();
 
-        return view('pages.results.index', compact('exams', 'sessions', 'classes', 'branches', 'classSections'));
+        foreach ($liveRows as $row) {
+            $key = "{$row->branch_id}:{$row->session_year_id}:{$row->class_id}";
+            $secId = (int) $row->section_id;
+            if (isset($sectionNames[$secId])) {
+                $scopedSectionBuckets[$key][$secId] = [
+                    'id'           => $secId,
+                    'section_name' => (string) $sectionNames[$secId],
+                ];
+            }
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('student_academic_histories')) {
+            $hasHistBranch = \Illuminate\Support\Facades\Schema::hasColumn('student_academic_histories', 'branch_id');
+            $histQuery = \Illuminate\Support\Facades\DB::table('student_academic_histories as sah')
+                ->join('students as st', 'st.id', '=', 'sah.student_id')
+                ->whereNotNull('sah.session_year_id')
+                ->whereNotNull('sah.class_id')
+                ->whereNotNull('sah.section_id')
+                ->selectRaw(
+                    ($hasHistBranch ? 'COALESCE(sah.branch_id, st.branch_id)' : 'st.branch_id')
+                    . ' as branch_id, sah.session_year_id, sah.class_id, sah.section_id'
+                )
+                ->distinct()
+                ->get();
+
+            foreach ($histQuery as $hRow) {
+                if (empty($hRow->branch_id)) {
+                    continue;
+                }
+                $key = "{$hRow->branch_id}:{$hRow->session_year_id}:{$hRow->class_id}";
+                $secId = (int) $hRow->section_id;
+                if (isset($sectionNames[$secId])) {
+                    $scopedSectionBuckets[$key][$secId] = [
+                        'id'           => $secId,
+                        'section_name' => (string) $sectionNames[$secId],
+                    ];
+                }
+            }
+        }
+
+        $classSections = [];
+        foreach ($scopedSectionBuckets as $key => $bucket) {
+            ksort($bucket);
+            $classSections[$key] = array_values($bucket);
+        }
+
+        return view('pages.results.index', compact(
+            'exams',
+            'examsPayload',
+            'sessions',
+            'classes',
+            'branches',
+            'classSections',
+            'defaultSessionId',
+            'defaultBranchId'
+        ));
     }
 
     // PDF generation router method: delegates to Single or Combined marksheet
@@ -82,8 +163,9 @@ class ResultController extends Controller
     protected function generateSingleMarksheet(Request $request)
     {
         $request->validate([
-            'session_year_id' => 'required',
-            'exam_id'         => 'required',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'branch_id'       => 'required|integer|exists:branches,id',
+            'exam_id'         => 'required|integer|exists:exams,id',
             'publish_date'    => ['nullable', 'date'],
         ]);
 
@@ -93,22 +175,34 @@ class ResultController extends Controller
 
         $exam = Exam::findOrFail($request->exam_id);
         $sessionYear = SessionYear::findOrFail($request->session_year_id);
+        $branch = Branch::findOrFail($request->branch_id);
+        $branchId = (int) $branch->id;
+
+        if ((int) $exam->session_year_id !== (int) $sessionYear->id) {
+            return back()
+                ->withInput()
+                ->withErrors(['exam_id' => 'Selected exam does not belong to the chosen academic session.']);
+        }
+
         $logoSrc = $this->getLogoBase64();
         $signatureSrc = $this->getSignatureBase64();
         $publishDateFormatted = $this->formatPublishDate($request->input('publish_date'));
 
         if ($request->filled('student_identity')) {
-            // SINGLE STUDENT MODE
+            // SINGLE STUDENT MODE (strictly branch-scoped per Option 1A)
             $student = $this->findStudent($request);
             if (!$student) {
-                return back()->withErrors(['error' => 'Student not found. Please verify the Student ID or Roll number!']);
+                return back()->withErrors(['error' => 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
             }
 
-            $branchId = $student->branch_id ? (int) $student->branch_id : null;
+            if (!$student->relationLoaded('branch') || !$student->branch) {
+                $student->setRelation('branch', $branch);
+            }
+
             $schedules = $this->getClassSchedules($student->class_id, $branchId);
-            $topMarks = $this->getClassTopMarks($request->session_year_id, $student->class_id, $exam->id, $branchId);
-            $totalClassStudents = $this->getTotalClassStudents($student->class_id, $request->session_year_id, $branchId);
-            $meritMap = $this->getClassMeritMap($request->session_year_id, $student->class_id, $exam->id, $branchId);
+            $topMarks = $this->getClassTopMarks($sessionYear->id, $student->class_id, $exam->id, $branchId);
+            $totalClassStudents = $this->getTotalClassStudents($student->class_id, $sessionYear->id, $branchId, (int) $exam->id);
+            $meritMap = $this->getClassMeritMap($sessionYear->id, $student->class_id, $exam->id, $branchId);
 
             $report = $this->buildSingleReportData(
                 $student,
@@ -129,7 +223,7 @@ class ResultController extends Controller
             $pdf = $this->reportService()->renderSingleReportPdf([$report], $publishDateFormatted);
             return $pdf->stream('Progress_Report_' . $student->student_identity . '.pdf');
         } else {
-            // BULK CLASS MODE
+            // BULK CLASS MODE (strictly branch-scoped per Option 1A)
             $class = Classes::findOrFail($request->class_id);
 
             $selectedSection = null;
@@ -138,8 +232,8 @@ class ResultController extends Controller
             }
 
             $students = app(StudentCohortResolver::class)->forCohort(
-                (int) $request->session_year_id,
-                $request->filled('branch_id') ? (int) $request->branch_id : null,
+                (int) $sessionYear->id,
+                $branchId,
                 (int) $class->id,
                 $selectedSection?->id !== null ? (int) $selectedSection->id : null,
                 null,
@@ -149,16 +243,13 @@ class ResultController extends Controller
 
             if ($students->isEmpty()) {
                 $sectionName = $selectedSection ? " ({$selectedSection->section_name})" : "";
-                return back()->withErrors(['error' => "No students found in {$class->class_name}{$sectionName} for this academic session."]);
+                return back()->withErrors(['error' => "No students found in {$class->class_name}{$sectionName} for {$branch->branch_name} in this academic session."]);
             }
 
-            $firstBranchId = $request->filled('branch_id')
-                ? (int) $request->branch_id
-                : ($students->first()->branch_id ? (int) $students->first()->branch_id : null);
-            $schedules = $this->getClassSchedules($class->id, $firstBranchId);
-            $topMarks = $this->getClassTopMarks($request->session_year_id, $class->id, $exam->id, $firstBranchId);
-            $totalClassStudents = $this->getTotalClassStudents($class->id, $request->session_year_id, $firstBranchId);
-            $meritMap = $this->getClassMeritMap($request->session_year_id, $class->id, $exam->id, $firstBranchId);
+            $schedules = $this->getClassSchedules($class->id, $branchId);
+            $topMarks = $this->getClassTopMarks($sessionYear->id, $class->id, $exam->id, $branchId);
+            $totalClassStudents = $this->getTotalClassStudents($class->id, $sessionYear->id, $branchId, (int) $exam->id);
+            $meritMap = $this->getClassMeritMap($sessionYear->id, $class->id, $exam->id, $branchId);
 
             $studentIds = $students->pluck('id')->all();
             $marksByStudent = Mark::with('subject')
@@ -244,7 +335,8 @@ class ResultController extends Controller
     protected function generateCombinedMarksheet(Request $request)
     {
         $request->validate([
-            'session_year_id' => 'required',
+            'session_year_id' => 'required|integer|exists:session_years,id',
+            'branch_id'       => 'required|integer|exists:branches,id',
             'publish_date'    => ['nullable', 'date'],
         ]);
 
@@ -253,6 +345,8 @@ class ResultController extends Controller
         }
 
         $sessionYear = SessionYear::findOrFail($request->session_year_id);
+        $branch = Branch::findOrFail($request->branch_id);
+        $branchId = (int) $branch->id;
         $publishDateFormatted = $this->formatPublishDate($request->input('publish_date'));
 
         // Find the 3 terminal exams strictly inside the selected session year
@@ -266,28 +360,38 @@ class ResultController extends Controller
         $exam3Id = $exam3 ? (int) $exam3->id : 0;
         $validTermExamIds = array_values(array_filter([$exam1Id, $exam2Id, $exam3Id]));
 
+        if (empty($validTermExamIds)) {
+            return back()
+                ->withInput()
+                ->withErrors(['session_year_id' => 'No exams are configured for the selected academic session.']);
+        }
+
+        $cohortFallbackExamId = $exam3Id > 0 ? $exam3Id : ($exam2Id > 0 ? $exam2Id : $exam1Id);
         $logoSrc = $this->getLogoBase64();
         $signatureSrc = $this->getSignatureBase64();
 
         if ($request->filled('student_identity')) {
-            // SINGLE STUDENT MODE
+            // SINGLE STUDENT MODE (strictly branch-scoped per Option 1A)
             $student = $this->findStudent($request);
             if (!$student) {
-                return back()->withErrors(['error' => 'Student not found. Please check Student ID or Roll number!']);
+                return back()->withErrors(['error' => 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
             }
 
-            $branchId = $student->branch_id ? (int) $student->branch_id : null;
+            if (!$student->relationLoaded('branch') || !$student->branch) {
+                $student->setRelation('branch', $branch);
+            }
+
             $schedules = $this->getClassSchedules($student->class_id, $branchId);
             $topMarksTerm3 = $exam3Id > 0
-                ? $this->getClassTopMarks($request->session_year_id, $student->class_id, $exam3Id, $branchId)
+                ? $this->getClassTopMarks($sessionYear->id, $student->class_id, $exam3Id, $branchId)
                 : collect();
-            $combinedTopMarks = $this->getClassCombinedTopMarks($request->session_year_id, $student->class_id, $validTermExamIds, $branchId);
-            $totalClassStudents = $this->getTotalClassStudents($student->class_id, $request->session_year_id, $branchId);
+            $combinedTopMarks = $this->getClassCombinedTopMarks($sessionYear->id, $student->class_id, $validTermExamIds, $branchId);
+            $totalClassStudents = $this->getTotalClassStudents($student->class_id, $sessionYear->id, $branchId, $cohortFallbackExamId);
 
             $meritMaps = [
-                $exam1Id => $this->getClassMeritMap($request->session_year_id, $student->class_id, $exam1Id, $branchId),
-                $exam2Id => $this->getClassMeritMap($request->session_year_id, $student->class_id, $exam2Id, $branchId),
-                $exam3Id => $this->getClassMeritMap($request->session_year_id, $student->class_id, $exam3Id, $branchId),
+                $exam1Id => $this->getClassMeritMap($sessionYear->id, $student->class_id, $exam1Id, $branchId),
+                $exam2Id => $this->getClassMeritMap($sessionYear->id, $student->class_id, $exam2Id, $branchId),
+                $exam3Id => $this->getClassMeritMap($sessionYear->id, $student->class_id, $exam3Id, $branchId),
             ];
 
             $report = $this->buildCombinedReportData(
@@ -312,7 +416,7 @@ class ResultController extends Controller
             $pdf = $this->reportService()->renderCombinedReportPdf([$report], $publishDateFormatted);
             return $pdf->stream('Progress_Report_Combined_' . $student->student_identity . '.pdf');
         } else {
-            // BULK CLASS MODE
+            // BULK CLASS MODE (strictly branch-scoped per Option 1A)
             $class = Classes::findOrFail($request->class_id);
 
             $selectedSection = null;
@@ -321,8 +425,8 @@ class ResultController extends Controller
             }
 
             $students = app(StudentCohortResolver::class)->forCohort(
-                (int) $request->session_year_id,
-                $request->filled('branch_id') ? (int) $request->branch_id : null,
+                (int) $sessionYear->id,
+                $branchId,
                 (int) $class->id,
                 $selectedSection?->id !== null ? (int) $selectedSection->id : null,
                 null,
@@ -332,23 +436,20 @@ class ResultController extends Controller
 
             if ($students->isEmpty()) {
                 $sectionName = $selectedSection ? " ({$selectedSection->section_name})" : "";
-                return back()->withErrors(['error' => "No students found in {$class->class_name}{$sectionName} for this academic session."]);
+                return back()->withErrors(['error' => "No students found in {$class->class_name}{$sectionName} for {$branch->branch_name} in this academic session."]);
             }
 
-            $firstBranchId = $request->filled('branch_id')
-                ? (int) $request->branch_id
-                : ($students->first()->branch_id ? (int) $students->first()->branch_id : null);
-            $schedules = $this->getClassSchedules($class->id, $firstBranchId);
+            $schedules = $this->getClassSchedules($class->id, $branchId);
             $topMarksTerm3 = $exam3Id > 0
-                ? $this->getClassTopMarks($request->session_year_id, $class->id, $exam3Id, $firstBranchId)
+                ? $this->getClassTopMarks($sessionYear->id, $class->id, $exam3Id, $branchId)
                 : collect();
-            $combinedTopMarks = $this->getClassCombinedTopMarks($request->session_year_id, $class->id, $validTermExamIds, $firstBranchId);
-            $totalClassStudents = $this->getTotalClassStudents($class->id, $request->session_year_id, $firstBranchId);
+            $combinedTopMarks = $this->getClassCombinedTopMarks($sessionYear->id, $class->id, $validTermExamIds, $branchId);
+            $totalClassStudents = $this->getTotalClassStudents($class->id, $sessionYear->id, $branchId, $cohortFallbackExamId);
 
             $meritMaps = [
-                $exam1Id => $this->getClassMeritMap($request->session_year_id, $class->id, $exam1Id, $firstBranchId),
-                $exam2Id => $this->getClassMeritMap($request->session_year_id, $class->id, $exam2Id, $firstBranchId),
-                $exam3Id => $this->getClassMeritMap($request->session_year_id, $class->id, $exam3Id, $firstBranchId),
+                $exam1Id => $this->getClassMeritMap($sessionYear->id, $class->id, $exam1Id, $branchId),
+                $exam2Id => $this->getClassMeritMap($sessionYear->id, $class->id, $exam2Id, $branchId),
+                $exam3Id => $this->getClassMeritMap($sessionYear->id, $class->id, $exam3Id, $branchId),
             ];
 
             $studentIds = $students->pluck('id')->all();
@@ -490,18 +591,18 @@ class ResultController extends Controller
         ));
     }
 
-    protected function getTotalClassStudents($classId, $sessionYearId, $branchId = null)
+    protected function getTotalClassStudents($classId, $sessionYearId, $branchId = null, $examId = null)
     {
         return $this->reportService()->getTotalClassStudents(
             (int) $classId,
             (int) $sessionYearId,
-            null,
+            $examId !== null && (int) $examId > 0 ? (int) $examId : null,
             $branchId !== null && (int) $branchId > 0 ? (int) $branchId : null
         );
     }
 
     /**
-     * Locate student by ID, Identity, or Class + Roll (strictly respecting optional branch_id)
+     * Locate student by ID, Identity, or Class + Roll (strictly scoped to branch_id per Option 1A)
      */
     protected function findStudent(Request $request)
     {
@@ -512,7 +613,7 @@ class ResultController extends Controller
         $classId = $request->filled('class_id') ? (int) $request->input('class_id') : null;
         $sectionId = ($request->filled('section_id') && $request->section_id !== 'all') ? (int) $request->input('section_id') : null;
 
-        // 1. Direct lookup by student_identity or DB id (then project historical session snapshot if applicable)
+        // 1. Direct lookup by student_identity or DB id strictly inside branch_id
         $direct = Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
             ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
             ->where(static function ($q) use ($rawIdentifier): void {
@@ -529,8 +630,8 @@ class ResultController extends Controller
                 : $direct;
         }
 
-        // 2. Fallback lookup by (session, branch, class, section, roll_number) across current + promoted history
-        if ($classId !== null && $sessionYearId !== null) {
+        // 2. Fallback lookup across current + promoted history strictly inside (session, branch)
+        if ($sessionYearId !== null && $branchId !== null && $branchId > 0) {
             $cohort = $resolver->forCohort(
                 $sessionYearId,
                 $branchId,
@@ -541,9 +642,18 @@ class ResultController extends Controller
                 ['schoolClass', 'branch', 'section', 'shift', 'sessionYear']
             );
 
-            return $cohort->first(
-                static fn (Student $s): bool => trim((string) $s->roll_number) === $rawIdentifier
+            $byIdentity = $cohort->first(
+                static fn (Student $s): bool => trim((string) $s->student_identity) === $rawIdentifier
             );
+            if ($byIdentity instanceof Student) {
+                return $byIdentity;
+            }
+
+            if ($classId !== null) {
+                return $cohort->first(
+                    static fn (Student $s): bool => trim((string) $s->roll_number) === $rawIdentifier
+                );
+            }
         }
 
         return null;
