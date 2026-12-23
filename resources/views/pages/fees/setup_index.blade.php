@@ -1244,6 +1244,10 @@
 
                         <!-- KPI Summary Cards & Breakdown -->
                         <div x-show="!isLoading && previewData" x-cloak class="space-y-4">
+                            <p x-show="resultData !== null" x-cloak
+                               class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 px-1">
+                                Preview snapshot before run &mdash; reconciliation completed with audit logs written.
+                            </p>
                             <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
                                 <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] bg-gray-50/70 dark:bg-themeDark/40 p-3.5">
                                     <div class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Eligible</div>
@@ -1325,8 +1329,13 @@
                             <button type="button"
                                     @click="executeReconciliation()"
                                     :disabled="isLoading || isRunning || !previewData || Number((previewData.totals || {}).eligible_count || 0) === 0 || resultData !== null"
-                                    class="h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-widest shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap">
-                                <span x-show="!isRunning">Confirm &amp; Recalculate</span>
+                                    :class="(!isRunning && isReconcileCompleted()) ? 'bg-emerald-600 dark:bg-themeGreen/80 text-white cursor-not-allowed opacity-90 shadow-sm' : 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed'"
+                                    class="h-11 px-6 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5">
+                                <span x-show="!isRunning && !isReconcileCompleted()">Confirm &amp; Recalculate</span>
+                                <span x-show="!isRunning && isReconcileCompleted()" x-cloak class="inline-flex items-center gap-1.5">
+                                    <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    <span>Reconciled</span>
+                                </span>
                                 <span x-show="isRunning" x-cloak>Recalculating...</span>
                             </button>
                         </div>
@@ -2116,6 +2125,10 @@
                 }
             },
 
+            isReconcileCompleted() {
+                return Boolean(this.resultData && this.resultData.success === true);
+            },
+
             async executeReconciliation() {
                 if (this.isRunning || this.isLoading || !this.previewData || this.resultData !== null) return;
                 if (Number((this.previewData.totals || {}).eligible_count || 0) === 0) return;
@@ -2142,9 +2155,6 @@
                     const data = await res.json();
                     if (res.ok && data.success) {
                         this.resultData = data;
-                        if (typeof showSuccess === 'function') {
-                            await showSuccess(data.message || 'Monthly fee reconciliation completed.');
-                        }
                     } else {
                         this.errorMessage = data.message || 'Unable to execute reconciliation.';
                     }

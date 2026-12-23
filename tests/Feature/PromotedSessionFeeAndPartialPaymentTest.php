@@ -1552,6 +1552,10 @@ class PromotedSessionFeeAndPartialPaymentTest extends TestCase
         $this->assertStringContainsString('<template x-teleport="body">', $blade);
         $this->assertStringContainsString('Generate All Pending', $blade);
         $this->assertStringContainsString('Open invoice preview right after Clone', $blade);
+        $this->assertStringContainsString('isPromoGenCompleted()', $blade);
+        $this->assertStringContainsString('<span>Generated</span>', $blade);
+        $this->assertStringContainsString('Preview snapshot before run', $blade);
+        $this->assertStringNotContainsString("await showSuccess(res.data.message || 'Promoted / Session Fee invoices generated.')", $blade);
         $this->assertStringNotContainsString('<style', strtolower($blade));
         $this->assertDoesNotMatchRegularExpression('/[\x{0980}-\x{09FF}]/u', str_replace('৳', '', $blade));
         $this->assertDoesNotMatchRegularExpression('/\b(?:window\.)?(?:alert|confirm)\s*\(/', $blade);

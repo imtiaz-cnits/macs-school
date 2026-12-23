@@ -538,6 +538,10 @@ class PromotedMonthlyFeeResetAnd503Test extends TestCase
                 ->getContent();
             $this->assertStringContainsString('Reconcile Monthly Fees', $html);
             $this->assertStringContainsString('Confirm &amp; Recalculate', $html);
+            $this->assertStringContainsString('isReconcileCompleted()', $html);
+            $this->assertStringContainsString('<span>Reconciled</span>', $html);
+            $this->assertStringContainsString('Preview snapshot before run', $html);
+            $this->assertStringNotContainsString("await showSuccess(data.message || 'Monthly fee reconciliation completed.')", $html);
 
             $this->actingAs($allowed)
                 ->getJson(route('fees.monthly_reconciliation.preview', ['session_year_id' => $this->session2027->id]))

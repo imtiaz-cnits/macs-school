@@ -1096,6 +1096,10 @@
 
                         <!-- Dry-Run KPI Summary Cards & Breakdown -->
                         <div x-show="!isPromoGenLoading && promoGenPreview" x-cloak class="space-y-4">
+                            <p x-show="promoGenResult !== null" x-cloak
+                               class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 px-1">
+                                Preview snapshot before run &mdash; parent table invoice counts have been refreshed.
+                            </p>
                             <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
                                 <div class="rounded-2xl border border-gray-200 dark:border-white/[0.08] bg-gray-50/70 dark:bg-themeDark/40 p-3.5">
                                     <div class="text-[10px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400">Eligible</div>
@@ -1178,8 +1182,13 @@
                             <button type="button"
                                     @click="confirmGeneratePromotedInvoices()"
                                     :disabled="isPromoGenLoading || isPromoGenRunning || !promoGenPreview || Number((promoGenPreview.totals || {}).pending_count || 0) === 0 || Boolean(promoGenPreview.has_override_mismatch) || (promoGenResult !== null && Number(promoGenResult.failed || 0) === 0)"
-                                    class="h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-widest shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap">
-                                <span x-show="!isPromoGenRunning">Confirm &amp; Generate Invoices</span>
+                                    :class="(!isPromoGenRunning && isPromoGenCompleted()) ? 'bg-emerald-600 dark:bg-themeGreen/80 text-white cursor-not-allowed opacity-90 shadow-sm' : 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed'"
+                                    class="h-11 px-6 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5">
+                                <span x-show="!isPromoGenRunning && !isPromoGenCompleted()">Confirm &amp; Generate Invoices</span>
+                                <span x-show="!isPromoGenRunning && isPromoGenCompleted()" x-cloak class="inline-flex items-center gap-1.5">
+                                    <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                    <span>Generated</span>
+                                </span>
                                 <span x-show="isPromoGenRunning" x-cloak>Generating...</span>
                             </button>
                         </div>
@@ -1453,9 +1462,18 @@
                 }
             },
 
+            isPromoGenCompleted() {
+                return Boolean(
+                    this.promoGenResult
+                    && Number(this.promoGenResult.committed || 0) > 0
+                    && Number(this.promoGenResult.failed || 0) === 0
+                );
+            },
+
             async confirmGeneratePromotedInvoices() {
                 if (this.isPromoGenRunning || this.isPromoGenLoading || !this.promoGenPreview) return;
                 if (this.promoGenPreview.has_override_mismatch) return;
+                if (this.promoGenResult !== null && Number(this.promoGenResult.failed || 0) === 0) return;
                 const pending = Number((this.promoGenPreview.totals || {}).pending_count || 0);
                 if (pending === 0) return;
 
@@ -1481,14 +1499,19 @@
                         totals: res.data.totals || this.promoGenPreview.totals,
                         rows: res.data.rows || this.promoGenPreview.rows
                     };
-                    if (typeof showSuccess === 'function' && Number(res.data.failed || 0) === 0) {
-                        await showSuccess(res.data.message || 'Promoted / Session Fee invoices generated.');
-                    }
-                    await this.fetchStructures();
                 } catch (err) {
                     this.promoGenError = err?.response?.data?.message || 'Unable to generate Promoted / Session Fee invoices.';
                 } finally {
                     this.isPromoGenRunning = false;
+                }
+
+                // Refresh parent table invoice counts cleanly without ever blocking or re-locking the action button.
+                if (this.promoGenResult) {
+                    try {
+                        await this.fetchStructures();
+                    } catch (_) {
+                        // Non-fatal refresh error; committed invoices remain persisted on server.
+                    }
                 }
             },
 
