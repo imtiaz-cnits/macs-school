@@ -384,7 +384,13 @@ class AdmissionFirstMonthTuitionPreventionTest extends TestCase
             // Zero fake payment on admitted student's Admission Invoice
             $this->assertSame(0, FeePayment::where('student_id', $admittedStudent->id)->count());
 
-            // 2. Existing non-admission regular student still receives ALL 12 standalone Monthly Tuition invoices + Jan Exam
+            // 2. Single-student POST /ajax/students MUST leave unrelated existing students untouched (no full-session scan).
+            $this->assertSame(0, FeeInvoice::where('student_id', $regularStudent->id)
+                ->where('fee_setup_id', $this->monthlyTuitionSetup->id)
+                ->count());
+
+            // 3. Explicit full-session evaluation still generates ALL 12 standalone Monthly Tuition invoices for the regular student.
+            app(FeeGenerationService::class)->evaluateAndGenerateForSession($this->session2026->id, $this->adminUser->id);
             $this->assertSame(12, FeeInvoice::where('student_id', $regularStudent->id)
                 ->where('fee_setup_id', $this->monthlyTuitionSetup->id)
                 ->count());

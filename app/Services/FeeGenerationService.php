@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -380,13 +381,7 @@ class FeeGenerationService
                             $customFee = $customFeeQuery->first();
 
                             $setupAmount = round((float)$feeSetup->amount, 2);
-                            $netAmount = $setupAmount;
-                            $discount = 0.00;
-
-                            if ($customFee) {
-                                $netAmount = round((float)$customFee->amount, 2);
-                                $discount = max(0.00, round($setupAmount - $netAmount, 2));
-                            }
+                            [$netAmount, $discount, $invoiceStatus] = $this->computeInvoiceAmountsAndStatus($setupAmount, $customFee);
 
                             if (!$isDryRun) {
                                 FeeInvoice::create([
@@ -398,7 +393,7 @@ class FeeGenerationService
                                     'net_amount'   => $netAmount,
                                     'due_amount'   => $netAmount,
                                     'paid_amount'  => 0.00,
-                                    'status'       => bccomp(number_format((float) $netAmount, 2, '.', ''), '0.00', 2) === 0 ? 'Paid' : 'Unpaid',
+                                    'status'       => $invoiceStatus,
                                     'due_date'     => $computedDueDate,
                                     'user_id'      => $userId,
                                 ]);
@@ -1343,6 +1338,308 @@ class FeeGenerationService
             'result'            => $result,
             'details'           => $statusAfter,
         ];
+    }
+
+    /**
+     * Generate remaining standalone session invoices strictly for ONE student
+     * (never scans the rest of the session cohort and never acquires the global
+     * bulk-generation advisory lock).
+     *
+     * Uses a lightweight per-student cache lock (`macs_school_fee_student_{id}`),
+     * reuses `isStudentEligibleForMonth()`, `detectSetupConflicts()`,
+     * `resolveDueDateForTargetMonth()`, `getStudentAdmissionTuitionMonthsMap()`,
+     * and session-scoped `student_custom_fees`.
+     *
+     * @return array{
+     *     success: bool,
+     *     total_generated: int,
+     *     total_skipped: int,
+     *     session_id: int,
+     *     year: int|null,
+     *     has_conflict?: bool,
+     *     lock_failed?: bool,
+     *     error?: string
+     * }
+     */
+    public function generateForStudentSession(Student $student, int $sessionYearId, ?int $actorUserId = null): array
+    {
+        $studentId = (int) $student->id;
+        $lock = Cache::lock('macs_school_fee_student_' . $studentId, 15);
+        $acquired = false;
+
+        try {
+            try {
+                $acquired = (bool) $lock->block(5);
+            } catch (Throwable) {
+                $acquired = false;
+            }
+
+            if (!$acquired) {
+                return [
+                    'success'         => false,
+                    'lock_failed'     => true,
+                    'total_generated' => 0,
+                    'total_skipped'   => 0,
+                    'session_id'      => $sessionYearId,
+                    'year'            => null,
+                    'error'           => "Could not acquire per-student fee lock for student #{$studentId}.",
+                ];
+            }
+
+            $userId = $this->resolveActorUserId($actorUserId);
+            $session = $this->resolveSession($sessionYearId, null);
+            if (!$session) {
+                return [
+                    'success'         => false,
+                    'total_generated' => 0,
+                    'total_skipped'   => 0,
+                    'session_id'      => $sessionYearId,
+                    'year'            => null,
+                    'error'           => 'Failed to resolve target Academic Session.',
+                ];
+            }
+
+            $targetYear = $this->resolveYear($session, null);
+            if ($targetYear === null) {
+                return [
+                    'success'         => false,
+                    'total_generated' => 0,
+                    'total_skipped'   => 0,
+                    'session_id'      => (int) $session->id,
+                    'year'            => null,
+                    'error'           => "Calendar year conflict with Session '{$session->session_name}' (ID: {$session->id}).",
+                ];
+            }
+
+            // Scope conflict detection strictly to this student's class (mirrors generate() narrow scope).
+            $setupConflicts = $this->detectSetupConflicts((int) $session->id, (int) $targetYear);
+            $classConflicts = [];
+            foreach ($setupConflicts as $conflict) {
+                if ((int) ($conflict['class_id'] ?? 0) === (int) $student->class_id) {
+                    $classConflicts[] = $conflict['description'];
+                }
+            }
+            if (!empty($classConflicts)) {
+                return [
+                    'success'         => false,
+                    'has_conflict'    => true,
+                    'total_generated' => 0,
+                    'total_skipped'   => 0,
+                    'session_id'      => (int) $session->id,
+                    'year'            => (int) $targetYear,
+                    'error'           => 'Overlapping active fee setups detected (' . implode('; ', array_unique($classConflicts)) . ').',
+                ];
+            }
+
+            // Preload strictly this student's active matching setups, custom fees, and admission tuition coverage.
+            $activeSetups = FeeSetup::query()
+                ->where('session_year_id', (int) $session->id)
+                ->where('branch_id', (int) $student->branch_id)
+                ->where('class_id', (int) $student->class_id)
+                ->where('status', 'Active')
+                ->whereHas('category', function ($cq): void {
+                    $cq->whereNotIn(DB::raw('LOWER(TRIM(name))'), ['admission fee', 'fine']);
+                })
+                ->with('category')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            if ($activeSetups->isEmpty()) {
+                return [
+                    'success'         => true,
+                    'total_generated' => 0,
+                    'total_skipped'   => 0,
+                    'session_id'      => (int) $session->id,
+                    'year'            => (int) $targetYear,
+                ];
+            }
+
+            $hasCustomFeeSessionCol = Schema::hasColumn('student_custom_fees', 'session_year_id');
+            $customFeeQuery = StudentCustomFee::query()->where('student_id', $studentId);
+            if ($hasCustomFeeSessionCol) {
+                $customFeeQuery->where('session_year_id', (int) $session->id);
+            }
+            $customFeesByCategory = $customFeeQuery->get()->keyBy('fee_category_id');
+
+            $coveredTuitionMonths = $this->getStudentAdmissionTuitionMonthsMap([$studentId], (int) $session->id)[$studentId] ?? [];
+
+            $noopLog = static function (string $type, string $message, array $context = []): void {};
+            $totalGenerated = 0;
+            $totalSkipped = 0;
+
+            /** @var FinancialTransactionRunner $runner */
+            $runner = app(FinancialTransactionRunner::class);
+
+            foreach (self::ALL_MONTHS as $monthIndex => $currentMonth) {
+                $paddedMonth = str_pad((string) ($monthIndex + 1), 2, '0', STR_PAD_LEFT);
+                $monthNum = $monthIndex + 1;
+
+                if (!$this->isStudentEligibleForMonth($student, (int) $targetYear, $paddedMonth)) {
+                    continue;
+                }
+
+                $monthSetups = $activeSetups->filter(
+                    fn (FeeSetup $setup): bool => $this->setupAppliesToMonth($setup, $currentMonth)
+                );
+
+                if ($monthSetups->isEmpty()) {
+                    continue;
+                }
+
+                $prefix = "INV-{$targetYear}{$paddedMonth}-";
+                $computedDueDate = $this->resolveDueDateForTargetMonth(
+                    null,
+                    (int) $targetYear,
+                    $paddedMonth,
+                    $currentMonth,
+                    true,
+                    $noopLog
+                );
+
+                [$monthGenerated, $monthSkipped] = $runner->runWithDeadlockRetry(
+                    function () use ($studentId, $monthSetups, $prefix, $monthNum, $coveredTuitionMonths, $customFeesByCategory, $computedDueDate, $userId): array {
+                        // Tier 1 lock strictly for this single student.
+                        Student::where('id', $studentId)->lockForUpdate()->first();
+
+                        $existingSetupIds = FeeInvoice::query()
+                            ->where('student_id', $studentId)
+                            ->whereIn('fee_setup_id', $monthSetups->pluck('id')->all())
+                            ->get(['fee_setup_id', 'invoice_no']);
+
+                        $lastInvoice = FeeInvoice::where('invoice_no', 'like', $prefix . '%')
+                            ->lockForUpdate()
+                            ->orderBy('id', 'desc')
+                            ->first();
+                        $lastSerial = $lastInvoice
+                            ? (int) str_replace($prefix, '', $lastInvoice->invoice_no)
+                            : 0;
+
+                        $generated = 0;
+                        $skipped = 0;
+
+                        foreach ($monthSetups as $feeSetup) {
+                            $catName = $feeSetup->category->name ?? '';
+                            if (self::isMonthlyTuitionCategoryName($catName) && isset($coveredTuitionMonths[$monthNum])) {
+                                $skipped++;
+                                continue;
+                            }
+
+                            $isMonthlyRecurring = strtolower(trim($feeSetup->fee_month ?? '')) === 'monthly';
+                            $alreadyExists = $existingSetupIds->contains(function (FeeInvoice $inv) use ($feeSetup, $isMonthlyRecurring, $prefix): bool {
+                                if ((int) $inv->fee_setup_id !== (int) $feeSetup->id) {
+                                    return false;
+                                }
+
+                                return !$isMonthlyRecurring || str_starts_with((string) $inv->invoice_no, $prefix);
+                            });
+
+                            if ($alreadyExists) {
+                                $skipped++;
+                                continue;
+                            }
+
+                            $lastSerial++;
+                            $invoiceNo = $prefix . str_pad((string) $lastSerial, 4, '0', STR_PAD_LEFT);
+                            $customFee = $customFeesByCategory->get($feeSetup->fee_category_id);
+                            $setupAmount = round((float) $feeSetup->amount, 2);
+                            [$netAmount, $discount, $invoiceStatus] = $this->computeInvoiceAmountsAndStatus($setupAmount, $customFee);
+
+                            $created = FeeInvoice::create([
+                                'invoice_no'   => $invoiceNo,
+                                'student_id'   => $studentId,
+                                'fee_setup_id' => $feeSetup->id,
+                                'amount'       => $setupAmount,
+                                'discount'     => $discount,
+                                'net_amount'   => $netAmount,
+                                'due_amount'   => $netAmount,
+                                'paid_amount'  => 0.00,
+                                'status'       => $invoiceStatus,
+                                'due_date'     => $computedDueDate,
+                                'user_id'      => $userId,
+                            ]);
+
+                            $existingSetupIds->push($created);
+                            $generated++;
+                        }
+
+                        return [$generated, $skipped];
+                    }
+                );
+
+                $totalGenerated += $monthGenerated;
+                $totalSkipped += $monthSkipped;
+            }
+
+            return [
+                'success'         => true,
+                'total_generated' => $totalGenerated,
+                'total_skipped'   => $totalSkipped,
+                'session_id'      => (int) $session->id,
+                'year'            => (int) $targetYear,
+            ];
+        } catch (Throwable $e) {
+            Log::warning("FeeGenerationService::generateForStudentSession failed for student #{$studentId}: " . $e->getMessage());
+
+            return [
+                'success'         => false,
+                'total_generated' => 0,
+                'total_skipped'   => 0,
+                'session_id'      => $sessionYearId,
+                'year'            => null,
+                'error'           => $e->getMessage(),
+            ];
+        } finally {
+            if ($acquired) {
+                try {
+                    $lock->release();
+                } catch (Throwable) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Check whether a FeeSetup applies to the supplied calendar month name.
+     */
+    private function setupAppliesToMonth(FeeSetup $feeSetup, string $currentMonth): bool
+    {
+        $feeMonth = strtolower(trim((string) ($feeSetup->fee_month ?? '')));
+        if ($feeMonth === 'monthly' || $feeMonth === strtolower($currentMonth)) {
+            return true;
+        }
+
+        if (strtolower($currentMonth) !== 'january') {
+            return false;
+        }
+
+        $isOneTime = ($feeMonth === '' || in_array($feeMonth, ['one time', 'yearly'], true));
+        if (!$isOneTime) {
+            return false;
+        }
+
+        $catLower = strtolower(trim((string) ($feeSetup->category->name ?? '')));
+
+        return !in_array($catLower, ['admission fee', 'fine', 'others'], true);
+    }
+
+    /**
+     * Compute net amount, discount, and initial Paid/Unpaid status from setup amount + optional custom fee.
+     *
+     * @return array{0: float, 1: float, 2: string}
+     */
+    private function computeInvoiceAmountsAndStatus(float $setupAmount, ?StudentCustomFee $customFee): array
+    {
+        $netAmount = $setupAmount;
+        $discount = 0.00;
+
+        if ($customFee) {
+            $netAmount = round((float) $customFee->amount, 2);
+            $discount = max(0.00, round($setupAmount - $netAmount, 2));
+        }
+
+        $status = bccomp(number_format($netAmount, 2, '.', ''), '0.00', 2) === 0 ? 'Paid' : 'Unpaid';
+
+        return [$netAmount, $discount, $status];
     }
 
     /**

@@ -541,8 +541,9 @@
             <!-- Footer Action Panel (Sticky) -->
             <div class="fixed bottom-0 left-0 right-0 md:left-64 z-40 bg-white/95 dark:bg-themeNavy/95 backdrop-blur-md px-6 py-4 flex flex-col md:flex-row gap-4 items-center justify-between border-t border-gray-150 dark:border-white/[0.08] shadow-lg">
                 <a href="{{ route('students.index') }}" class="h-11 px-10 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl uppercase tracking-[0.2em] text-xs flex items-center justify-center transition-all hover:-translate-y-0.5 active:scale-95 shadow-md shadow-rose-600/10 w-full md:w-auto">Cancel</a>
-                <button type="submit" class="h-11 px-12 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-themeBlue/90 hover:to-themeGreen/90 text-white font-black uppercase tracking-[0.2em] text-xs rounded-xl shadow-md shadow-themeBlue/10 transition-all hover:scale-105 active:scale-95 disabled:opacity-50 w-full md:w-auto">
-                    Save Changes
+                <button id="updateStudentBtn" type="submit" class="h-11 px-12 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-themeBlue/90 hover:to-themeGreen/90 text-white font-black uppercase tracking-[0.2em] text-xs rounded-xl shadow-md shadow-themeBlue/10 transition-all hover:scale-105 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:scale-100 w-full md:w-auto inline-flex items-center justify-center gap-2">
+                    <svg id="updateStudentSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                    <span id="updateStudentBtnLabel">Save Changes</span>
                 </button>
             </div>
         </form>
@@ -864,7 +865,22 @@
         }
     };
 
+    let isStudentUpdateSubmitting = false;
+
+    const setUpdateSubmitState = function(busy, labelText) {
+        const btn = document.getElementById('updateStudentBtn');
+        const label = document.getElementById('updateStudentBtnLabel');
+        const spinner = document.getElementById('updateStudentSpinner');
+        if (btn) btn.disabled = busy;
+        if (label) label.textContent = labelText;
+        if (spinner) spinner.classList.toggle('hidden', !busy);
+    };
+
     window.UpdateStudent = async function() {
+        if (isStudentUpdateSubmitting) {
+            return;
+        }
+
         let formData = new FormData();
         formData.append('_method', 'PUT');
 
@@ -890,25 +906,28 @@
         let documentFile = document.getElementById('document_file').files[0];
         if(documentFile) formData.append('document_file', documentFile);
 
-        try {
-            let btn = document.querySelector('button[type="submit"]');
-            btn.innerText = 'SAVING UPDATES...';
-            btn.disabled = true;
+        let succeeded = false;
+        isStudentUpdateSubmitting = true;
+        setUpdateSubmitState(true, 'SAVING UPDATES...');
 
+        try {
             let res = await axios.post(`/ajax/students/${studentId}`, formData, {
                 headers: { ...getAuthHeaders().headers, 'Content-Type': 'multipart/form-data' }
             });
 
             if (res.status === 200) {
+                succeeded = true;
+                setUpdateSubmitState(true, 'REDIRECTING...');
                 await showAlert('Updated successfully!', 'Success');
                 window.location.href = '/students'; // শুধু /students হবে
             }
         } catch (err) {
             showAlert(err.response?.data?.message || 'Update failed! Check all required fields.', 'Error');
         } finally {
-            let btn = document.querySelector('button[type="submit"]');
-            btn.innerText = 'Save Changes';
-            btn.disabled = false;
+            if (!succeeded) {
+                isStudentUpdateSubmitting = false;
+                setUpdateSubmitState(false, 'Save Changes');
+            }
         }
     };
 

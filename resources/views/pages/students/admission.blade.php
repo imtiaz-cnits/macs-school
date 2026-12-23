@@ -357,6 +357,7 @@
 </div>
 
 <form id="admissionForm" onsubmit="event.preventDefault(); window.SaveStudent();">
+    <input type="hidden" id="admissionIdempotencyKey" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
     
     <!-- Section 1: Academic Details -->
     <div class="flex items-center gap-2 mb-6">
@@ -1067,6 +1068,22 @@
         </div>
     </div>
 
+    <!-- D2: Inline Duplicate Student Warning Banner (populated safely via textContent) -->
+    <div id="duplicateWarningBanner" class="hidden mt-6 mb-4 rounded-2xl border-2 border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 p-5 text-amber-900 dark:text-amber-100 shadow-sm">
+        <div class="flex items-start gap-3">
+            <svg class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+            <div class="flex-1 min-w-0">
+                <h4 class="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">Possible Duplicate Active Student</h4>
+                <p id="duplicateWarningMessage" class="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-200"></p>
+                <ul id="duplicateWarningList" class="mt-2 space-y-1 text-xs font-mono font-bold text-amber-900 dark:text-amber-100"></ul>
+                <label for="confirmDuplicateCheckbox" class="mt-3 inline-flex items-center gap-2.5 cursor-pointer select-none">
+                    <input type="checkbox" id="confirmDuplicateCheckbox" name="confirm_duplicate" value="1" class="w-4 h-4 rounded border-amber-400 dark:border-amber-600 text-amber-600 focus:ring-amber-500">
+                    <span class="text-xs font-bold text-amber-900 dark:text-amber-100">Yes, this is a different student (e.g., twin) &mdash; allow duplicate entry</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
     <!-- Spacer to prevent content cut-off by the fixed footer -->
     <div class="h-16"></div>
 
@@ -1077,8 +1094,9 @@
             <button type="reset" class="btn-sm bg-gray-150 dark:bg-themeNavy/50 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-800 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all font-black uppercase tracking-wider !h-10 !px-8">Reset</button>
         </div>
         
-        <button type="submit" class="btn bg-gradient-to-r from-themeBlue to-themeGreen text-white border-none rounded-xl hover:-translate-y-0.5 hover:shadow-lg transition-all font-black uppercase tracking-widest !h-11 !px-16 w-full sm:w-auto">
-            Confirm Admission
+        <button id="confirmAdmissionBtn" type="submit" class="btn bg-gradient-to-r from-themeBlue to-themeGreen text-white border-none rounded-xl hover:-translate-y-0.5 hover:shadow-lg transition-all font-black uppercase tracking-widest !h-11 !px-16 w-full sm:w-auto inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none">
+            <svg id="confirmAdmissionSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+            <span id="confirmAdmissionBtnLabel">Confirm Admission</span>
         </button>
     </div>
 </form>
@@ -1318,7 +1336,42 @@
         }
     };
 
+    let isAdmissionSubmitting = false;
+
+    const resetDuplicateWarningUI = function() {
+        const banner = document.getElementById('duplicateWarningBanner');
+        const list = document.getElementById('duplicateWarningList');
+        const checkbox = document.getElementById('confirmDuplicateCheckbox');
+        if (banner) banner.classList.add('hidden');
+        if (list) list.textContent = '';
+        if (checkbox) checkbox.checked = false;
+    };
+
+    const setAdmissionSubmitState = function(busy, labelText) {
+        const btn = document.getElementById('confirmAdmissionBtn');
+        const label = document.getElementById('confirmAdmissionBtnLabel');
+        const spinner = document.getElementById('confirmAdmissionSpinner');
+        if (btn) btn.disabled = busy;
+        if (label) label.textContent = labelText;
+        if (spinner) spinner.classList.toggle('hidden', !busy);
+    };
+
+    const admissionFormEl = document.getElementById('admissionForm');
+    if (admissionFormEl) {
+        admissionFormEl.addEventListener('reset', function() {
+            resetDuplicateWarningUI();
+            const keyEl = document.getElementById('admissionIdempotencyKey');
+            if (keyEl && window.crypto && typeof window.crypto.randomUUID === 'function') {
+                keyEl.value = window.crypto.randomUUID();
+            }
+        });
+    }
+
     window.SaveStudent = async function() {
+        if (isAdmissionSubmitting) {
+            return;
+        }
+
         let formData = new FormData();
         
         const fields = [
@@ -1351,30 +1404,81 @@
             if(el) formData.append(f, el.value);
         });
 
+        const idempotencyEl = document.getElementById('admissionIdempotencyKey');
+        if (idempotencyEl && idempotencyEl.value.trim()) {
+            formData.append('idempotency_key', idempotencyEl.value.trim());
+        }
+
+        const confirmDuplicateEl = document.getElementById('confirmDuplicateCheckbox');
+        if (confirmDuplicateEl && confirmDuplicateEl.checked) {
+            formData.append('confirm_duplicate', '1');
+        }
+
         let photo = document.getElementById('photo').files[0];
         if(photo) formData.append('photo', photo);
 
         let documentFile = document.getElementById('document_file').files[0];
         if(documentFile) formData.append('document_file', documentFile);
 
-        try {
-            let btn = document.querySelector('button[type="submit"]');
-            btn.innerText = 'PROCESSING...';
-            btn.disabled = true;
+        let succeeded = false;
+        isAdmissionSubmitting = true;
+        setAdmissionSubmitState(true, 'PROCESSING...');
 
+        try {
             let res = await axios.post('/ajax/students', formData, {
                 headers: { ...getAuthHeaders().headers, 'Content-Type': 'multipart/form-data' }
             });
 
-            if (res.status === 201) {
-                await showAlert(`SUCCESS!\nIdentity: ${res.data.identity}`, "Success");
+            if (res.status === 201 || res.status === 200) {
+                succeeded = true;
+                resetDuplicateWarningUI();
+                setAdmissionSubmitState(true, 'REDIRECTING...');
+
+                let msg = res.data.idempotent_replay
+                    ? `Student admission was already saved!\nIdentity: ${res.data.identity}`
+                    : `SUCCESS!\nIdentity: ${res.data.identity}`;
+                if (res.data.warning) {
+                    msg += `\n\nNote: ${res.data.warning}`;
+                }
+
+                await showAlert(msg, "Success");
                 window.location.href = '/students';
             }
         } catch (err) {
-            showAlert(err.response?.data?.message || 'Check required fields or file sizes!', "Error");
+            const data = err.response?.data || {};
+
+            if (err.response?.status === 422 && data.duplicate_warning) {
+                const banner = document.getElementById('duplicateWarningBanner');
+                const messageEl = document.getElementById('duplicateWarningMessage');
+                const listEl = document.getElementById('duplicateWarningList');
+
+                if (messageEl) {
+                    messageEl.textContent = data.message || 'A matching active student already exists in this branch, session, and class.';
+                }
+                if (listEl) {
+                    listEl.textContent = '';
+                    const matches = Array.isArray(data.duplicates) ? data.duplicates : [];
+                    matches.forEach(item => {
+                        const li = document.createElement('li');
+                        const identity = item && item.student_identity ? String(item.student_identity) : 'N/A';
+                        const section = item && item.section_name ? String(item.section_name) : 'N/A';
+                        const roll = item && item.roll_number ? String(item.roll_number) : 'N/A';
+                        li.textContent = `• ID: ${identity} | Section: ${section} | Roll: ${roll}`;
+                        listEl.appendChild(li);
+                    });
+                }
+                if (banner) {
+                    banner.classList.remove('hidden');
+                    banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            } else {
+                showAlert(data.message || 'Check required fields or file sizes!', "Error");
+            }
         } finally {
-            document.querySelector('button[type="submit"]').innerText = 'Confirm Admission';
-            document.querySelector('button[type="submit"]').disabled = false;
+            if (!succeeded) {
+                isAdmissionSubmitting = false;
+                setAdmissionSubmitState(false, 'Confirm Admission');
+            }
         }
     };
 

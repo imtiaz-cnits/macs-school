@@ -379,6 +379,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
         // 4. Admin WITH valid percentage discount succeeds cleanly (10% on 3000.00 discountable = 300.00)
         $this->actingAs($this->adminUser);
         $adminRes = $this->postJson(route('students.store'), $this->validAdmissionPayload([
+            'student_name' => 'Admin Discount Student',
+            'guardian_mobile' => '01711000203',
             'roll_number' => '203',
             'admission_discount_type' => 'percentage',
             'admission_discount_value' => '10.00',
@@ -697,6 +699,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
         $this->createRawStudent($this->branchA, $this->classOne, $this->session2026, $prefix . '00545');
 
         $gapRes = $this->postJson(route('students.store'), $this->validAdmissionPayload([
+            'student_name' => 'Gap Resilience Student',
+            'guardian_mobile' => '01711000503',
             'roll_number' => '503',
             // omitted student_identity -> backend auto-generates
         ]));
@@ -705,6 +709,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
 
         // 3. Placeholder UI template triggers next monotonic serial 00547
         $placeholderRes = $this->postJson(route('students.store'), $this->validAdmissionPayload([
+            'student_name' => 'Placeholder Template Student',
+            'guardian_mobile' => '01711000504',
             'roll_number' => '504',
             'student_identity' => 'YYYY-MM-CLASS-XXXX',
         ]));
@@ -755,6 +761,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
         try {
             $retryPhoto = UploadedFile::fake()->image('collision_retry.jpg');
             $retryRes = $this->post(route('students.store'), $this->validAdmissionPayload([
+                'student_name' => 'Collision Retry Student',
+                'guardian_mobile' => '01711000602',
                 'roll_number' => '602',
                 'photo' => $retryPhoto,
             ]), ['Accept' => 'application/json']);
@@ -792,6 +800,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
             });
 
             $manualRaceRes = $this->postJson(route('students.store'), $this->validAdmissionPayload([
+                'student_name' => 'Manual Race Student',
+                'guardian_mobile' => '01711000603',
                 'roll_number' => '603',
                 'student_identity' => 'RACE-MANUAL-01',
             ]));
@@ -801,6 +811,8 @@ class AdmissionInvoiceGenerationTest extends TestCase
             $this->assertDatabaseMissing('students', ['roll_number' => '603']);
 
             $cardConstraintRes = $this->postJson(route('students.store'), $this->validAdmissionPayload([
+                'student_name' => 'Card Constraint Student',
+                'guardian_mobile' => '01711000604',
                 'roll_number' => '604',
             ]));
             $cardConstraintRes->assertStatus(500);

@@ -2,6 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdmissionInvoiceHeadAllocation;
+use App\Models\AdmissionPaymentHeadAllocation;
+use App\Models\FeeInvoice;
+use App\Models\FeePayment;
 use App\Models\SessionYear;
 use App\Models\Student;
 use App\Services\AdmissionInvoiceService;
@@ -11,10 +15,13 @@ use App\Services\StudentIdGeneratorService;
 use App\Services\StudentPhotoOptimizationService;
 use App\Services\Students\StudentCohortResolver;
 use App\Services\Students\StudentPromotionService;
+use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
@@ -468,6 +475,8 @@ class StudentController extends Controller
             'student_identity'      => 'nullable|string|max:255|unique:students,student_identity',
             'admission_discount_type'  => 'nullable|string|in:none,fixed,percentage',
             'admission_discount_value' => 'nullable|string|max:20',
+            'idempotency_key'          => 'nullable|string|max:100',
+            'confirm_duplicate'        => 'nullable|boolean',
         ]);
 
         // Pre-transaction & pre-upload Policy 1 check: Editor cannot supply Admission Discounts (403 / 422).
@@ -487,34 +496,80 @@ class StudentController extends Controller
             ], 422);
         }
 
-        // Handle media uploads outside the deadlock retry loop so retries stay pure & idempotent.
-        $photoOptimizer = app(StudentPhotoOptimizationService::class);
-        $uploadedFilesToCleanup = [];
-        $photoPath = null;
-        if ($request->hasFile('photo')) {
-            $photoPath = $photoOptimizer->storeOptimizedUploadedPhoto($request->file('photo'), 'student_photos');
-            $uploadedFilesToCleanup[] = $photoPath;
-        } else {
-            if ($request->gender === 'Male') {
-                $photoPath = 'img/boy.png';
-            } elseif ($request->gender === 'Female') {
-                $photoPath = 'img/girl.png';
-            } else {
-                $photoPath = 'img/default-student.png';
+        $actorUserId = (int) (Auth::id() ?? 1);
+        $rawIdempotencyKey = $request->filled('idempotency_key')
+            ? trim((string) $request->input('idempotency_key'))
+            : '';
+        $idempotencyScopedKey = $rawIdempotencyKey !== ''
+            ? $this->computeAdmissionIdempotencyScopedKey($actorUserId, $rawIdempotencyKey)
+            : null;
+        $inFlightLock = null;
+        $inFlightAcquired = false;
+
+        if ($idempotencyScopedKey !== null) {
+            $inFlightLock = Cache::lock('student_admission_inflight:' . $idempotencyScopedKey, 30);
+            try {
+                $inFlightAcquired = (bool) $inFlightLock->get();
+            } catch (Throwable) {
+                // If cache lock store is unavailable, advisory DB lock still serializes mutations below.
+                $inFlightAcquired = false;
+                $inFlightLock = null;
+            }
+
+            if ($inFlightLock !== null && !$inFlightAcquired) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'This admission submission is already being processed. Please wait a moment.',
+                ], 409);
             }
         }
 
-        $documentPath = null;
-        if ($request->hasFile('document_file')) {
-            $documentPath = $request->file('document_file')->store('student_documents', 'public');
-            $uploadedFilesToCleanup[] = $documentPath;
-        }
-
-        $isManualIdentity = $this->hasExplicitManualIdentity($request);
+        $uploadedFilesToCleanup = [];
         $hasIdentityLock = false;
-        $shouldUseIdentityLock = !$isManualIdentity && $this->shouldAcquireIdentityAdvisoryLock();
 
         try {
+            // Short-circuit committed idempotency replays BEFORE uploading files or running guards.
+            if ($rawIdempotencyKey !== '') {
+                $existingReplay = $this->findCommittedAdmissionIdempotencyPayload($actorUserId, $rawIdempotencyKey);
+                if ($existingReplay !== null) {
+                    return response()->json([
+                        'status'            => 'success',
+                        'identity'          => $existingReplay['identity'],
+                        'student_id'        => $existingReplay['student_id'] ?? null,
+                        'admission_invoice' => $existingReplay['admission_invoice'] ?? null,
+                        'idempotent_replay' => true,
+                        'message'           => 'Student admission was already processed.',
+                    ], 200);
+                }
+            }
+
+            // Handle media uploads outside the deadlock retry loop so retries stay pure & idempotent.
+            $photoOptimizer = app(StudentPhotoOptimizationService::class);
+            $photoPath = null;
+            if ($request->hasFile('photo')) {
+                $photoPath = $photoOptimizer->storeOptimizedUploadedPhoto($request->file('photo'), 'student_photos');
+                $uploadedFilesToCleanup[] = $photoPath;
+            } else {
+                if ($request->gender === 'Male') {
+                    $photoPath = 'img/boy.png';
+                } elseif ($request->gender === 'Female') {
+                    $photoPath = 'img/girl.png';
+                } else {
+                    $photoPath = 'img/default-student.png';
+                }
+            }
+
+            $documentPath = null;
+            if ($request->hasFile('document_file')) {
+                $documentPath = $request->file('document_file')->store('student_documents', 'public');
+                $uploadedFilesToCleanup[] = $documentPath;
+            }
+
+            $isManualIdentity = $this->hasExplicitManualIdentity($request);
+            $shouldUseIdentityLock = !$isManualIdentity && $this->shouldAcquireIdentityAdvisoryLock();
+            $targetStatus = (string) ($request->status ?? 'Active');
+            $confirmDuplicate = $request->boolean('confirm_duplicate');
+
             try {
                 if ($shouldUseIdentityLock) {
                     $hasIdentityLock = $this->acquireStudentIdentityLock();
@@ -527,15 +582,71 @@ class StudentController extends Controller
                     }
                 }
 
+                // Re-check idempotency replay inside advisory lock in case a sibling request committed while waiting.
+                if ($rawIdempotencyKey !== '') {
+                    $existingReplay = $this->findCommittedAdmissionIdempotencyPayload($actorUserId, $rawIdempotencyKey);
+                    if ($existingReplay !== null) {
+                        $this->cleanupUploadedFiles($uploadedFilesToCleanup);
+                        return response()->json([
+                            'status'            => 'success',
+                            'identity'          => $existingReplay['identity'],
+                            'student_id'        => $existingReplay['student_id'] ?? null,
+                            'admission_invoice' => $existingReplay['admission_invoice'] ?? null,
+                            'idempotent_replay' => true,
+                            'message'           => 'Student admission was already processed.',
+                        ], 200);
+                    }
+                }
+
+                // D1: Hard block duplicate Active roll inside (branch, session, class, section).
+                if ($targetStatus === 'Active' && trim((string) $request->roll_number) !== '') {
+                    $rollCollision = $this->findActiveRollCollision(
+                        (int) $request->branch_id,
+                        (int) $request->session_year_id,
+                        (int) $request->class_id,
+                        (int) $request->section_id,
+                        (string) $request->roll_number
+                    );
+                    if ($rollCollision !== null) {
+                        $rollLabel = trim((string) $request->roll_number);
+                        throw ValidationException::withMessages([
+                            'roll_number' => [
+                                "Roll {$rollLabel} is already assigned to an active student ({$rollCollision->student_identity}) in this branch, session, class, and section.",
+                            ],
+                        ]);
+                    }
+                }
+
+                // D2: Warn & require explicit override on matching Active (branch, session, class, normalized name, normalized mobile).
+                if ($targetStatus === 'Active' && !$confirmDuplicate) {
+                    $duplicates = $this->findActiveDuplicateStudents(
+                        (int) $request->branch_id,
+                        (int) $request->session_year_id,
+                        (int) $request->class_id,
+                        (string) $request->student_name,
+                        (string) $request->guardian_mobile
+                    );
+                    if (!empty($duplicates)) {
+                        $this->cleanupUploadedFiles($uploadedFilesToCleanup);
+                        return response()->json([
+                            'status'            => 'error',
+                            'success'           => false,
+                            'duplicate_warning' => true,
+                            'message'           => 'An active student with the same name and guardian mobile already exists in this branch, session, and class. Confirm below if this is a different student (e.g., twin).',
+                            'duplicates'        => $duplicates,
+                        ], 422);
+                    }
+                }
+
                 $maxIdentityAttempts = $isManualIdentity ? 1 : 5;
                 $collisionOffset = 0;
                 $txResult = null;
 
                 for ($identityAttempt = 1; $identityAttempt <= $maxIdentityAttempts; $identityAttempt++) {
                     try {
-                        /** @var array{0: string, 1: array<string, mixed>} $txResult */
+                        /** @var array{0: Student, 1: string, 2: array<string, mixed>} $txResult */
                         $txResult = app(FinancialTransactionRunner::class)->runWithDeadlockRetry(
-                            function () use ($request, $photoPath, $documentPath, $isManualIdentity, $collisionOffset): array {
+                            function () use ($request, $photoPath, $documentPath, $isManualIdentity, $collisionOffset, $actorUserId, $rawIdempotencyKey): array {
                                 $studentIdentity = $this->resolveStudentIdentityForStore(
                                     $request,
                                     $isManualIdentity,
@@ -592,7 +703,7 @@ class StudentController extends Controller
                                     'section_id'            => $request->section_id,
                                     'shift_id'              => $request->shift_id,
                                     'session_year_id'       => $request->session_year_id,
-                                    'user_id'               => Auth::id() ?? 1,
+                                    'user_id'               => $actorUserId,
                                 ]);
 
                                 // Atomically create multi-head Admission Invoice (or legacy FeeSetup fallback) inside the same outer transaction.
@@ -603,14 +714,23 @@ class StudentController extends Controller
                                         'discount_value' => $request->input('admission_discount_value', '0.00'),
                                         'fallback_to_legacy' => true,
                                     ],
-                                    Auth::id() ?? 1
+                                    $actorUserId
                                 );
 
                                 if (!$admFeeResult['success']) {
                                     throw new Exception("Student admission fee invoice generation failed: " . ($admFeeResult['message'] ?? 'Unknown error'));
                                 }
 
-                                return [$studentIdentity, $admFeeResult];
+                                // Commit idempotency mapping atomically with student + admission invoice creation only.
+                                if ($rawIdempotencyKey !== '' && Schema::hasTable('fee_idempotency_keys')) {
+                                    $this->recordCommittedAdmissionIdempotencyInDb($actorUserId, $rawIdempotencyKey, [
+                                        'student_id'        => (int) $student->id,
+                                        'identity'          => $studentIdentity,
+                                        'admission_invoice' => $admFeeResult['invoice']?->invoice_no ?? null,
+                                    ]);
+                                }
+
+                                return [$student, $studentIdentity, $admFeeResult];
                             }
                         );
 
@@ -638,20 +758,53 @@ class StudentController extends Controller
                 }
             }
 
-            [$studentIdentity, $admFeeResult] = $txResult;
+            [$admittedStudent, $studentIdentity, $admFeeResult] = $txResult;
 
-            // Strictly post-commit: evaluate scheduled annual/monthly fees for target session.
-            try {
-                app(FeeGenerationService::class)->evaluateAndGenerateForSession((int) $request->session_year_id, Auth::id());
-            } catch (Throwable $e) {
-                Log::warning("Fee generation evaluation after student admission failed: " . $e->getMessage());
+            // Cache fallback when fee_idempotency_keys table is unavailable.
+            if ($rawIdempotencyKey !== '' && !Schema::hasTable('fee_idempotency_keys')) {
+                Cache::put(
+                    'student_admission_idemp:' . $idempotencyScopedKey,
+                    [
+                        'student_id'        => (int) $admittedStudent->id,
+                        'identity'          => $studentIdentity,
+                        'admission_invoice' => $admFeeResult['invoice']?->invoice_no ?? null,
+                    ],
+                    now()->addHours(24)
+                );
             }
 
-            return response()->json([
+            // Strictly post-commit: generate remaining standalone invoices ONLY for this new student (avoids 30-42s full-session scan).
+            $postCommitWarning = null;
+            try {
+                $standaloneResult = app(FeeGenerationService::class)->generateForStudentSession(
+                    $admittedStudent,
+                    (int) $request->session_year_id,
+                    Auth::id()
+                );
+                if (!($standaloneResult['success'] ?? false)) {
+                    Log::warning(
+                        "Single-student fee generation after admission returned warning for student #{$admittedStudent->id}: "
+                        . ($standaloneResult['error'] ?? 'Unknown error')
+                    );
+                    $postCommitWarning = 'Student was admitted successfully, but remaining monthly/exam invoices could not be generated automatically. You can generate them from Fee Setup.';
+                }
+            } catch (Throwable $e) {
+                Log::warning("Single-student fee generation after student admission failed: " . $e->getMessage());
+                $postCommitWarning = 'Student was admitted successfully, but remaining monthly/exam invoices could not be generated automatically. You can generate them from Fee Setup.';
+            }
+
+            $responsePayload = [
                 'status'            => 'success',
+                'student_id'        => (int) $admittedStudent->id,
                 'identity'          => $studentIdentity,
                 'admission_invoice' => $admFeeResult['invoice']?->invoice_no ?? null,
-            ], 201);
+                'message'           => 'Student admitted successfully!',
+            ];
+            if ($postCommitWarning !== null) {
+                $responsePayload['warning'] = $postCommitWarning;
+            }
+
+            return response()->json($responsePayload, 201);
         } catch (AuthorizationException $e) {
             $this->cleanupUploadedFiles($uploadedFilesToCleanup);
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 403);
@@ -666,7 +819,207 @@ class StudentController extends Controller
             $this->cleanupUploadedFiles($uploadedFilesToCleanup);
             Log::error("Admission Error: " . $e->getMessage());
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 500);
+        } finally {
+            if ($inFlightAcquired && $inFlightLock !== null) {
+                try {
+                    $inFlightLock->release();
+                } catch (Throwable) {
+                }
+            }
         }
+    }
+
+    /**
+     * Normalize mobile numbers consistently (Bangla digits -> ASCII, digits only, strip leading 88 for 13-digit BD numbers).
+     */
+    private function normalizeMobileNumber(?string $raw): string
+    {
+        if ($raw === null) {
+            return '';
+        }
+
+        $banglaDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+        $asciiDigits = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+        $converted = str_replace($banglaDigits, $asciiDigits, $raw);
+        $digits = (string) preg_replace('/\D+/', '', $converted);
+
+        if (strlen($digits) === 13 && str_starts_with($digits, '880')) {
+            $digits = substr($digits, 2);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Normalize student names for duplicate comparison (trim, collapse whitespace, lowercase).
+     */
+    private function normalizeComparableName(?string $raw): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/', ' ', (string) $raw)));
+    }
+
+    /**
+     * D1: Locate any Active student holding the same roll inside (branch, session, class, section).
+     */
+    private function findActiveRollCollision(
+        int $branchId,
+        int $sessionYearId,
+        int $classId,
+        int $sectionId,
+        string $rollNumber,
+        ?int $excludeStudentId = null
+    ): ?Student {
+        $trimmedRoll = trim($rollNumber);
+        if ($trimmedRoll === '') {
+            return null;
+        }
+
+        $query = Student::query()
+            ->where('status', 'Active')
+            ->where('branch_id', $branchId)
+            ->where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->where('section_id', $sectionId)
+            ->whereRaw('TRIM(roll_number) = ?', [$trimmedRoll]);
+
+        if ($excludeStudentId !== null) {
+            $query->where('id', '!=', $excludeStudentId);
+        }
+
+        return $query->first(['id', 'student_identity', 'roll_number']);
+    }
+
+    /**
+     * D2: Locate Active students in the same (branch, session, class) sharing normalized name and normalized guardian mobile.
+     *
+     * @return array<int, array{student_identity: string, section_name: string, roll_number: string}>
+     */
+    private function findActiveDuplicateStudents(
+        int $branchId,
+        int $sessionYearId,
+        int $classId,
+        string $studentName,
+        string $guardianMobile
+    ): array {
+        $targetName = $this->normalizeComparableName($studentName);
+        $targetMobile = $this->normalizeMobileNumber($guardianMobile);
+
+        if ($targetName === '' || $targetMobile === '') {
+            return [];
+        }
+
+        $candidates = Student::query()
+            ->with('section:id,section_name')
+            ->where('status', 'Active')
+            ->where('branch_id', $branchId)
+            ->where('session_year_id', $sessionYearId)
+            ->where('class_id', $classId)
+            ->get(['id', 'student_identity', 'student_name', 'section_id', 'roll_number', 'guardian_mobile']);
+
+        $matches = [];
+        foreach ($candidates as $candidate) {
+            if (
+                $this->normalizeComparableName($candidate->student_name) === $targetName
+                && $this->normalizeMobileNumber($candidate->guardian_mobile) === $targetMobile
+            ) {
+                $matches[] = [
+                    'student_identity' => (string) $candidate->student_identity,
+                    'section_name'     => (string) ($candidate->section?->section_name ?? 'N/A'),
+                    'roll_number'      => (string) ($candidate->roll_number ?? 'N/A'),
+                ];
+            }
+        }
+
+        return $matches;
+    }
+
+    private function computeAdmissionIdempotencyScopedKey(int $actorUserId, string $rawKey): string
+    {
+        return hash('sha256', 'student_admission|' . $actorUserId . '|admission_form|' . $rawKey);
+    }
+
+    /**
+     * @return array{student_id: int|null, identity: string, admission_invoice: string|null}|null
+     */
+    private function findCommittedAdmissionIdempotencyPayload(int $actorUserId, string $rawKey): ?array
+    {
+        $scopedKey = $this->computeAdmissionIdempotencyScopedKey($actorUserId, $rawKey);
+
+        if (Schema::hasTable('fee_idempotency_keys')) {
+            $row = DB::table('fee_idempotency_keys')
+                ->where('scoped_key', $scopedKey)
+                ->where('operation', 'student_admission')
+                ->first(['metadata_json', 'expires_at']);
+
+            if ($row && Carbon::parse((string) $row->expires_at)->gt(now())) {
+                $decoded = json_decode((string) ($row->metadata_json ?? ''), true);
+                if (is_array($decoded) && !empty($decoded['identity'])) {
+                    return [
+                        'student_id'        => isset($decoded['student_id']) ? (int) $decoded['student_id'] : null,
+                        'identity'          => (string) $decoded['identity'],
+                        'admission_invoice' => $decoded['admission_invoice'] ?? null,
+                    ];
+                }
+            }
+
+            return null;
+        }
+
+        $cached = Cache::get('student_admission_idemp:' . $scopedKey);
+        if (is_array($cached) && !empty($cached['identity'])) {
+            return [
+                'student_id'        => isset($cached['student_id']) ? (int) $cached['student_id'] : null,
+                'identity'          => (string) $cached['identity'],
+                'admission_invoice' => $cached['admission_invoice'] ?? null,
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{student_id: int, identity: string, admission_invoice: string|null}  $payload
+     */
+    private function recordCommittedAdmissionIdempotencyInDb(int $actorUserId, string $rawKey, array $payload): void
+    {
+        $scopedKey = $this->computeAdmissionIdempotencyScopedKey($actorUserId, $rawKey);
+        $now = now();
+        $nowStr = $now->toDateTimeString();
+        $expiresAtStr = $now->copy()->addHours(24)->toDateTimeString();
+        $targetScope = 'student:' . $payload['student_id'];
+        $metadataJson = json_encode($payload);
+
+        $existing = DB::table('fee_idempotency_keys')
+            ->where('scoped_key', $scopedKey)
+            ->lockForUpdate()
+            ->first(['id']);
+
+        if ($existing) {
+            DB::table('fee_idempotency_keys')
+                ->where('id', $existing->id)
+                ->update([
+                    'operation'       => 'student_admission',
+                    'actor_user_id'   => $actorUserId,
+                    'target_scope'    => $targetScope,
+                    'idempotency_key' => $rawKey,
+                    'metadata_json'   => $metadataJson,
+                    'expires_at'      => $expiresAtStr,
+                    'updated_at'      => $nowStr,
+                ]);
+            return;
+        }
+
+        DB::table('fee_idempotency_keys')->insert([
+            'scoped_key'      => $scopedKey,
+            'operation'       => 'student_admission',
+            'actor_user_id'   => $actorUserId,
+            'target_scope'    => $targetScope,
+            'idempotency_key' => $rawKey,
+            'metadata_json'   => $metadataJson,
+            'expires_at'      => $expiresAtStr,
+            'created_at'      => $nowStr,
+            'updated_at'      => $nowStr,
+        ]);
     }
 
     /**
@@ -1222,6 +1575,33 @@ class StudentController extends Controller
         try {
             $student = Student::findOrFail($id);
 
+            // D1: Hard block duplicate Active roll inside (branch, session, class, section) BEFORE writing media files.
+            $targetStatus = (string) ($student->status ?? 'Active');
+            $targetBranchId = $request->filled('branch_id') ? (int) $request->branch_id : (int) $student->branch_id;
+            $targetSessionId = $request->filled('session_year_id') ? (int) $request->session_year_id : (int) $student->session_year_id;
+            $targetClassId = $request->filled('class_id') ? (int) $request->class_id : (int) $student->class_id;
+            $targetSectionId = $request->filled('section_id') ? (int) $request->section_id : (int) $student->section_id;
+            $targetRoll = $request->has('roll_number') ? (string) $request->roll_number : (string) $student->roll_number;
+
+            if ($targetStatus === 'Active' && trim($targetRoll) !== '') {
+                $rollCollision = $this->findActiveRollCollision(
+                    $targetBranchId,
+                    $targetSessionId,
+                    $targetClassId,
+                    $targetSectionId,
+                    $targetRoll,
+                    (int) $student->id
+                );
+                if ($rollCollision !== null) {
+                    $rollLabel = trim($targetRoll);
+                    throw ValidationException::withMessages([
+                        'roll_number' => [
+                            "Roll {$rollLabel} is already assigned to an active student ({$rollCollision->student_identity}) in this branch, session, class, and section.",
+                        ],
+                    ]);
+                }
+            }
+
             $defaultPhotos = ['img/boy.png', 'img/girl.png', 'img/default-student.png'];
             $oldPhotoPath = $student->getRawOriginal('photo');
             $photoPath = $oldPhotoPath;
@@ -1283,6 +1663,21 @@ class StudentController extends Controller
             }
 
             return response()->json(['status' => 'success', 'message' => 'Student updated successfully!'], 200);
+        } catch (ModelNotFoundException $e) {
+            return response()->json(['status' => 'error', 'message' => 'Student not found.'], 404);
+        } catch (ValidationException $e) {
+            if ($newPhotoPath !== null) {
+                $photoOptimizer->deleteReplacedPhoto($newPhotoPath);
+            }
+            if ($newDocumentPath !== null && Storage::disk('public')->exists($newDocumentPath)) {
+                Storage::disk('public')->delete($newDocumentPath);
+            }
+
+            return response()->json([
+                'status'  => 'error',
+                'message' => $e->getMessage(),
+                'errors'  => $e->errors(),
+            ], 422);
         } catch (Exception $e) {
             if ($newPhotoPath !== null) {
                 $photoOptimizer->deleteReplacedPhoto($newPhotoPath);
@@ -1302,19 +1697,62 @@ class StudentController extends Controller
     public function destroy($id): JsonResponse
     {
         try {
-            $student = Student::findOrFail($id);
-            
-            $rawPhoto = $student->getRawOriginal('photo');
-            app(StudentPhotoOptimizationService::class)->deleteReplacedPhoto($rawPhoto);
+            $blockedMessage = null;
+            $rawPhoto = null;
+            $rawDoc = null;
 
-            $rawDoc = $student->getRawOriginal('document_file');
+            DB::transaction(function () use ($id, &$blockedMessage, &$rawPhoto, &$rawDoc): void {
+                $student = Student::where('id', $id)->lockForUpdate()->firstOrFail();
+
+                $invoices = FeeInvoice::where('student_id', $student->id)
+                    ->orderBy('id', 'asc')
+                    ->lockForUpdate()
+                    ->get(['id', 'paid_amount']);
+                $invoiceIds = $invoices->pluck('id')->all();
+
+                $hasFeePayments = FeePayment::where('student_id', $student->id)->exists()
+                    || (!empty($invoiceIds) && FeePayment::whereIn('fee_invoice_id', $invoiceIds)->exists());
+                $hasPaymentHeadAllocations = Schema::hasTable('admission_payment_head_allocations')
+                    && AdmissionPaymentHeadAllocation::where('student_id', $student->id)->exists();
+                $hasPaidInvoice = $invoices->contains(
+                    static fn (FeeInvoice $inv): bool => bccomp(number_format((float) $inv->paid_amount, 2, '.', ''), '0.00', 2) > 0
+                );
+
+                if ($hasFeePayments || $hasPaymentHeadAllocations || $hasPaidInvoice) {
+                    $blockedMessage = 'Cannot delete this student because payment records exist. Use Discontinuation instead to preserve financial audit integrity.';
+                    return;
+                }
+
+                $rawPhoto = $student->getRawOriginal('photo');
+                $rawDoc = $student->getRawOriginal('document_file');
+
+                // Remove unpaid multi-head allocations BEFORE deleting fee_invoices (satisfies fk_aiha_invoice_composite ON DELETE RESTRICT).
+                if (Schema::hasTable('admission_invoice_head_allocations')) {
+                    AdmissionInvoiceHeadAllocation::where('student_id', $student->id)->delete();
+                    if (!empty($invoiceIds)) {
+                        AdmissionInvoiceHeadAllocation::whereIn('fee_invoice_id', $invoiceIds)->delete();
+                    }
+                }
+
+                FeeInvoice::where('student_id', $student->id)->delete();
+                $student->delete();
+            });
+
+            if ($blockedMessage !== null) {
+                return response()->json(['status' => 'error', 'message' => $blockedMessage], 422);
+            }
+
+            // Delete uploaded media files strictly AFTER DB transaction commits (img/* placeholders stay protected).
+            app(StudentPhotoOptimizationService::class)->deleteReplacedPhoto($rawPhoto);
             if ($rawDoc && Storage::disk('public')->exists($rawDoc)) {
                 Storage::disk('public')->delete($rawDoc);
             }
-            
-            $student->delete();
+
             return response()->json(['status' => 'success', 'message' => 'Student deleted successfully!'], 200);
-        } catch (Exception $e) {
+        } catch (ModelNotFoundException $e) {
+            return response()->json(['status' => 'error', 'message' => 'Student not found.'], 404);
+        } catch (Throwable $e) {
+            Log::error('Student Delete Error: ' . $e->getMessage());
             return response()->json(['status' => 'error', 'message' => 'Delete Failed!'], 500);
         }
     }
