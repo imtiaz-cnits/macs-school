@@ -189,10 +189,13 @@ class ResultController extends Controller
         $publishDateFormatted = $this->formatPublishDate($request->input('publish_date'));
 
         if ($request->filled('student_identity')) {
-            // SINGLE STUDENT MODE (strictly branch-scoped per Option 1A)
-            $student = $this->findStudent($request);
+            // SINGLE STUDENT MODE (strictly branch/session/class-scoped; never matches DB PK `students.id`)
+            $lookup = $this->resolveStudentForMarksheet($request);
+            $student = $lookup['student'];
             if (!$student) {
-                return back()->withErrors(['error' => 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
+                return back()
+                    ->withInput()
+                    ->withErrors(['error' => $lookup['error'] ?? 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
             }
 
             if (!$student->relationLoaded('branch') || !$student->branch) {
@@ -371,10 +374,13 @@ class ResultController extends Controller
         $signatureSrc = $this->getSignatureBase64();
 
         if ($request->filled('student_identity')) {
-            // SINGLE STUDENT MODE (strictly branch-scoped per Option 1A)
-            $student = $this->findStudent($request);
+            // SINGLE STUDENT MODE (strictly branch/session/class-scoped; never matches DB PK `students.id`)
+            $lookup = $this->resolveStudentForMarksheet($request);
+            $student = $lookup['student'];
             if (!$student) {
-                return back()->withErrors(['error' => 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
+                return back()
+                    ->withInput()
+                    ->withErrors(['error' => $lookup['error'] ?? 'Student not found in the selected branch. Please verify the Branch, Student ID, or Roll number!']);
             }
 
             if (!$student->relationLoaded('branch') || !$student->branch) {
@@ -602,35 +608,86 @@ class ResultController extends Controller
     }
 
     /**
-     * Locate student by ID, Identity, or Class + Roll (strictly scoped to branch_id per Option 1A)
+     * Locate student by exact `student_identity` or cohort `Class + Roll` (never by DB PK `students.id`).
      */
-    protected function findStudent(Request $request)
+    protected function findStudent(Request $request): ?Student
+    {
+        return $this->resolveStudentForMarksheet($request)['student'];
+    }
+
+    /**
+     * Resolve a single student for Marksheet Hub (`Single Exam` and `Combined 3-Terms`),
+     * returning explicit error messaging on mismatch, missing Class for Roll search, or multi-section ambiguity.
+     *
+     * @return array{student: ?Student, error: ?string}
+     */
+    protected function resolveStudentForMarksheet(Request $request): array
     {
         $resolver = app(StudentCohortResolver::class);
         $rawIdentifier = trim((string) $request->student_identity);
+        if ($rawIdentifier === '') {
+            return [
+                'student' => null,
+                'error'   => 'Please provide a Student ID or Roll number.',
+            ];
+        }
+
+        $normalizedUpper = strtoupper($rawIdentifier);
         $sessionYearId = $request->filled('session_year_id') ? (int) $request->input('session_year_id') : null;
         $branchId = $request->filled('branch_id') ? (int) $request->input('branch_id') : null;
         $classId = $request->filled('class_id') ? (int) $request->input('class_id') : null;
         $sectionId = ($request->filled('section_id') && $request->section_id !== 'all') ? (int) $request->input('section_id') : null;
 
-        // 1. Direct lookup by student_identity or DB id strictly inside branch_id
+        // Pass 1: Exact `student_identity` match (branch-scoped, case-insensitive, trimmed; never matches DB PK `students.id`)
         $direct = Student::with(['schoolClass', 'branch', 'section', 'shift', 'sessionYear'])
             ->when($branchId !== null && $branchId > 0, static fn ($q) => $q->where('branch_id', $branchId))
-            ->where(static function ($q) use ($rawIdentifier): void {
-                $q->where('student_identity', $rawIdentifier);
-                if (ctype_digit($rawIdentifier)) {
-                    $q->orWhere('id', (int) $rawIdentifier);
-                }
-            })
+            ->whereRaw('UPPER(TRIM(student_identity)) = ?', [$normalizedUpper])
             ->first();
 
         if ($direct instanceof Student) {
-            return $sessionYearId !== null
-                ? $resolver->resolveForStudentSession($direct, $sessionYearId, $classId)
-                : $direct;
+            if ($sessionYearId !== null) {
+                $resolved = $resolver->resolveForStudentSession($direct, $sessionYearId, $classId, true);
+                if (!$resolved instanceof Student) {
+                    return [
+                        'student' => null,
+                        'error'   => "Student ID '{$rawIdentifier}' does not belong to the selected Academic Session and Class. Please verify the filters or select the matching Class.",
+                    ];
+                }
+            } else {
+                if ($classId !== null && $classId > 0 && (int) $direct->class_id !== $classId) {
+                    return [
+                        'student' => null,
+                        'error'   => "Student ID '{$rawIdentifier}' does not belong to the selected Class.",
+                    ];
+                }
+                $resolved = $direct;
+            }
+
+            if ($branchId !== null && $branchId > 0 && (int) $resolved->branch_id !== $branchId) {
+                return [
+                    'student' => null,
+                    'error'   => "Student ID '{$rawIdentifier}' does not belong to the selected Branch for this session.",
+                ];
+            }
+
+            if ($sectionId !== null && $sectionId > 0 && (int) $resolved->section_id !== $sectionId) {
+                return [
+                    'student' => null,
+                    'error'   => "Student ID '{$rawIdentifier}' does not belong to the selected Section in this session and class.",
+                ];
+            }
+
+            return ['student' => $resolved, 'error' => null];
         }
 
-        // 2. Fallback lookup across current + promoted history strictly inside (session, branch)
+        // Pass 2: Cohort Roll match (runs only when Pass 1 found no exact `student_identity`)
+        if ($classId === null || $classId <= 0) {
+            return [
+                'student' => null,
+                'error'   => 'Please select a Class when searching by Roll number (or enter the full Student ID).',
+            ];
+        }
+
         if ($sessionYearId !== null && $branchId !== null && $branchId > 0) {
             $cohort = $resolver->forCohort(
                 $sessionYearId,
@@ -642,21 +699,54 @@ class ResultController extends Controller
                 ['schoolClass', 'branch', 'section', 'shift', 'sessionYear']
             );
 
+            // Edge case: exact `student_identity` matched via historical branch override
             $byIdentity = $cohort->first(
-                static fn (Student $s): bool => trim((string) $s->student_identity) === $rawIdentifier
+                static fn (Student $s): bool => strtoupper(trim((string) $s->student_identity)) === $normalizedUpper
             );
             if ($byIdentity instanceof Student) {
-                return $byIdentity;
+                return ['student' => $byIdentity, 'error' => null];
             }
 
-            if ($classId !== null) {
-                return $cohort->first(
-                    static fn (Student $s): bool => trim((string) $s->roll_number) === $rawIdentifier
-                );
+            $rollMatches = $cohort->filter(static function (Student $s) use ($rawIdentifier): bool {
+                $roll = trim((string) ($s->roll_number ?? ''));
+                if ($roll === '') {
+                    return false;
+                }
+                if ($roll === $rawIdentifier) {
+                    return true;
+                }
+                if (ctype_digit($roll) && ctype_digit($rawIdentifier)) {
+                    $normRoll = ltrim($roll, '0') ?: '0';
+                    $normInput = ltrim($rawIdentifier, '0') ?: '0';
+
+                    return $normRoll === $normInput;
+                }
+
+                return false;
+            })->values();
+
+            if ($rollMatches->count() > 1) {
+                $sectionsList = $rollMatches
+                    ->map(static fn (Student $s): string => trim((string) ($s->section?->section_name ?? 'Unknown Section')))
+                    ->unique()
+                    ->values()
+                    ->implode(', ');
+
+                return [
+                    'student' => null,
+                    'error'   => "Multiple students share Roll {$rawIdentifier} in this class ({$sectionsList}). Please select a Section or enter the full Student ID.",
+                ];
+            }
+
+            if ($rollMatches->count() === 1) {
+                return ['student' => $rollMatches->first(), 'error' => null];
             }
         }
 
-        return null;
+        return [
+            'student' => null,
+            'error'   => 'Student not found in the selected branch, session, and class. Please verify the Branch, Academic Session, Class, Student ID, or Roll number!',
+        ];
     }
 
     /**

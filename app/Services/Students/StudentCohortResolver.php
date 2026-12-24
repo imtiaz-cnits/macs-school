@@ -234,21 +234,32 @@ class StudentCohortResolver
     /**
      * Resolve a single student's in-memory snapshot for a specific academic session.
      * Never mutates the database row.
+     *
+     * When `$strictMatch` is true, returns `null` if neither `student_academic_histories`
+     * nor live `students` matches `($sessionYearId, $classId)`. History rows with
+     * `branch_id = NULL` inherit `$student->branch_id` inside `applyHistoricalProjection()`.
      */
-    public function resolveForStudentSession(Student $student, int $sessionYearId, ?int $classId = null): Student
-    {
+    public function resolveForStudentSession(
+        Student $student,
+        int $sessionYearId,
+        ?int $classId = null,
+        bool $strictMatch = false
+    ): ?Student {
         $student->loadMissing(['branch', 'schoolClass', 'section', 'shift', 'sessionYear']);
 
-        if ((int) $student->session_year_id === $sessionYearId
-            && ($classId === null || (int) $student->class_id === $classId)) {
-            $copy = clone $student;
-            $copy->setAttribute('is_historical', false);
-            $copy->setAttribute('historical_status', null);
-            $copy->setAttribute('promoted_to_label', null);
+        if (!$strictMatch) {
+            if ((int) $student->session_year_id === $sessionYearId
+                && ($classId === null || (int) $student->class_id === $classId)) {
+                $copy = clone $student;
+                $copy->setAttribute('is_historical', false);
+                $copy->setAttribute('historical_status', null);
+                $copy->setAttribute('promoted_to_label', null);
 
-            return $copy;
+                return $copy;
+            }
         }
 
+        // Check `student_academic_histories` first for the requested session/class.
         $history = StudentAcademicHistory::query()
             ->where('student_id', $student->id)
             ->where('session_year_id', $sessionYearId)
@@ -257,6 +268,20 @@ class StudentCohortResolver
             ->first();
 
         if (!$history instanceof StudentAcademicHistory) {
+            if ($strictMatch) {
+                if ((int) $student->session_year_id === $sessionYearId
+                    && ($classId === null || (int) $student->class_id === $classId)) {
+                    $copy = clone $student;
+                    $copy->setAttribute('is_historical', false);
+                    $copy->setAttribute('historical_status', null);
+                    $copy->setAttribute('promoted_to_label', null);
+
+                    return $copy;
+                }
+
+                return null;
+            }
+
             $copy = clone $student;
             $copy->setAttribute('is_historical', false);
             $copy->setAttribute('historical_status', null);
