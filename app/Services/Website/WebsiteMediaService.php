@@ -3,6 +3,7 @@
 namespace App\Services\Website;
 
 use App\Models\Website\WebEvent;
+use App\Models\Website\WebEventMedia;
 use App\Models\Website\WebNotice;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +20,19 @@ class WebsiteMediaService
         self::BUCKET_EVENTS,
     ];
 
+    /** @var list<string> */
+    public const EVENT_IMAGE_MIMES = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+    ];
+
+    /** @var list<string> */
+    public const EVENT_VIDEO_MIMES = [
+        'video/mp4',
+        'video/webm',
+    ];
+
     /** @var array<string, array<string, string>> */
     private const BUCKET_MIME_MAP = [
         self::BUCKET_NOTICES => [
@@ -28,14 +42,31 @@ class WebsiteMediaService
             'image/jpeg' => 'jpg',
             'image/png'  => 'png',
             'image/webp' => 'webp',
+            'video/mp4'  => 'mp4',
+            'video/webm' => 'webm',
         ],
     ];
 
     /** @var array<string, int> */
     private const BUCKET_MAX_BYTES = [
-        self::BUCKET_NOTICES => 10 * 1024 * 1024, // 10 MB
-        self::BUCKET_EVENTS  => 5 * 1024 * 1024,  // 5 MB
+        self::BUCKET_NOTICES => 10 * 1024 * 1024,  // 10 MB
+        self::BUCKET_EVENTS  => 200 * 1024 * 1024, // 200 MB (videos); images capped at 5 MB below
     ];
+
+    /** @var array<string, int> */
+    private const MIME_MAX_BYTES = [
+        'application/pdf' => 10 * 1024 * 1024,  // 10 MB
+        'image/jpeg'      => 5 * 1024 * 1024,   // 5 MB
+        'image/png'       => 5 * 1024 * 1024,   // 5 MB
+        'image/webp'      => 5 * 1024 * 1024,   // 5 MB
+        'video/mp4'       => 200 * 1024 * 1024, // 200 MB
+        'video/webm'      => 200 * 1024 * 1024, // 200 MB
+    ];
+
+    public function isVideoMime(string $mimeType): bool
+    {
+        return str_starts_with(strtolower($mimeType), 'video/');
+    }
 
     public function disk(): string
     {
@@ -51,9 +82,10 @@ class WebsiteMediaService
      * Store an uploaded file under `website/{bucket}/{YYYY-MM}/{contentHash}.{ext}`
      * after strict bucket, size, MIME, and magic-byte validation.
      *
+     * @param  list<string>|null  $allowedMimes  Optional subset of MIME types allowed for this upload field
      * @return array{path: string, media_key: string, original_name: string, size_bytes: int, mime_type: string}
      */
-    public function store(UploadedFile $file, string $bucket): array
+    public function store(UploadedFile $file, string $bucket, ?array $allowedMimes = null): array
     {
         if (!in_array($bucket, self::ALLOWED_BUCKETS, true)) {
             throw new InvalidArgumentException('Unsupported website media bucket.');
@@ -64,15 +96,20 @@ class WebsiteMediaService
             throw new InvalidArgumentException('Uploaded file could not be read.');
         }
 
-        $sizeBytes = (int) ($file->getSize() ?: filesize($realPath));
-        $maxBytes = self::BUCKET_MAX_BYTES[$bucket];
-        if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
-            throw new InvalidArgumentException('Uploaded file exceeds allowed size limit.');
-        }
-
         $mimeType = $this->detectValidatedMime($realPath, $bucket);
         if ($mimeType === null) {
             throw new InvalidArgumentException('Uploaded file type is not permitted for this section.');
+        }
+
+        if ($allowedMimes !== null && !in_array($mimeType, $allowedMimes, true)) {
+            throw new InvalidArgumentException('Uploaded file format does not match the selected media type.');
+        }
+
+        $sizeBytes = (int) ($file->getSize() ?: filesize($realPath));
+        $maxBytes = self::MIME_MAX_BYTES[$mimeType] ?? self::BUCKET_MAX_BYTES[$bucket];
+        if ($sizeBytes <= 0 || $sizeBytes > $maxBytes) {
+            $maxMb = (int) round($maxBytes / (1024 * 1024));
+            throw new InvalidArgumentException("Uploaded file exceeds the allowed {$maxMb} MB size limit.");
         }
 
         $extension = self::BUCKET_MIME_MAP[$bucket][$mimeType];
@@ -189,7 +226,10 @@ class WebsiteMediaService
         }
 
         $stillUsed = WebNotice::where('attachment_path', $storedPath)->exists()
-            || WebEvent::where('banner_path', $storedPath)->exists();
+            || WebEvent::where('banner_path', $storedPath)->exists()
+            || WebEventMedia::where('file_path', $storedPath)
+                ->orWhere('thumbnail_path', $storedPath)
+                ->exists();
 
         if ($stillUsed) {
             return;
@@ -266,6 +306,10 @@ class WebsiteMediaService
             $magicMime = 'image/png';
         } elseif (strlen($header) >= 12 && substr($header, 0, 4) === 'RIFF' && substr($header, 8, 4) === 'WEBP') {
             $magicMime = 'image/webp';
+        } elseif (strlen($header) >= 12 && substr($header, 4, 4) === 'ftyp') {
+            $magicMime = 'video/mp4';
+        } elseif (strlen($header) >= 4 && substr($header, 0, 4) === "\x1A\x45\xDF\xA3") {
+            $magicMime = 'video/webm';
         }
 
         if ($magicMime === null || !array_key_exists($magicMime, $allowed)) {
@@ -278,7 +322,13 @@ class WebsiteMediaService
                 $detected = (string) finfo_file($finfo, $absolutePath);
                 finfo_close($finfo);
 
-                if ($detected !== '' && $detected !== 'application/octet-stream' && $detected !== $magicMime) {
+                $compatibleMimes = match ($magicMime) {
+                    'video/mp4'  => ['video/mp4', 'application/mp4', 'video/x-m4v', 'application/octet-stream'],
+                    'video/webm' => ['video/webm', 'video/x-matroska', 'application/octet-stream'],
+                    default      => [$magicMime, 'application/octet-stream'],
+                };
+
+                if ($detected !== '' && !in_array($detected, $compatibleMimes, true)) {
                     return null;
                 }
             }

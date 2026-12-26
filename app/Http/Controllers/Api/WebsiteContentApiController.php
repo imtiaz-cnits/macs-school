@@ -63,6 +63,7 @@ class WebsiteContentApiController extends Controller
     {
         $query = WebEvent::query()
             ->published()
+            ->with('media')
             ->orderBy('sort_order')
             ->orderByDesc('event_date')
             ->orderByDesc('id');
@@ -108,11 +109,19 @@ class WebsiteContentApiController extends Controller
             ? 'inline; filename="' . $resolved['filename'] . '"'
             : 'inline';
 
-        return $disk->response($resolved['storage_path'], $resolved['filename'], [
+        $headers = [
             'Content-Type'           => $resolved['mime_type'],
             'Content-Disposition'    => $disposition,
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control'          => 'public, max-age=31536000, immutable',
-        ]);
+            'Accept-Ranges'          => 'bytes',
+        ];
+
+        $fullPath = $disk->path($resolved['storage_path']);
+        if (is_file($fullPath)) {
+            return response()->file($fullPath, $headers);
+        }
+
+        return $disk->response($resolved['storage_path'], $resolved['filename'], $headers);
     }
 }

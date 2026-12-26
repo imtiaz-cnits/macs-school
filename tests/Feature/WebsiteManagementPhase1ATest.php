@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Models\UserActivityLog;
 use App\Models\Website\WebEvent;
+use App\Models\Website\WebEventMedia;
 use App\Models\Website\WebNotice;
 use Database\Seeders\RbacCatalogSeeder;
 use Database\Seeders\WebsiteRbacSeeder;
@@ -106,6 +107,14 @@ class WebsiteManagementPhase1ATest extends TestCase
         );
 
         return UploadedFile::fake()->createWithContent($filename, (string) $pngBytes);
+    }
+
+    private function createFakeMp4(string $filename = 'highlight.mp4'): UploadedFile
+    {
+        // Minimal valid ISO BMFF MP4 header (`ftypisom`) + payload bytes
+        $mp4Bytes = "\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" . str_repeat("\x00", 64);
+
+        return UploadedFile::fake()->createWithContent($filename, $mp4Bytes);
     }
 
     public function test_api_rejects_missing_invalid_expired_bad_signature_and_replayed_requests_with_json_only(): void
@@ -535,5 +544,132 @@ class WebsiteManagementPhase1ATest extends TestCase
                 ->where('subject_id', $event->id)
                 ->exists()
         );
+    }
+
+    public function test_event_multi_image_and_video_gallery_slides_publish_stream_with_range_and_cleanup(): void
+    {
+        (new RbacCatalogSeeder())->run();
+        Storage::fake('public');
+
+        $admin = $this->createUserWithRole('admin', 'admin.gallery@macs.test');
+
+        Http::fake([
+            self::TEST_REVALIDATE_URL => Http::response(['revalidated' => true], 200),
+        ]);
+
+        $photo1 = $this->createFakePng('slide-1.png');
+        $video1 = $this->createFakeMp4('highlight.mp4');
+        $poster1 = $this->createFakePng('poster-1.png');
+
+        // 1. Create published event with 3 mixed slides (Photo + Uploaded MP4 w/ Poster + YouTube URL)
+        $resCreate = $this->actingAs($admin)->post(route('website.events.store'), [
+            'event_date'              => '2026-12-26',
+            'event_time'              => '10:30 AM',
+            'tag_bn'                  => 'বিজ্ঞান অলিম্পিয়াড',
+            'tag_en'                  => 'Science Olympiad',
+            'tag_tone'                => 'emerald',
+            'date_box_tone'           => 'emerald',
+            'title_bn'                => 'বিজ্ঞান অলিম্পিয়াড ২০২৬',
+            'title_en'                => 'Science Olympiad 2026',
+            'subtitle_bn'             => 'পুরস্কার বিতরণী অনুষ্ঠান',
+            'subtitle_en'             => 'Prize distribution ceremony',
+            'location_bn'             => 'ম্যাকস অডিটোরিয়াম, জালালপুর',
+            'location_en'             => 'MACS Auditorium, Jalalpur',
+            'modal_body_bn'           => 'বিস্তারিত বিবরণ বাংলায়।',
+            'modal_body_en'           => 'Detailed description in English.',
+            'show_in_gallery'         => 1,
+            'sort_order'              => 1,
+            'status'                  => 'published',
+            'gallery_items_submitted' => 1,
+            'gallery_items'           => [
+                [
+                    'media_type'     => 'photo',
+                    'file'           => $photo1,
+                    'title_bn'       => 'প্রথম স্লাইড ছবি',
+                    'title_en'       => 'First Slide Photo',
+                    'sort_order'     => 0,
+                ],
+                [
+                    'media_type'     => 'video',
+                    'file'           => $video1,
+                    'thumbnail'      => $poster1,
+                    'duration'       => '02:45',
+                    'sort_order'     => 1,
+                ],
+                [
+                    'media_type'     => 'video',
+                    'video_url'      => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                    'duration'       => '03:15',
+                    'sort_order'     => 2,
+                ],
+            ],
+        ]);
+
+        $resCreate->assertRedirect(route('website.events.index'));
+
+        $event = WebEvent::with('media')->where('slug', 'science-olympiad-2026')->firstOrFail();
+        $this->assertTrue($event->show_in_gallery);
+        $this->assertSame('10:30 AM', $event->event_time);
+        $this->assertCount(3, $event->media);
+
+        $firstPhoto = $event->media[0];
+        $secondVideo = $event->media[1];
+        $thirdYoutube = $event->media[2];
+
+        $this->assertSame(WebEventMedia::TYPE_PHOTO, $firstPhoto->media_type);
+        $this->assertNotNull($firstPhoto->file_path);
+        Storage::disk('public')->assertExists($firstPhoto->file_path);
+
+        $this->assertSame(WebEventMedia::TYPE_VIDEO, $secondVideo->media_type);
+        $this->assertMatchesRegularExpression('#^website/events/\d{4}-\d{2}/[a-f0-9]{32}\.mp4$#', (string) $secondVideo->file_path);
+        $this->assertNotNull($secondVideo->thumbnail_path);
+        Storage::disk('public')->assertExists((string) $secondVideo->file_path);
+        Storage::disk('public')->assertExists((string) $secondVideo->thumbnail_path);
+
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $thirdYoutube->video_url);
+
+        // 2. Verify signed `/api/v1/website/events` emits full bilingual gallerySlides with zero ERP URLs
+        $apiResponse = $this->withHeaders($this->signedHeaders('GET', '/api/v1/website/events'))
+            ->get('/api/v1/website/events');
+
+        $apiResponse->assertStatus(200)
+            ->assertJsonPath('data.0.showInGallery', true)
+            ->assertJsonPath('data.0.eventTime.en', '10:30 AM')
+            ->assertJsonPath('data.0.location.en', 'MACS Auditorium, Jalalpur')
+            ->assertJsonCount(3, 'data.0.gallerySlides')
+            ->assertJsonPath('data.0.gallerySlides.0.type', 'photo')
+            ->assertJsonPath('data.0.gallerySlides.0.title.en', 'First Slide Photo')
+            ->assertJsonPath('data.0.gallerySlides.1.type', 'video')
+            ->assertJsonPath('data.0.gallerySlides.1.duration.en', '02:45 min')
+            ->assertJsonPath('data.0.gallerySlides.2.type', 'video')
+            ->assertJsonPath('data.0.gallerySlides.2.videoUrl', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+
+        $videoMediaKey = (string) $apiResponse->json('data.0.gallerySlides.1.videoMediaKey');
+        $this->assertStringStartsWith('events/', $videoMediaKey);
+
+        $rawApiJson = (string) $apiResponse->getContent();
+        $this->assertStringNotContainsString('/admin', $rawApiJson);
+        $this->assertStringNotContainsString('http://localhost', $rawApiJson);
+
+        // 3. Verify signed media endpoint streams uploaded MP4 with Accept-Ranges & 206 Partial Content
+        $mediaApiPath = '/api/v1/website/media/' . $videoMediaKey;
+        $rangeHeaders = array_merge(
+            $this->signedHeaders('GET', $mediaApiPath),
+            ['Range' => 'bytes=0-15']
+        );
+        $this->withHeaders($rangeHeaders)
+            ->get($mediaApiPath)
+            ->assertStatus(206)
+            ->assertHeader('Content-Type', 'video/mp4')
+            ->assertHeader('Accept-Ranges', 'bytes');
+
+        // 4. Delete event -> unreferenced gallery media files cleaned up from storage
+        $videoStoredPath = (string) $secondVideo->file_path;
+        $this->actingAs($admin)
+            ->delete(route('website.events.destroy', $event))
+            ->assertRedirect(route('website.events.index'));
+
+        $this->assertDatabaseMissing('web_event_media', ['id' => $secondVideo->id]);
+        Storage::disk('public')->assertMissing($videoStoredPath);
     }
 }

@@ -7,6 +7,7 @@ use App\Traits\LogsUserActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class WebEvent extends Model
 {
@@ -35,6 +36,7 @@ class WebEvent extends Model
     protected $fillable = [
         'slug',
         'event_date',
+        'event_time',
         'tag_bn',
         'tag_en',
         'tag_tone',
@@ -43,11 +45,14 @@ class WebEvent extends Model
         'title_en',
         'subtitle_bn',
         'subtitle_en',
+        'location_bn',
+        'location_en',
         'modal_title_bn',
         'modal_title_en',
         'modal_body_bn',
         'modal_body_en',
         'banner_path',
+        'show_in_gallery',
         'status',
         'published_at',
         'sort_order',
@@ -57,14 +62,22 @@ class WebEvent extends Model
 
     /** @var array<string, string> */
     protected $casts = [
-        'event_date'   => 'date',
-        'published_at' => 'datetime',
-        'sort_order'   => 'integer',
+        'event_date'      => 'date',
+        'published_at'    => 'datetime',
+        'show_in_gallery' => 'boolean',
+        'sort_order'      => 'integer',
     ];
 
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_PUBLISHED);
+    }
+
+    public function media(): HasMany
+    {
+        return $this->hasMany(WebEventMedia::class, 'web_event_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 
     public function creator(): BelongsTo
