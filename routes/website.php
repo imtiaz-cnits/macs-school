@@ -40,6 +40,12 @@ Route::get('/events/{webEvent}/banner', [WebEventController::class, 'previewBann
     ->middleware('macs.permission:website.events.view|website.events.manage')
     ->name('events.banner');
 
+Route::get('/events/{webEvent}/media/{webEventMedia}/{variant?}', [WebEventController::class, 'previewMedia'])
+    ->whereNumber(['webEvent', 'webEventMedia'])
+    ->whereIn('variant', ['file', 'thumbnail'])
+    ->middleware('macs.permission:website.events.view|website.events.manage')
+    ->name('events.media');
+
 Route::middleware('macs.permission:website.events.manage')->group(function (): void {
     Route::post('/events', [WebEventController::class, 'store'])->name('events.store');
     Route::put('/events/{webEvent}', [WebEventController::class, 'update'])
