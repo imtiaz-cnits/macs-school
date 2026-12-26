@@ -413,7 +413,7 @@
                  @click="if (hasOpenPopover()) { closePopovers(); } else { closeModal(); }"
                  @resize.window="closePopovers()"
                  @keydown.escape.window="if (hasOpenPopover()) { closePopovers(); } else if (modalOpen) { closeModal(); }"
-                 class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-hidden overscroll-contain"
+                 class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-clip overscroll-contain"
                  x-transition:enter="transition ease-out duration-200"
                  x-transition:enter-start="opacity-0"
                  x-transition:enter-end="opacity-100"
@@ -425,7 +425,8 @@
                       method="POST" :action="formAction" enctype="multipart/form-data"
                       @submit="prepareFormSubmit($event)"
                       @click.stop="if (hasOpenPopover()) closePopovers()"
-                      class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl overflow-hidden"
+                      @scroll="$el.scrollTop = 0"
+                      class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl overflow-clip"
                       x-transition:enter="transition ease-out duration-200"
                       x-transition:enter-start="opacity-0 scale-95 translate-y-2"
                       x-transition:enter-end="opacity-100 scale-100 translate-y-0">
@@ -464,7 +465,7 @@
                     </div>
 
                     <!-- Zone 2: Scrollable Modal Body (Thin Scrollbar) -->
-                    <div id="eventModalBody" @scroll="closePopovers()" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5 web-thin-scroll">
+                    <div id="eventModalBody" @scroll="closePopovers()" class="relative flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5 web-thin-scroll">
 
                             <!-- Row 1: Event Date Picker, Event Time Picker, Slug, Sort Order -->
                             <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
@@ -653,8 +654,8 @@
                                     <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-0.5">
                                         Event Banner Image (Single Image Only · Optional · JPG/PNG/WebP · Max 5 MB)
                                     </label>
-                                    <label class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue dark:hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark transition-all cursor-pointer group">
-                                        <input type="file" id="eventBannerFileInput" name="banner" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" @change="onBannerChange($event)" class="sr-only">
+                                    <label class="relative flex items-center justify-between gap-3 px-4 py-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue dark:hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark transition-all cursor-pointer group">
+                                        <input type="file" id="eventBannerFileInput" name="banner" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" @change="onBannerChange($event)" class="hidden">
                                         <div class="flex items-center gap-3 min-w-0">
                                             <template x-if="pickedBannerPreview">
                                                 <img :src="pickedBannerPreview" alt="" class="w-11 h-9 object-cover rounded-xl border border-gray-200 dark:border-white/10 shrink-0">
@@ -690,9 +691,9 @@
                                                 <img :src="form.banner_url" alt="" class="w-11 h-7 object-cover rounded-lg border border-gray-200 dark:border-white/10">
                                                 <span>View Current Banner</span>
                                             </a>
-                                            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 transition-colors"
+                                            <label class="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 transition-colors"
                                                    :class="form.remove_banner ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-white dark:bg-themeNavy border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400'">
-                                                <input type="checkbox" name="remove_banner" value="1" x-model="form.remove_banner" class="sr-only">
+                                                <input type="checkbox" name="remove_banner" value="1" x-model="form.remove_banner" class="hidden">
                                                 <span class="text-[10px] font-black uppercase tracking-wider" x-text="form.remove_banner ? 'Will Remove' : 'Remove'"></span>
                                             </label>
                                         </div>
@@ -747,9 +748,9 @@
                                     </div>
 
                                     <div class="flex flex-wrap items-center gap-2 shrink-0">
-                                        <label class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-[10px] font-black uppercase tracking-widest shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
+                                        <label class="relative inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-[10px] font-black uppercase tracking-widest shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
                                             <input type="file" id="eventGalleryMultiInput" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
-                                                   @change="onGalleryFilesAdded($event)" class="sr-only">
+                                                   @change="onGalleryFilesAdded($event)" class="hidden">
                                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                                             <span>Add Photos / Videos</span>
                                         </label>
@@ -764,9 +765,9 @@
 
                                 <!-- Empty Dropzone Prompt when No Slides Yet -->
                                 <template x-if="form.gallery_items.length === 0">
-                                    <label class="flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-white/70 dark:bg-themeNavy/50 text-center cursor-pointer transition-all group">
+                                    <label class="relative flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-white/70 dark:bg-themeNavy/50 text-center cursor-pointer transition-all group">
                                         <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
-                                               @change="onGalleryFilesAdded($event)" class="sr-only">
+                                               @change="onGalleryFilesAdded($event)" class="hidden">
                                         <div class="w-11 h-11 rounded-2xl bg-themeBlue/10 text-themeBlue flex items-center justify-center group-hover:scale-105 transition-transform">
                                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                                         </div>
@@ -838,10 +839,10 @@
                                                             <template x-if="slide.media_type === 'video' && slide.video_url">
                                                                 <span class="font-mono text-[10px] text-gray-400 truncate max-w-[220px]" x-text="slide.video_url"></span>
                                                             </template>
-                                                            <label class="text-themeBlue font-bold hover:underline cursor-pointer">
+                                                            <label class="relative text-themeBlue font-bold hover:underline cursor-pointer">
                                                                 <input type="file"
                                                                        :accept="slide.media_type === 'video' ? 'video/mp4,video/webm,.mp4,.webm' : 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp'"
-                                                                       @change="onReplaceSlideFile(idx, $event)" class="sr-only">
+                                                                       @change="onReplaceSlideFile(idx, $event)" class="hidden">
                                                                 <span x-text="(slide.file_url || slide.file_name) ? 'Replace File' : 'Upload File'"></span>
                                                             </label>
                                                         </div>
@@ -898,9 +899,9 @@
                                                                 Video Poster Thumbnail (Optional)
                                                             </label>
                                                             <div class="flex items-center gap-2">
-                                                                <label class="flex-1 h-10 px-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark flex items-center justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 cursor-pointer truncate">
+                                                                <label class="relative flex-1 h-10 px-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark flex items-center justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 cursor-pointer truncate">
                                                                     <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                                                                           @change="onSlideThumbnailChange(idx, $event)" class="sr-only">
+                                                                           @change="onSlideThumbnailChange(idx, $event)" class="hidden">
                                                                     <span class="truncate" x-text="slide.thumb_name || (slide.thumbnail_url && !slide.remove_thumbnail ? 'Thumbnail Set' : 'Choose Cover...')"></span>
                                                                     <span class="text-[10px] font-black uppercase text-themeBlue shrink-0 ml-2">Browse</span>
                                                                 </label>
