@@ -489,11 +489,11 @@
                             <label class="flex-1 h-11 px-3.5 rounded-xl bg-sky-50/70 dark:bg-themeBlue/10 border-2 border-themeBlue/20 hover:border-themeBlue text-themeBlue dark:text-sky-300 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-all truncate">
                                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                                 <span>Change Photo</span>
-                                <input type="file" x-ref="photoInput" @change="onPhotoSelected($event)" accept="image/png,image/jpeg,image/gif" class="sr-only">
+                                <input type="file" x-ref="photoInput" @change="onPhotoSelected($event)" accept="image/jpeg,image/png,image/webp" class="sr-only">
                             </label>
                         </div>
                         <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-medium text-gray-400 dark:text-gray-500">
-                            <span class="truncate" x-text="photoName || 'JPG, PNG or GIF (Max 1 MB)'"></span>
+                            <span class="truncate" x-text="photoName || 'JPG, PNG or WebP • Max 5 MB (auto-optimized)'"></span>
                             <span x-show="photoSizeLabel" x-cloak class="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-themeGreen/15 text-themeGreen dark:text-emerald-400 text-[10px] font-mono font-bold shrink-0" x-text="photoSizeLabel"></span>
                         </div>
                     </div>
@@ -793,8 +793,8 @@ function teacherEditForm(config) {
         onPhotoSelected(event) {
             const file = event.target.files?.[0];
             if (!file) return;
-            if (file.size > 1024 * 1024) {
-                showAlert('File is too large! Maximum allowed size is 1 MB.', 'File Too Large');
+            if (file.size > 5 * 1024 * 1024) {
+                showAlert('File is too large! Maximum file size is 5 MB.', 'File Too Large');
                 if (this.$refs.photoInput) this.$refs.photoInput.value = '';
                 return;
             }

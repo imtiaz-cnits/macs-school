@@ -6,6 +6,7 @@ use App\Models\Shift;
 use App\Models\Teacher;
 use App\Models\User;
 use App\Services\AccessControlService;
+use App\Services\StudentPhotoOptimizationService;
 use Carbon\Carbon;
 use Exception;
 use HasinHayder\Tyro\Models\Role;
@@ -14,8 +15,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use RuntimeException;
 
 class TeacherController extends Controller
 {
@@ -222,8 +223,28 @@ class TeacherController extends Controller
             'gender'       => 'required|string|max:50',
             'blood_group'  => 'nullable|string|max:20',
             'joining_date' => 'required|date',
-            'photo'        => 'nullable|image|mimes:jpeg,png,jpg,gif|max:1024',
+            'photo'        => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
+
+        $photoOptimizer = app(StudentPhotoOptimizationService::class);
+        $photoPath = null;
+        if ($request->hasFile('photo')) {
+            try {
+                $photoPath = $photoOptimizer->storeOptimizedUploadedPhoto(
+                    $request->file('photo'),
+                    'teacher_photos',
+                    600,
+                    600,
+                    80
+                );
+            } catch (RuntimeException $e) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $e->getMessage(),
+                    'errors'  => ['photo' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
 
         DB::beginTransaction();
 
@@ -236,11 +257,6 @@ class TeacherController extends Controller
 
             if ($teacherRole = Role::where('slug', 'teacher')->first()) {
                 $user->roles()->syncWithoutDetaching([$teacherRole->id]);
-            }
-
-            $photoPath = null;
-            if ($request->hasFile('photo')) {
-                $photoPath = $request->file('photo')->store('teacher_photos', 'public');
             }
 
             Teacher::create([
@@ -269,6 +285,10 @@ class TeacherController extends Controller
             ], 201);
         } catch (Exception $e) {
             DB::rollBack();
+
+            if ($photoPath !== null) {
+                $photoOptimizer->deleteReplacedPhoto($photoPath);
+            }
 
             return response()->json([
                 'status'  => 'error',
@@ -325,8 +345,32 @@ class TeacherController extends Controller
             'gender'       => 'required|string|max:50',
             'blood_group'  => 'nullable|string|max:20',
             'joining_date' => 'required|date',
-            'photo'        => 'nullable|image|mimes:jpeg,png,jpg,gif|max:1024',
+            'photo'        => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
+
+        $photoOptimizer = app(StudentPhotoOptimizationService::class);
+        $oldPhotoPath = $teacher->photo;
+        $newPhotoPath = null;
+        $photoPath = $oldPhotoPath;
+
+        if ($request->hasFile('photo')) {
+            try {
+                $newPhotoPath = $photoOptimizer->storeOptimizedUploadedPhoto(
+                    $request->file('photo'),
+                    'teacher_photos',
+                    600,
+                    600,
+                    80
+                );
+                $photoPath = $newPhotoPath;
+            } catch (RuntimeException $e) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $e->getMessage(),
+                    'errors'  => ['photo' => [$e->getMessage()]],
+                ], 422);
+            }
+        }
 
         DB::beginTransaction();
 
@@ -341,14 +385,6 @@ class TeacherController extends Controller
             }
 
             User::where('id', $userId)->update($userData);
-
-            $photoPath = $teacher->photo;
-            if ($request->hasFile('photo')) {
-                if ($photoPath && Storage::disk('public')->exists($photoPath)) {
-                    Storage::disk('public')->delete($photoPath);
-                }
-                $photoPath = $request->file('photo')->store('teacher_photos', 'public');
-            }
 
             $teacherUpdateData = [
                 'employee_id'  => trim($validated['employee_id']),
@@ -371,9 +407,17 @@ class TeacherController extends Controller
 
             DB::commit();
 
+            if ($newPhotoPath !== null && $oldPhotoPath && $oldPhotoPath !== $newPhotoPath) {
+                $photoOptimizer->deleteReplacedPhoto($oldPhotoPath);
+            }
+
             return response()->json(['status' => 'success', 'message' => 'Teacher / staff member updated successfully!'], 200);
         } catch (Exception $e) {
             DB::rollBack();
+
+            if ($newPhotoPath !== null) {
+                $photoOptimizer->deleteReplacedPhoto($newPhotoPath);
+            }
 
             return response()->json(['status' => 'error', 'message' => 'Update Failed!', 'error' => $e->getMessage()], 500);
         }
@@ -385,15 +429,16 @@ class TeacherController extends Controller
     public function destroy($id): JsonResponse
     {
         $teacher = Teacher::excludeSuperAdmin()->findOrFail($id);
+        $oldPhotoPath = $teacher->photo;
 
         try {
             $user = User::findOrFail($teacher->user_id);
 
-            if ($teacher->photo && Storage::disk('public')->exists($teacher->photo)) {
-                Storage::disk('public')->delete($teacher->photo);
-            }
-
             $user->delete();
+
+            if ($oldPhotoPath) {
+                app(StudentPhotoOptimizationService::class)->deleteReplacedPhoto($oldPhotoPath);
+            }
 
             return response()->json(['status' => 'success', 'message' => 'Teacher / staff member deleted successfully!'], 200);
         } catch (Exception $e) {

@@ -6,7 +6,9 @@ use App\Models\Teacher;
 use App\Models\User;
 use HasinHayder\Tyro\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TeachersStaffsModuleTest extends TestCase
@@ -234,5 +236,183 @@ class TeachersStaffsModuleTest extends TestCase
                 $this->assertStringContainsString('Add New Department', $contents, "{$name} must contain inline + Department button");
             }
         }
+    }
+
+    private function makeGdUploadedPhoto(int $width, int $height, string $format): UploadedFile
+    {
+        $ext = $format === 'jpeg' ? 'jpg' : $format;
+        $tmpPath = tempnam(sys_get_temp_dir(), 'teacher_gd_') . '.' . $ext;
+
+        $img = imagecreatetruecolor($width, $height);
+        $this->assertNotFalse($img);
+
+        $bg = imagecolorallocate($img, 0, 142, 214);
+        $accent = imagecolorallocate($img, 0, 154, 73);
+        imagefilledrectangle($img, 0, 0, $width, $height, $bg);
+        imagefilledellipse($img, (int) ($width / 2), (int) ($height / 2), (int) ($width / 2), (int) ($height / 2), $accent);
+
+        $ok = match ($format) {
+            'png'  => imagepng($img, $tmpPath, 1),
+            'webp' => imagewebp($img, $tmpPath, 90),
+            default => imagejpeg($img, $tmpPath, 95),
+        };
+        imagedestroy($img);
+        $this->assertTrue($ok, "Failed generating {$format} GD test image");
+
+        $mime = match ($format) {
+            'png'  => 'image/png',
+            'webp' => 'image/webp',
+            default => 'image/jpeg',
+        };
+
+        return new UploadedFile($tmpPath, "portrait.{$ext}", $mime, null, true);
+    }
+
+    public function test_create_teacher_auto_optimizes_oversized_png_and_webp_photos(): void
+    {
+        Storage::fake('public');
+
+        $pngFile = $this->makeGdUploadedPhoto(1600, 1200, 'png');
+        $webpFile = function_exists('imagewebp') ? $this->makeGdUploadedPhoto(1400, 1400, 'webp') : null;
+
+        try {
+            $this->postJson('/ajax/teachers', [
+                'name'         => 'Kamrul Hasan',
+                'email'        => 'kamrul.photo@macsschool.test',
+                'password'     => 'StrongPass123',
+                'employee_id'  => 'TEA-IMG-001',
+                'designation'  => 'Senior Teacher',
+                'department'   => 'Science',
+                'phone'        => '01711223344',
+                'address'      => 'Jalalpur, Pabna',
+                'gender'       => 'Male',
+                'joining_date' => '2026-04-01',
+                'photo'        => $pngFile,
+            ])->assertCreated();
+
+            $created = Teacher::where('employee_id', 'TEA-IMG-001')->firstOrFail();
+            $this->assertNotNull($created->photo);
+            $this->assertStringStartsWith('teacher_photos/', $created->photo);
+            $this->assertStringEndsWith('.jpg', $created->photo);
+            Storage::disk('public')->assertExists($created->photo);
+
+            $dims = getimagesize(Storage::disk('public')->path($created->photo));
+            $this->assertIsArray($dims);
+            $this->assertSame(600, $dims[0]);
+            $this->assertSame(450, $dims[1]);
+
+            if ($webpFile !== null) {
+                $this->postJson('/ajax/teachers', [
+                    'name'         => 'Farhana Yasmin',
+                    'email'        => 'farhana.webp@macsschool.test',
+                    'password'     => 'StrongPass123',
+                    'employee_id'  => 'TEA-IMG-002',
+                    'designation'  => 'Assistant Teacher',
+                    'department'   => 'English',
+                    'phone'        => '01722334455',
+                    'address'      => 'Jalalpur, Pabna',
+                    'gender'       => 'Female',
+                    'joining_date' => '2026-04-02',
+                    'photo'        => $webpFile,
+                ])->assertCreated();
+
+                $webpTeacher = Teacher::where('employee_id', 'TEA-IMG-002')->firstOrFail();
+                $this->assertStringStartsWith('teacher_photos/', (string) $webpTeacher->photo);
+                $this->assertStringEndsWith('.jpg', (string) $webpTeacher->photo);
+                Storage::disk('public')->assertExists($webpTeacher->photo);
+
+                $webpDims = getimagesize(Storage::disk('public')->path($webpTeacher->photo));
+                $this->assertIsArray($webpDims);
+                $this->assertLessThanOrEqual(600, $webpDims[0]);
+                $this->assertLessThanOrEqual(600, $webpDims[1]);
+            }
+        } finally {
+            @unlink($pngFile->getRealPath());
+            if ($webpFile !== null) {
+                @unlink($webpFile->getRealPath());
+            }
+        }
+    }
+
+    public function test_update_teacher_photo_optimizes_replacement_and_deletes_old_photo(): void
+    {
+        Storage::fake('public');
+
+        $oldPath = 'teacher_photos/old_legacy_portrait.jpg';
+        Storage::disk('public')->put($oldPath, 'old-photo-bytes');
+        $this->regularTeacher->update(['photo' => $oldPath]);
+
+        $newJpeg = $this->makeGdUploadedPhoto(1500, 1000, 'jpeg');
+
+        try {
+            $this->putJson("/ajax/teachers/{$this->regularTeacher->id}", [
+                'name'         => 'Rafiqul Islam',
+                'email'        => 'rafiq.teacher@macsschool.test',
+                'employee_id'  => 'TEA-REG-001',
+                'designation'  => 'Assistant Teacher',
+                'department'   => 'Mathematics',
+                'phone'        => '01700000002',
+                'address'      => 'Pabna Sadar',
+                'gender'       => 'Male',
+                'blood_group'  => 'O+',
+                'joining_date' => '2026-02-01',
+                'photo'        => $newJpeg,
+            ])->assertOk();
+
+            $this->regularTeacher->refresh();
+            $this->assertNotSame($oldPath, $this->regularTeacher->photo);
+            $this->assertStringStartsWith('teacher_photos/', (string) $this->regularTeacher->photo);
+            $this->assertStringEndsWith('.jpg', (string) $this->regularTeacher->photo);
+            Storage::disk('public')->assertExists($this->regularTeacher->photo);
+            Storage::disk('public')->assertMissing($oldPath);
+
+            $dims = getimagesize(Storage::disk('public')->path($this->regularTeacher->photo));
+            $this->assertIsArray($dims);
+            $this->assertSame(600, $dims[0]);
+            $this->assertSame(400, $dims[1]);
+        } finally {
+            @unlink($newJpeg->getRealPath());
+        }
+    }
+
+    public function test_teacher_photo_over_5mb_is_rejected_with_422(): void
+    {
+        Storage::fake('public');
+
+        $existingPath = 'teacher_photos/existing_keep.jpg';
+        Storage::disk('public')->put($existingPath, 'keep-me');
+        $this->regularTeacher->update(['photo' => $existingPath]);
+
+        $oversized = UploadedFile::fake()->image('huge_camera.jpg')->size(5200);
+
+        $this->postJson('/ajax/teachers', [
+            'name'         => 'Too Big',
+            'email'        => 'toobig@macsschool.test',
+            'password'     => 'StrongPass123',
+            'employee_id'  => 'TEA-BIG-001',
+            'designation'  => 'Teacher',
+            'phone'        => '01799999999',
+            'address'      => 'Pabna',
+            'gender'       => 'Male',
+            'joining_date' => '2026-04-03',
+            'photo'        => $oversized,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['photo']);
+
+        $this->putJson("/ajax/teachers/{$this->regularTeacher->id}", [
+            'name'         => 'Rafiqul Islam',
+            'email'        => 'rafiq.teacher@macsschool.test',
+            'employee_id'  => 'TEA-REG-001',
+            'designation'  => 'Assistant Teacher',
+            'phone'        => '01700000002',
+            'address'      => 'Pabna Sadar',
+            'gender'       => 'Male',
+            'joining_date' => '2026-02-01',
+            'photo'        => $oversized,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['photo']);
+
+        Storage::disk('public')->assertExists($existingPath);
+        $this->assertCount(1, Storage::disk('public')->files('teacher_photos'));
     }
 }
