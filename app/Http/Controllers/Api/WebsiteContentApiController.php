@@ -90,6 +90,19 @@ class WebsiteContentApiController extends Controller
     }
 
     /**
+     * GET /api/v1/website/media?bucket={bucket}&path={path}
+     * Extensionless query-based media endpoint so Nginx/aaPanel static file regexes
+     * (`\.(jpg|jpeg|png|webp)$`) never intercept proxied event/gallery media URLs.
+     */
+    public function mediaByQuery(Request $request, WebsiteMediaService $mediaService): Response
+    {
+        $bucket = trim((string) $request->query('bucket', ''));
+        $path = ltrim(trim((string) $request->query('path', '')), '/');
+
+        return $this->media($bucket, $path, $mediaService);
+    }
+
+    /**
      * GET /api/v1/website/media/{bucket}/{path}
      * Server-to-server binary proxy source for isolated `website/{notices|events}` media only.
      */

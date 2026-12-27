@@ -323,6 +323,7 @@ class WebsiteMediaService
                 finfo_close($finfo);
 
                 $compatibleMimes = match ($magicMime) {
+                    'image/jpeg' => ['image/jpeg', 'image/pjpeg', 'application/octet-stream'],
                     'video/mp4'  => ['video/mp4', 'application/mp4', 'video/x-m4v', 'application/octet-stream'],
                     'video/webm' => ['video/webm', 'video/x-matroska', 'application/octet-stream'],
                     default      => [$magicMime, 'application/octet-stream'],

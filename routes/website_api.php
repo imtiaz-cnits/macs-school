@@ -9,6 +9,9 @@ Route::get('/notices', [WebsiteContentApiController::class, 'notices'])
 Route::get('/events', [WebsiteContentApiController::class, 'events'])
     ->name('api.website.events');
 
+Route::get('/media', [WebsiteContentApiController::class, 'mediaByQuery'])
+    ->name('api.website.media.query');
+
 Route::get('/media/{bucket}/{path}', [WebsiteContentApiController::class, 'media'])
     ->where('path', '.*')
     ->name('api.website.media');

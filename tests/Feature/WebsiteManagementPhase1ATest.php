@@ -307,13 +307,28 @@ class WebsiteManagementPhase1ATest extends TestCase
             ->assertHeader('Content-Type', 'application/pdf')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
-        // Valid event PNG
+        // Valid event PNG (legacy path route)
         $pngPath = '/api/v1/website/media/events/2026-12/test1234567890abcdef1234567890cd.png';
         $this->withHeaders($this->signedHeaders('GET', $pngPath))
             ->get($pngPath)
             ->assertStatus(200)
             ->assertHeader('Content-Type', 'image/png')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        // Valid event PNG (extensionless query route for Nginx/aaPanel compatibility)
+        $queryPngPath = '/api/v1/website/media?bucket=events&path=2026-12%2Ftest1234567890abcdef1234567890cd.png';
+        $this->withHeaders($this->signedHeaders('GET', $queryPngPath))
+            ->get($queryPngPath)
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        // Unwhitelisted ERP bucket rejected on extensionless query route with 404 JSON
+        $queryErpBucketPath = '/api/v1/website/media?bucket=student_photos&path=private-student.png';
+        $this->withHeaders($this->signedHeaders('GET', $queryErpBucketPath))
+            ->get($queryErpBucketPath)
+            ->assertStatus(404)
+            ->assertJson(['code' => 'WEBSITE_MEDIA_NOT_FOUND']);
 
         // Unwhitelisted ERP bucket rejected with 404 JSON
         $erpBucketPath = '/api/v1/website/media/student_photos/private-student.png';
