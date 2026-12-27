@@ -243,7 +243,16 @@ class PromotedSessionInvoiceService
         ];
 
         if ($students->isEmpty()) {
-            return [
+            foreach ($summaryByClass as &$groupRow) {
+            if ($groupRow['students'] > 0 && $groupRow['existing_pkg'] === $groupRow['students']) {
+                $groupRow['status'] = $groupRow['structure_name'] !== null
+                    ? 'All Issued — ' . $groupRow['structure_name'] . ' (v' . $groupRow['structure_version'] . ')'
+                    : 'All Issued (No Active Structure)';
+            }
+        }
+        unset($groupRow);
+
+        return [
                 'session' => [
                     'id' => (int) $session->id,
                     'session_name' => (string) $session->session_name,
@@ -321,12 +330,6 @@ class PromotedSessionInvoiceService
             }
             $summaryByClass[$groupKey]['students']++;
 
-            if (isset($existingPackages["{$student->id}:{$bId}"])) {
-                $totals['skipped_existing_package']++;
-                $summaryByClass[$groupKey]['existing_pkg']++;
-                continue;
-            }
-
             $structKey = "{$bId}:{$cId}:{$session->id}";
             if (!array_key_exists($structKey, $structureCache)) {
                 $structureCache[$structKey] = $this->structureService->resolveActiveStructure(
@@ -340,17 +343,27 @@ class PromotedSessionInvoiceService
 
             /** @var ?AdmissionFeeStructure $structure */
             $structure = $structureCache[$structKey];
-            if (!$structure) {
-                $totals['skipped_no_promoted_structure']++;
-                $summaryByClass[$groupKey]['no_struct']++;
+
+            if ($structure) {
+                $summaryByClass[$groupKey]['structure_id'] = (int) $structure->id;
+                $summaryByClass[$groupKey]['structure_name'] = (string) $structure->structure_name;
+                $summaryByClass[$groupKey]['structure_version'] = (int) $structure->version;
+                $summaryByClass[$groupKey]['status'] = $structure->structure_name . ' (v' . $structure->version . ')';
+            } else {
                 $summaryByClass[$groupKey]['status'] = 'No active promoted structure';
+            }
+
+            if (isset($existingPackages["{$student->id}:{$bId}"])) {
+                $totals['skipped_existing_package']++;
+                $summaryByClass[$groupKey]['existing_pkg']++;
                 continue;
             }
 
-            $summaryByClass[$groupKey]['structure_id'] = (int) $structure->id;
-            $summaryByClass[$groupKey]['structure_name'] = (string) $structure->structure_name;
-            $summaryByClass[$groupKey]['structure_version'] = (int) $structure->version;
-            $summaryByClass[$groupKey]['status'] = $structure->structure_name . ' (v' . $structure->version . ')';
+            if (!$structure) {
+                $totals['skipped_no_promoted_structure']++;
+                $summaryByClass[$groupKey]['no_struct']++;
+                continue;
+            }
 
             $studentLegacy = $legacyInvoicesByStudent->get($student->id, collect());
             $matchingMonthly = ($structure->includes_monthly_tuition && !empty($structure->tuition_month_number))
@@ -395,6 +408,15 @@ class PromotedSessionInvoiceService
             $summaryByClass[$groupKey]['expected'] = bcadd($summaryByClass[$groupKey]['expected'], $expectedAmount, 2);
             $pendingStudents[] = $student;
         }
+
+        foreach ($summaryByClass as &$groupRow) {
+            if ($groupRow['students'] > 0 && $groupRow['existing_pkg'] === $groupRow['students']) {
+                $groupRow['status'] = $groupRow['structure_name'] !== null
+                    ? 'All Issued — ' . $groupRow['structure_name'] . ' (v' . $groupRow['structure_version'] . ')'
+                    : 'All Issued (No Active Structure)';
+            }
+        }
+        unset($groupRow);
 
         return [
             'session' => [
