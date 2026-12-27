@@ -140,7 +140,7 @@ class WebEventController extends Controller
                     ['status']
                 );
 
-                $this->revalidationService->revalidateAfterCommit(['events'], 'max', ['/', '/notices']);
+                $this->revalidationService->revalidateAfterCommit(['events'], 'expire', ['/', '/notices']);
             }
 
             return $event;
@@ -275,8 +275,7 @@ class WebEventController extends Controller
             }
 
             if ($wasPublished || $isPublished) {
-                $mode = ($wasPublished && !$isPublished) ? 'expire' : 'max';
-                $this->revalidationService->revalidateAfterCommit(['events'], $mode, ['/', '/notices']);
+                $this->revalidationService->revalidateAfterCommit(['events'], 'expire', ['/', '/notices']);
             }
         });
 
@@ -323,8 +322,7 @@ class WebEventController extends Controller
                 );
 
                 if ($wasPublished || $isNowPublished) {
-                    $mode = ($wasPublished && !$isNowPublished) ? 'expire' : 'max';
-                    $this->revalidationService->revalidateAfterCommit(['events'], $mode, ['/', '/notices']);
+                    $this->revalidationService->revalidateAfterCommit(['events'], 'expire', ['/', '/notices']);
                 }
             });
         }
