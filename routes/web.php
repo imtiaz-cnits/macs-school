@@ -337,9 +337,11 @@ Route::middleware(['auth'])->group(function () {
         ->name('attendance.report.export');
 
     // Staff Biometric Attendance
-    Route::get('/staff-attendance', [StaffAttendanceController::class, 'index'])
-        ->middleware('macs.permission:staff_attendance.view')
-        ->name('staff-attendance.index');
+    Route::middleware('macs.permission:staff_attendance.view')->group(function () {
+        Route::get('/staff-attendance', [StaffAttendanceController::class, 'index'])->name('staff-attendance.index');
+        Route::get('/staff-attendance/print', [StaffAttendanceController::class, 'print'])->name('staff-attendance.print');
+        Route::get('/staff-attendance/export', [StaffAttendanceController::class, 'export'])->name('staff-attendance.export');
+    });
     Route::middleware('macs.permission:staff_attendance.sync')->group(function () {
         Route::post('/ajax/staff-attendance/sync', [StaffAttendanceController::class, 'sync'])->name('staff-attendance.sync');
         Route::post('/ajax/staff-attendance/simulate', [StaffAttendanceController::class, 'simulate'])->name('staff-attendance.simulate');

@@ -39,13 +39,20 @@ class ZktecoService
      */
     public function getConnectionStatus()
     {
+        $label = trim((string) config('services.zkteco.device_label', 'Biometric Device')) ?: 'Biometric Device';
+        $deviceId = trim((string) config('services.zkteco.device_id', 'k60_main')) ?: 'k60_main';
+        $checkedAt = Carbon::now(self::TIMEZONE)->format('h:i:s A');
+
         if ($this->mode === 'simulation') {
             if (app()->isProduction()) {
                 return [
                     'status' => 'Disabled',
                     'connected' => false,
+                    'label' => $label,
+                    'device_id' => $deviceId,
                     'ip' => $this->ip,
                     'port' => $this->port,
+                    'checked_at' => $checkedAt,
                     'message' => 'Simulation mode blocked in production'
                 ];
             }
@@ -53,23 +60,35 @@ class ZktecoService
             return [
                 'status' => 'Simulated',
                 'connected' => true,
+                'label' => $label,
+                'device_id' => $deviceId,
                 'ip' => '127.0.0.1 (Local Simulation)',
                 'port' => 4370,
+                'checked_at' => $checkedAt,
                 'message' => 'Biometric emulator active'
             ];
         }
 
         // Cache the status for 15 seconds to prevent concurrent socket locking conflicts
-        return \Illuminate\Support\Facades\Cache::remember('zkteco_connection_status', 15, function () {
+        $cached = \Illuminate\Support\Facades\Cache::remember('zkteco_connection_status', 15, function () use ($label, $deviceId) {
             $pingable = $this->ping();
             return [
                 'status' => $pingable ? 'Connected' : 'Disconnected',
                 'connected' => $pingable,
+                'label' => $label,
+                'device_id' => $deviceId,
                 'ip' => $this->ip,
                 'port' => $this->port,
+                'checked_at' => Carbon::now(self::TIMEZONE)->format('h:i:s A'),
                 'message' => $pingable ? 'Device linked successfully' : 'Device socket unreachable'
             ];
         });
+
+        $cached['label'] = $cached['label'] ?? $label;
+        $cached['device_id'] = $cached['device_id'] ?? $deviceId;
+        $cached['checked_at'] = $cached['checked_at'] ?? $checkedAt;
+
+        return $cached;
     }
 
     public function getIp() { return $this->ip; }
@@ -188,10 +207,7 @@ class ZktecoService
                     continue; // Skip logs for unregistered device IDs
                 }
                 
-                $shift = $teacher->shift;
-                if (!$shift) {
-                    $shift = \App\Models\Shift::where('type', 'staff')->orderBy('id')->first();
-                }
+                $shift = app(\App\Services\StaffTimingResolver::class)->resolveEffectiveShift($teacher);
 
                 $evaluated = $this->evaluateStaffPunches($times, $shift, $targetDateStr);
                 if ($evaluated['check_in'] === null) {
@@ -336,10 +352,7 @@ class ZktecoService
             $checkOutTime = Carbon::create($date->year, $date->month, $date->day, $checkOutHour, $checkOutMin, 0);
 
             $attendanceService = app(\App\Services\AttendanceService::class);
-            $shift = $teacher->shift;
-            if (!$shift) {
-                $shift = \App\Models\Shift::where('type', 'staff')->first();
-            }
+            $shift = app(\App\Services\StaffTimingResolver::class)->resolveEffectiveShift($teacher);
 
             $status = 'Present';
             if ($shift) {

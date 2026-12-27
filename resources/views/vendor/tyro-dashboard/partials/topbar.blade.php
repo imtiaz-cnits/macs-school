@@ -22,36 +22,68 @@
 
     <div class="topbar-right flex items-center gap-3">
         <!-- Biometric Machine Status Badge -->
-        <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
-        @if(auth()->user()?->hasAccess('dashboard.device_status'))
+        @php
+            $canSeeDeviceStatus = auth()->user()?->hasAnyAccess(['dashboard.device_status', 'attendance.sync', 'staff_attendance.sync']) ?? false;
+            $initialDeviceStatus = null;
+            if ($canSeeDeviceStatus) {
+                $initialDeviceStatus = (isset($connection) && is_array($connection))
+                    ? $connection
+                    : \Illuminate\Support\Facades\Cache::get('zkteco_connection_status');
+            }
+        @endphp
+        @if($canSeeDeviceStatus)
         <div x-data="{
-            deviceStatus: null,
+            deviceStatus: @js($initialDeviceStatus),
+            checkError: false,
             async fetchDeviceStatus() {
                 try {
-                    let res = await axios.get('/ajax/attendance/device-status');
-                    this.deviceStatus = res.data.device || null;
+                    const res = await fetch('/ajax/attendance/device-status', {
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        credentials: 'same-origin'
+                    });
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
+                    }
+                    const payload = await res.json();
+                    if (payload && payload.device) {
+                        this.deviceStatus = payload.device;
+                        this.checkError = false;
+                    } else {
+                        throw new Error('Empty payload');
+                    }
                 } catch (e) {
+                    this.checkError = true;
+                    const lastIp = this.deviceStatus && this.deviceStatus.ip ? this.deviceStatus.ip : 'Status Unavailable';
                     this.deviceStatus = {
-                        status: 'Disconnected',
+                        ...(this.deviceStatus || {}),
+                        status: 'Check Failed',
                         connected: false,
-                        ip: 'Unknown'
+                        ip: lastIp,
+                        error: true
                     };
                 }
             },
             init() {
-                this.fetchDeviceStatus();
-                // Refresh status every 30 seconds
+                if (!this.deviceStatus) {
+                    this.fetchDeviceStatus();
+                }
                 setInterval(() => this.fetchDeviceStatus(), 30000);
             }
-        }" class="px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-all shrink-0 select-none"
-           :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-rose-500/10 border-rose-500/20 text-rose-500'">
+        }"
+           :title="deviceStatus && deviceStatus.checked_at ? ('Last checked: ' + deviceStatus.checked_at) : ''"
+           class="px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-all shrink-0 select-none"
+           :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-500')">
             <span class="relative flex h-2 w-2">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
-                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-400' : 'bg-rose-400'"></span>
+                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-400' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-400' : 'bg-rose-400')"></span>
                 <span class="relative inline-flex rounded-full h-2 w-2"
-                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500' : 'bg-rose-500'"></span>
+                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-500' : 'bg-rose-500')"></span>
             </span>
-            <span class="text-[10px] font-black uppercase tracking-wider" x-text="deviceStatus ? (deviceStatus.status + ' (' + deviceStatus.ip + ')') : 'Checking Machine...'"></span>
+            <span class="text-[10px] font-black uppercase tracking-wider"
+                  x-text="deviceStatus ? (deviceStatus.status + ' (' + (deviceStatus.ip || 'Status Unavailable') + ')') : 'Checking Device...'"></span>
         </div>
         @endif
 

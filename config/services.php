@@ -49,6 +49,8 @@ return [
         'port' => (int) env('ZKTECO_PORT', 4370),
         'timeout' => (int) env('ZKTECO_TIMEOUT', 3),
         'mode' => env('ZKTECO_MODE'),
+        'device_id' => env('ZKTECO_DEVICE_ID', 'k60_main'),
+        'device_label' => env('ZKTECO_DEVICE_LABEL', 'Biometric Device'),
     ],
 
 ];
