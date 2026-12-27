@@ -413,7 +413,7 @@
                  @click="if (hasOpenPopover()) { closePopovers(); } else { closeModal(); }"
                  @resize.window="closePopovers()"
                  @keydown.escape.window="if (hasOpenPopover()) { closePopovers(); } else if (modalOpen) { closeModal(); }"
-                 class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-hidden overscroll-contain"
+                 class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-themeDark/45 backdrop-blur-md overflow-clip overscroll-contain"
                  x-transition:enter="transition ease-out duration-200"
                  x-transition:enter-start="opacity-0"
                  x-transition:enter-end="opacity-100"
@@ -421,12 +421,26 @@
                  x-transition:leave-start="opacity-100"
                  x-transition:leave-end="opacity-0">
 
-                <div id="eventModalCard"
-                     @click.stop="if (hasOpenPopover()) closePopovers()"
-                     class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl overflow-hidden"
-                     x-transition:enter="transition ease-out duration-200"
-                     x-transition:enter-start="opacity-0 scale-95 translate-y-2"
-                     x-transition:enter-end="opacity-100 scale-100 translate-y-0">
+                <form id="eventModalCard"
+                      method="POST" :action="formAction" enctype="multipart/form-data"
+                      @submit="prepareFormSubmit($event)"
+                      @click.stop="if (hasOpenPopover()) closePopovers()"
+                      @scroll="$el.scrollTop = 0"
+                      class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-themeNavy rounded-3xl border border-gray-100 dark:border-white/[0.08] shadow-2xl overflow-clip"
+                      x-transition:enter="transition ease-out duration-200"
+                      x-transition:enter-start="opacity-0 scale-95 translate-y-2"
+                      x-transition:enter-end="opacity-100 scale-100 translate-y-0">
+                    @csrf
+                    <template x-if="isEditing">
+                        <input type="hidden" name="_method" value="PUT">
+                    </template>
+                    <input type="hidden" name="event_date" :value="form.event_date">
+                    <input type="hidden" name="event_time" :value="form.event_time">
+                    <input type="hidden" name="tag_tone" :value="form.tag_tone">
+                    <input type="hidden" name="date_box_tone" :value="form.date_box_tone">
+                    <input type="hidden" name="status" :value="form.status">
+                    <input type="hidden" name="show_in_gallery" :value="form.show_in_gallery ? 1 : 0">
+                    <input type="hidden" name="gallery_items_submitted" value="1">
 
                     <!-- Zone 1: Fixed Modal Header -->
                     <div class="px-6 py-4 border-b border-gray-100 dark:border-white/[0.08] bg-gray-50/60 dark:bg-themeDark/30 flex items-center justify-between gap-4 shrink-0">
@@ -450,24 +464,8 @@
                         </button>
                     </div>
 
-                    <!-- Form wraps Scrollable Body + Fixed Footer -->
-                    <form method="POST" :action="formAction" enctype="multipart/form-data"
-                          @submit="prepareFormSubmit($event)"
-                          class="flex-1 min-h-0 flex flex-col">
-                        @csrf
-                        <template x-if="isEditing">
-                            <input type="hidden" name="_method" value="PUT">
-                        </template>
-                        <input type="hidden" name="event_date" :value="form.event_date">
-                        <input type="hidden" name="event_time" :value="form.event_time">
-                        <input type="hidden" name="tag_tone" :value="form.tag_tone">
-                        <input type="hidden" name="date_box_tone" :value="form.date_box_tone">
-                        <input type="hidden" name="status" :value="form.status">
-                        <input type="hidden" name="show_in_gallery" :value="form.show_in_gallery ? 1 : 0">
-                        <input type="hidden" name="gallery_items_submitted" value="1">
-
-                        <!-- Zone 2: Scrollable Modal Body (Thin Scrollbar) -->
-                        <div @scroll="closePopovers()" class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5 web-thin-scroll">
+                    <!-- Zone 2: Scrollable Modal Body (Thin Scrollbar) -->
+                    <div id="eventModalBody" @scroll="closePopovers()" class="relative flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5 web-thin-scroll">
 
                             <!-- Row 1: Event Date Picker, Event Time Picker, Slug, Sort Order -->
                             <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
@@ -654,19 +652,24 @@
                             <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                                 <div class="md:col-span-8 space-y-2.5">
                                     <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 ml-0.5">
-                                        Event Banner Image (Optional, JPG/PNG/WebP, Max 5 MB)
+                                        Event Banner Image (Single Image Only · Optional · JPG/PNG/WebP · Max 5 MB)
                                     </label>
-                                    <label class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue dark:hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark transition-all cursor-pointer group">
-                                        <input type="file" id="eventBannerFileInput" name="banner" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" @change="onBannerChange($event)" class="sr-only">
+                                    <label class="relative flex items-center justify-between gap-3 px-4 py-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue dark:hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark transition-all cursor-pointer group">
+                                        <input type="file" id="eventBannerFileInput" name="banner" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" @change="onBannerChange($event)" class="hidden">
                                         <div class="flex items-center gap-3 min-w-0">
-                                            <div class="w-9 h-9 rounded-xl bg-themeBlue/10 text-themeBlue flex items-center justify-center shrink-0">
-                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                            </div>
+                                            <template x-if="pickedBannerPreview">
+                                                <img :src="pickedBannerPreview" alt="" class="w-11 h-9 object-cover rounded-xl border border-gray-200 dark:border-white/10 shrink-0">
+                                            </template>
+                                            <template x-if="!pickedBannerPreview">
+                                                <div class="w-9 h-9 rounded-xl bg-themeBlue/10 text-themeBlue flex items-center justify-center shrink-0">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                                </div>
+                                            </template>
                                             <div class="min-w-0">
                                                 <div class="text-xs font-bold text-gray-800 dark:text-gray-100 truncate"
-                                                     x-text="pickedBannerName || 'Choose event banner image...'"></div>
+                                                     x-text="pickedBannerName || 'Choose single event banner image...'"></div>
                                                 <div class="text-[11px] font-medium text-gray-400"
-                                                     x-text="pickedBannerSize ? ('Selected · ' + pickedBannerSize) : 'JPG, PNG or WebP · Up to 5 MB'"></div>
+                                                     x-text="pickedBannerSize ? ('Single image selected · ' + pickedBannerSize) : 'Single image only · JPG, PNG or WebP · Up to 5 MB'"></div>
                                             </div>
                                         </div>
                                         <div class="flex items-center gap-1.5 shrink-0">
@@ -688,9 +691,9 @@
                                                 <img :src="form.banner_url" alt="" class="w-11 h-7 object-cover rounded-lg border border-gray-200 dark:border-white/10">
                                                 <span>View Current Banner</span>
                                             </a>
-                                            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 transition-colors"
+                                            <label class="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 transition-colors"
                                                    :class="form.remove_banner ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-white dark:bg-themeNavy border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400'">
-                                                <input type="checkbox" name="remove_banner" value="1" x-model="form.remove_banner" class="sr-only">
+                                                <input type="checkbox" name="remove_banner" value="1" x-model="form.remove_banner" class="hidden">
                                                 <span class="text-[10px] font-black uppercase tracking-wider" x-text="form.remove_banner ? 'Will Remove' : 'Remove'"></span>
                                             </label>
                                         </div>
@@ -745,9 +748,9 @@
                                     </div>
 
                                     <div class="flex flex-wrap items-center gap-2 shrink-0">
-                                        <label class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-[10px] font-black uppercase tracking-widest shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
+                                        <label class="relative inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-[10px] font-black uppercase tracking-widest shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
                                             <input type="file" id="eventGalleryMultiInput" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
-                                                   @change="onGalleryFilesAdded($event)" class="sr-only">
+                                                   @change="onGalleryFilesAdded($event)" class="hidden">
                                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                                             <span>Add Photos / Videos</span>
                                         </label>
@@ -762,9 +765,9 @@
 
                                 <!-- Empty Dropzone Prompt when No Slides Yet -->
                                 <template x-if="form.gallery_items.length === 0">
-                                    <label class="flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-white/70 dark:bg-themeNavy/50 text-center cursor-pointer transition-all group">
+                                    <label class="relative flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-white/70 dark:bg-themeNavy/50 text-center cursor-pointer transition-all group">
                                         <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
-                                               @change="onGalleryFilesAdded($event)" class="sr-only">
+                                               @change="onGalleryFilesAdded($event)" class="hidden">
                                         <div class="w-11 h-11 rounded-2xl bg-themeBlue/10 text-themeBlue flex items-center justify-center group-hover:scale-105 transition-transform">
                                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                                         </div>
@@ -836,10 +839,10 @@
                                                             <template x-if="slide.media_type === 'video' && slide.video_url">
                                                                 <span class="font-mono text-[10px] text-gray-400 truncate max-w-[220px]" x-text="slide.video_url"></span>
                                                             </template>
-                                                            <label class="text-themeBlue font-bold hover:underline cursor-pointer">
+                                                            <label class="relative text-themeBlue font-bold hover:underline cursor-pointer">
                                                                 <input type="file"
                                                                        :accept="slide.media_type === 'video' ? 'video/mp4,video/webm,.mp4,.webm' : 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp'"
-                                                                       @change="onReplaceSlideFile(idx, $event)" class="sr-only">
+                                                                       @change="onReplaceSlideFile(idx, $event)" class="hidden">
                                                                 <span x-text="(slide.file_url || slide.file_name) ? 'Replace File' : 'Upload File'"></span>
                                                             </label>
                                                         </div>
@@ -896,9 +899,9 @@
                                                                 Video Poster Thumbnail (Optional)
                                                             </label>
                                                             <div class="flex items-center gap-2">
-                                                                <label class="flex-1 h-10 px-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark flex items-center justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 cursor-pointer truncate">
+                                                                <label class="relative flex-1 h-10 px-3 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-themeBlue bg-gray-50/50 dark:bg-themeDark flex items-center justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 cursor-pointer truncate">
                                                                     <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                                                                           @change="onSlideThumbnailChange(idx, $event)" class="sr-only">
+                                                                           @change="onSlideThumbnailChange(idx, $event)" class="hidden">
                                                                     <span class="truncate" x-text="slide.thumb_name || (slide.thumbnail_url && !slide.remove_thumbnail ? 'Thumbnail Set' : 'Choose Cover...')"></span>
                                                                     <span class="text-[10px] font-black uppercase text-themeBlue shrink-0 ml-2">Browse</span>
                                                                 </label>
@@ -980,19 +983,18 @@
                             </div>
                         </div>
 
-                        <!-- Zone 3: Fixed Modal Footer (Never Clipped) -->
-                        <div class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.08] bg-gray-50/60 dark:bg-themeDark/40 flex items-center justify-end gap-3 shrink-0">
-                            <button type="button" @click="closeModal()"
-                                    class="h-11 px-5 rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-themeNavy text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-[0.14em] hover:border-gray-400 transition-all cursor-pointer">
-                                Cancel
-                            </button>
-                            <button type="submit" :disabled="submitting"
-                                    class="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-[0.16em] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 disabled:cursor-wait transition-all cursor-pointer"
-                                    x-text="submitting ? 'Saving & Uploading...' : (isEditing ? 'Update Event' : 'Save Event')">
-                            </button>
-                        </div>
-                    </form>
-                </div>
+                    <!-- Zone 3: Fixed Modal Footer (Always Pinned Flush to Bottom) -->
+                    <div class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.08] bg-gray-50/60 dark:bg-themeDark/40 flex items-center justify-end gap-3 shrink-0">
+                        <button type="button" @click="closeModal()"
+                                class="h-11 px-5 rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-white dark:bg-themeNavy text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-[0.14em] hover:border-gray-400 transition-all cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="submitting"
+                                class="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-[0.16em] shadow-sm hover:shadow-md hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 disabled:cursor-wait transition-all cursor-pointer"
+                                x-text="submitting ? 'Saving & Uploading...' : (isEditing ? 'Update Event' : 'Save Event')">
+                        </button>
+                    </div>
+                </form>
             </div>
 
             <!-- Viewport-Anchored Floating Select Dropdown (Tag Tone / Date Box Tone / Status) -->
@@ -1139,6 +1141,7 @@ function webEventsConsole(config) {
         formAction: config.storeUrl,
         pickedBannerName: '',
         pickedBannerSize: '',
+        pickedBannerPreview: null,
 
         activeDropdown: null,
         datePickerOpen: false,
@@ -1259,6 +1262,10 @@ function webEventsConsole(config) {
                 gallery_items: [],
             };
             this.modalOpen = true;
+            this.$nextTick(() => {
+                const body = document.getElementById('eventModalBody');
+                if (body) body.scrollTop = 0;
+            });
         },
 
         openEdit(id) {
@@ -1311,6 +1318,10 @@ function webEventsConsole(config) {
                 })),
             };
             this.modalOpen = true;
+            this.$nextTick(() => {
+                const body = document.getElementById('eventModalBody');
+                if (body) body.scrollTop = 0;
+            });
         },
 
         closeModal() {
@@ -1598,10 +1609,15 @@ function webEventsConsole(config) {
         },
 
         onBannerChange(event) {
+            if (this.pickedBannerPreview) {
+                URL.revokeObjectURL(this.pickedBannerPreview);
+                this.pickedBannerPreview = null;
+            }
             const file = event?.target?.files?.[0];
             if (file) {
                 this.pickedBannerName = file.name;
                 this.pickedBannerSize = ui.formatBytes(file.size);
+                this.pickedBannerPreview = URL.createObjectURL(file);
             } else {
                 this.pickedBannerName = '';
                 this.pickedBannerSize = '';
@@ -1609,6 +1625,10 @@ function webEventsConsole(config) {
         },
 
         clearPickedBanner() {
+            if (this.pickedBannerPreview) {
+                URL.revokeObjectURL(this.pickedBannerPreview);
+                this.pickedBannerPreview = null;
+            }
             this.pickedBannerName = '';
             this.pickedBannerSize = '';
             const input = document.getElementById('eventBannerFileInput');
