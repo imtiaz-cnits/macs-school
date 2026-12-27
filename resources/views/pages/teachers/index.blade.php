@@ -266,6 +266,7 @@
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center w-16">SL</th>
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[280px]">Personnel Profile</th>
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[200px]">Role &amp; Department</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] min-w-[175px] whitespace-nowrap">In–Out Timing</th>
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] w-40 whitespace-nowrap">Contact</th>
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right w-44">Actions</th>
                         </tr>
@@ -291,6 +292,12 @@
                                         <div class="h-3 w-24 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
                                     </div>
                                 </td>
+                                <td>
+                                    <div class="space-y-2">
+                                        <div class="h-4 w-32 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
+                                        <div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div>
+                                    </div>
+                                </td>
                                 <td><div class="h-4 w-24 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                                 <td><div class="h-8 w-28 ml-auto bg-gray-200 dark:bg-gray-700/60 rounded-lg"></div></td>
                             </tr>
@@ -300,7 +307,7 @@
                     <!-- Error State -->
                     <tbody x-show="!loading && loadError" x-cloak>
                         <tr>
-                            <td colspan="5" class="py-16 px-6 text-center">
+                            <td colspan="6" class="py-16 px-6 text-center">
                                 <div class="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 flex items-center justify-center mx-auto mb-3 text-rose-500">
                                     <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
                                 </div>
@@ -315,7 +322,7 @@
                     <!-- Empty State -->
                     <tbody x-show="!loading && !loadError && rows.length === 0" x-cloak>
                         <tr>
-                            <td colspan="5" class="py-16 px-6 text-center">
+                            <td colspan="6" class="py-16 px-6 text-center">
                                 <div class="w-16 h-16 rounded-2xl bg-gray-50 dark:bg-themeDark border border-gray-100 dark:border-white/[0.08] flex items-center justify-center mx-auto mb-4 text-gray-400 dark:text-gray-500">
                                     <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
@@ -351,7 +358,15 @@
                                                 <span class="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-themeDark border border-gray-200/70 dark:border-white/[0.06] text-[10px] font-mono font-bold text-gray-700 dark:text-gray-200" x-text="displayEmployeeId(item)"></span>
                                                 <span class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-[10px] font-mono font-bold text-themeBlue dark:text-sky-300" x-text="'ID: ' + (item.biometric_id || (10000 + Number(item.id)))"></span>
                                             </div>
-                                            <div class="text-[11px] font-medium text-gray-500 dark:text-gray-400 mt-1 truncate" x-text="item.email || 'No Email'"></div>
+                                            <div class="text-[11px] font-medium text-gray-500 dark:text-gray-400 mt-1 flex flex-wrap items-center gap-1.5">
+                                                <template x-if="item.login_status === 'none'">
+                                                    <span class="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-[9px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300">No Login</span>
+                                                </template>
+                                                <template x-if="item.login_status === 'suspended'">
+                                                    <span class="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Login Suspended</span>
+                                                </template>
+                                                <span class="truncate" x-text="item.email || (item.login_status === 'none' ? 'Attendance Only' : 'No Email')"></span>
+                                            </div>
                                         </div>
                                     </div>
                                 </td>
@@ -368,6 +383,25 @@
                                         <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30 text-[10px] font-bold"
                                              x-text="item.shift_name"></div>
                                     </template>
+                                </td>
+
+                                <!-- In-Out Timing (D5=A: Custom > Shift > Default) -->
+                                <td class="whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-gray-800 dark:text-gray-200 tabular-nums">
+                                        <svg class="w-3.5 h-3.5 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"/>
+                                        </svg>
+                                        <span x-text="item.timing?.display_range || 'Not Set'"></span>
+                                    </div>
+                                    <div class="mt-1">
+                                        <span class="px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider inline-flex items-center"
+                                              :class="item.timing?.source === 'custom'
+                                                  ? 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border-themeBlue/25'
+                                                  : (item.timing?.source === 'shift'
+                                                      ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-500/30'
+                                                      : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700')"
+                                              x-text="item.timing?.source_label || 'Default'"></span>
+                                    </div>
                                 </td>
 
                                 <!-- Contact -->

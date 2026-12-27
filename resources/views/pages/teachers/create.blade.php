@@ -30,6 +30,7 @@
         designationOptions: @js($designationOptions ?? []),
         departmentOptions: @js($departmentOptions ?? []),
         staffShifts: @js($staffShifts ?? []),
+        defaultTiming: @js($defaultTiming ?? null),
      })"
      x-init="init()">
 
@@ -46,7 +47,7 @@
                     Add New Teacher &amp; Staff
                 </h1>
                 <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">
-                    Register a new teacher or staff member and automatically create their dashboard login account
+                    Register a new teacher or staff member with optional dashboard login and attendance timing
                 </p>
             </div>
         </div>
@@ -56,14 +57,32 @@
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-6 md:p-8 shadow-sm hover:shadow-md transition-all duration-300">
         <form @submit.prevent="submitForm()" autocomplete="off" class="space-y-10">
 
-            <!-- Section 1: Login Account Credentials -->
+            <!-- Section 1: Identity & Optional Login Account -->
             <div>
-                <div class="flex items-center gap-3 pb-3 mb-6 border-b border-gray-100 dark:border-white/[0.06]">
-                    <span class="w-7 h-7 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-themeBlue font-mono font-black text-xs flex items-center justify-center shrink-0">1</span>
-                    <div>
-                        <h2 class="text-sm font-black tracking-wide text-gray-900 dark:text-white uppercase">Login Account Credentials</h2>
-                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Dashboard access credentials for this teacher or staff member</p>
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 mb-6 border-b border-gray-100 dark:border-white/[0.06]">
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-themeBlue font-mono font-black text-xs flex items-center justify-center shrink-0">1</span>
+                        <div>
+                            <h2 class="text-sm font-black tracking-wide text-gray-900 dark:text-white uppercase">Identity &amp; Dashboard Login Account</h2>
+                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">Turn off login creation for non-teaching staff who only need biometric attendance</p>
+                        </div>
                     </div>
+
+                    <button type="button"
+                            role="switch"
+                            :aria-checked="form.create_login_account ? 'true' : 'false'"
+                            @click="toggleLoginAccount()"
+                            :class="form.create_login_account ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-500/10' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-themeDark'"
+                            class="inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border-2 transition-all cursor-pointer shrink-0">
+                        <span class="text-[11px] font-black uppercase tracking-wider"
+                              :class="form.create_login_account ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500 dark:text-gray-400'"
+                              x-text="form.create_login_account ? 'Create Login Account' : 'No Login (Profile Only)'"></span>
+                        <span class="relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-200"
+                              :class="form.create_login_account ? 'bg-themeGreen' : 'bg-gray-300 dark:bg-gray-600'">
+                            <span class="inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform duration-200 mt-0.5"
+                                  :class="form.create_login_account ? 'translate-x-4' : 'translate-x-0.5'"></span>
+                        </span>
+                    </button>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -77,14 +96,18 @@
 
                     <div>
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">
-                            Email Address <span class="text-red-500 ml-0.5">*</span>
+                            <span x-text="form.create_login_account ? 'Email Address (Login ID)' : 'Contact Email (Optional)'"></span>
+                            <span x-show="form.create_login_account" class="text-red-500 ml-0.5">*</span>
                         </label>
-                        <input type="email" x-model="form.email" required placeholder="Used for dashboard login"
+                        <input type="email"
+                               x-model="form.email"
+                               :required="form.create_login_account"
+                               :placeholder="form.create_login_account ? 'Used for dashboard login' : 'Optional contact email (no login)'"
                                class="w-full h-11 px-3.5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                     </div>
 
                     <!-- Password with Accessible Eye Toggle -->
-                    <div>
+                    <div x-show="form.create_login_account">
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">
                             Password <span class="text-red-500 ml-0.5">*</span>
                         </label>
@@ -92,8 +115,8 @@
                             <input :type="showPassword ? 'text' : 'password'"
                                    x-model="form.password"
                                    autocomplete="new-password"
-                                   required
-                                   minlength="6"
+                                   :required="form.create_login_account"
+                                   :minlength="form.create_login_account ? 6 : null"
                                    placeholder="Min 6 characters"
                                    class="w-full h-11 pl-3.5 pr-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-sm font-semibold text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                             <button type="button"
@@ -109,6 +132,15 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
                                 </svg>
                             </button>
+                        </div>
+                    </div>
+
+                    <div x-show="!form.create_login_account" x-cloak class="flex items-end">
+                        <div class="w-full h-11 px-3.5 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-themeDark/60 flex items-center gap-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+                            <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <span class="truncate">No password needed; login can be enabled later.</span>
                         </div>
                     </div>
                 </div>
@@ -448,6 +480,142 @@
                         </div>
                     </div>
 
+                    <!-- Custom In-Out Timing Override (Optional) -->
+                    <div class="relative md:col-span-2 lg:col-span-3 rounded-2xl border border-gray-200/80 dark:border-white/[0.08] bg-gray-50/60 dark:bg-themeDark/50 p-4 space-y-3.5"
+                         :class="isTimePickerOpen ? 'z-30' : 'z-10'">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-7 h-7 rounded-lg bg-sky-50 dark:bg-themeBlue/15 border border-themeBlue/20 text-themeBlue flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                    </svg>
+                                </span>
+                                <div>
+                                    <h3 class="text-xs font-black tracking-wide text-gray-900 dark:text-white uppercase">Attendance Timing Override (Optional)</h3>
+                                    <p class="text-[11px] font-medium text-gray-500 dark:text-gray-400">Set individual check-in/out times for this profile, overriding the selected shift or global default</p>
+                                </div>
+                            </div>
+                            <button type="button"
+                                    x-show="hasAnyCustomTiming"
+                                    x-cloak
+                                    @click="clearCustomTiming()"
+                                    class="px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase tracking-wider hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors cursor-pointer">
+                                Clear Custom Time
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <template x-for="tf in timeFields" :key="tf.key">
+                                <div class="relative"
+                                     :class="openDropdown === tf.dropdown ? 'z-40' : 'z-10'"
+                                     @click.away="if (openDropdown === tf.dropdown) openDropdown = null"
+                                     @keydown.escape.window="if (openDropdown === tf.dropdown) openDropdown = null">
+                                    <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5"
+                                           x-text="tf.label"></label>
+                                    <input type="hidden" :name="tf.key" :value="form[tf.key]">
+                                    <button type="button"
+                                            @click.stop="openTimePicker(tf.key)"
+                                            :aria-expanded="openDropdown === tf.dropdown ? 'true' : 'false'"
+                                            :class="openDropdown === tf.dropdown ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
+                                            class="w-full h-11 px-3.5 bg-white dark:bg-themeNavy border-2 rounded-xl flex items-center justify-between gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left cursor-pointer">
+                                        <span class="truncate"
+                                              :class="!form[tf.key] ? 'text-gray-400 dark:text-gray-500 font-medium' : 'font-mono'"
+                                              x-text="form[tf.key] ? formatTime12h(form[tf.key]) : tf.placeholder"></span>
+                                        <svg class="w-4 h-4 shrink-0 transition-colors"
+                                             :class="openDropdown === tf.dropdown || form[tf.key] ? 'text-themeBlue' : 'text-gray-400'"
+                                             fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                        </svg>
+                                    </button>
+                                    <p x-show="tf.hint" class="mt-1 text-[10px] font-medium text-gray-400 dark:text-gray-500" x-text="tf.hint"></p>
+
+                                    <!-- Custom Time Picker Popover -->
+                                    <div x-show="openDropdown === tf.dropdown"
+                                         x-cloak
+                                         x-transition
+                                         @click.stop
+                                         :id="'time-picker-' + tf.key"
+                                         :class="tf.alignRight ? 'left-0 sm:right-0 sm:left-auto' : 'left-0'"
+                                         class="absolute z-50 mt-1.5 w-64 bg-white dark:bg-themeNavy border border-gray-200 dark:border-white/[0.08] rounded-2xl shadow-2xl p-3 space-y-3">
+                                        <div class="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-white/[0.06]">
+                                            <span class="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400" x-text="tf.label"></span>
+                                            <span class="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 text-[10px] font-mono font-black"
+                                                  x-text="form[tf.key] ? formatTime12h(form[tf.key]) : '--:-- --'"></span>
+                                        </div>
+
+                                        <div class="grid grid-cols-3 gap-2">
+                                            <!-- Hour (01-12) -->
+                                            <div>
+                                                <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 text-center mb-1">Hour</span>
+                                                <div class="max-h-40 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
+                                                    <template x-for="h in hours12" :key="h">
+                                                        <button type="button"
+                                                                @click="setTimePart(tf.key, 'hour', h)"
+                                                                :data-active-hour="form[tf.key] && parseTimeParts(form[tf.key]).hour === h ? '1' : '0'"
+                                                                class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors cursor-pointer"
+                                                                :class="form[tf.key] && parseTimeParts(form[tf.key]).hour === h ? 'bg-themeBlue text-white font-black shadow-sm' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
+                                                                x-text="String(h).padStart(2, '0')"></button>
+                                                    </template>
+                                                </div>
+                                            </div>
+
+                                            <!-- Minute (00-59) -->
+                                            <div>
+                                                <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 text-center mb-1">Min</span>
+                                                <div class="max-h-40 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
+                                                    <template x-for="m in minutes60" :key="m">
+                                                        <button type="button"
+                                                                @click="setTimePart(tf.key, 'minute', m)"
+                                                                :data-active-min="form[tf.key] && parseTimeParts(form[tf.key]).minute === m ? '1' : '0'"
+                                                                class="w-full py-1 rounded-lg text-xs font-mono font-bold text-center transition-colors cursor-pointer"
+                                                                :class="form[tf.key] && parseTimeParts(form[tf.key]).minute === m ? 'bg-themeBlue text-white font-black shadow-sm' : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-themeDark'"
+                                                                x-text="String(m).padStart(2, '0')"></button>
+                                                    </template>
+                                                </div>
+                                            </div>
+
+                                            <!-- AM / PM -->
+                                            <div>
+                                                <span class="block text-[9px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 text-center mb-1">AM/PM</span>
+                                                <div class="space-y-1.5">
+                                                    <button type="button"
+                                                            @click="setTimePart(tf.key, 'period', 'AM')"
+                                                            class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors cursor-pointer"
+                                                            :class="form[tf.key] && parseTimeParts(form[tf.key]).period === 'AM' ? 'bg-themeGreen text-white shadow-sm' : 'bg-gray-100 dark:bg-themeDark text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800'">AM</button>
+                                                    <button type="button"
+                                                            @click="setTimePart(tf.key, 'period', 'PM')"
+                                                            class="w-full py-2 rounded-lg text-xs font-black uppercase transition-colors cursor-pointer"
+                                                            :class="form[tf.key] && parseTimeParts(form[tf.key]).period === 'PM' ? 'bg-themeGreen text-white shadow-sm' : 'bg-gray-100 dark:bg-themeDark text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800'">PM</button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex items-center gap-2 pt-2 border-t border-gray-100 dark:border-white/[0.06]">
+                                            <button type="button"
+                                                    x-show="form[tf.key]"
+                                                    @click="clearTimeField(tf.key)"
+                                                    class="flex-1 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase tracking-wider hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors cursor-pointer">
+                                                Clear
+                                            </button>
+                                            <button type="button"
+                                                    @click="openDropdown = null"
+                                                    class="flex-1 py-1.5 rounded-lg bg-gradient-to-r from-themeBlue to-themeGreen text-white text-[10px] font-black uppercase tracking-wider hover:opacity-95 transition-opacity cursor-pointer">
+                                                Done
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border"
+                                  :class="timingPreviewBadgeClass"
+                                  x-text="timingPreviewBadgeText"></span>
+                            <span class="text-xs font-semibold text-gray-600 dark:text-gray-300" x-text="timingPreviewMessage"></span>
+                        </div>
+                    </div>
+
                     <!-- Address -->
                     <div class="md:col-span-2 lg:col-span-2">
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">
@@ -521,9 +689,17 @@ function teacherCreateForm(config) {
         storeUrl: config.storeUrl,
         indexUrl: config.indexUrl,
         shifts: Array.isArray(config.staffShifts) ? config.staffShifts : [],
+        defaultTiming: config.defaultTiming || null,
         genders: ['Male', 'Female', 'Other'],
         bloodGroups: ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'],
         monthNames: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+        hours12: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        minutes60: Array.from({ length: 60 }, (_, i) => i),
+        timeFields: [
+            { key: 'custom_in_time', dropdown: 'time_custom_in_time', label: 'Custom In Time', placeholder: 'Select In Time', hint: '', alignRight: false },
+            { key: 'custom_out_time', dropdown: 'time_custom_out_time', label: 'Custom Out Time', placeholder: 'Select Out Time', hint: '', alignRight: false },
+            { key: 'custom_late_time_end', dropdown: 'time_custom_late_time_end', label: 'Late Grace End (Optional)', placeholder: 'Auto (+30 min)', hint: 'Leave blank for automatic +30 min grace after In Time.', alignRight: true },
+        ],
 
         openDropdown: null,
         showPassword: false,
@@ -535,6 +711,7 @@ function teacherCreateForm(config) {
 
         form: {
             name: '',
+            create_login_account: true,
             email: '',
             password: '',
             employee_id: '',
@@ -546,6 +723,9 @@ function teacherCreateForm(config) {
             blood_group: '',
             biometric_id: '',
             shift_id: '',
+            custom_in_time: '',
+            custom_out_time: '',
+            custom_late_time_end: '',
             address: '',
         },
 
@@ -585,6 +765,141 @@ function teacherCreateForm(config) {
         get selectedShiftLabel() {
             const found = this.shifts.find((s) => String(s.id) === String(this.form.shift_id));
             return found ? found.label : 'Select Staff Shift (Optional)';
+        },
+
+        get hasAnyCustomTiming() {
+            return Boolean(this.form.custom_in_time || this.form.custom_out_time || this.form.custom_late_time_end);
+        },
+
+        get isTimePickerOpen() {
+            return typeof this.openDropdown === 'string' && this.openDropdown.startsWith('time_');
+        },
+
+        get timingPreviewBadgeText() {
+            if (this.form.custom_in_time && this.form.custom_out_time) return 'Custom';
+            if (this.form.custom_in_time || this.form.custom_out_time || this.form.custom_late_time_end) return 'Incomplete';
+            if (this.form.shift_id) return 'Shift';
+            return this.defaultTiming?.source_label || 'Default';
+        },
+
+        get timingPreviewBadgeClass() {
+            if (this.form.custom_in_time && this.form.custom_out_time) {
+                return 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border-themeBlue/25';
+            }
+            if (this.form.custom_in_time || this.form.custom_out_time || this.form.custom_late_time_end) {
+                return 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30';
+            }
+            if (this.form.shift_id) {
+                return 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30';
+            }
+            return 'bg-gray-100 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/[0.1]';
+        },
+
+        get timingPreviewMessage() {
+            const cIn = this.form.custom_in_time;
+            const cOut = this.form.custom_out_time;
+            const cLate = this.form.custom_late_time_end;
+            if (cIn && cOut) {
+                if (cOut <= cIn) return 'Custom Out Time must be later than Custom In Time.';
+                const lateLabel = cLate ? this.formatTime12h(cLate) : this.formatTime12h(this.addMinutesToTime(cIn, 30));
+                return `Effective schedule: ${this.formatTime12h(cIn)} – ${this.formatTime12h(cOut)} (late after ${lateLabel})`;
+            }
+            if (cIn || cOut || cLate) {
+                return 'Enter both Custom In Time and Custom Out Time to activate the override.';
+            }
+            if (this.form.shift_id) {
+                const found = this.shifts.find((s) => String(s.id) === String(this.form.shift_id));
+                return found ? `Uses assigned shift: ${found.label}` : 'Uses assigned staff shift.';
+            }
+            const range = this.defaultTiming?.display_range;
+            const shiftName = this.defaultTiming?.shift_name;
+            if (range && range !== 'Not Set') {
+                return `Fallback: ${range}${shiftName ? ' (' + shiftName + ')' : ''}`;
+            }
+            return 'No default staff shift is currently configured.';
+        },
+
+        formatTime12h(timeStr) {
+            if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '--';
+            const [hStr, mStr] = timeStr.split(':');
+            const h = parseInt(hStr, 10);
+            const suffix = h >= 12 ? 'PM' : 'AM';
+            const h12 = h % 12 || 12;
+            return `${String(h12).padStart(2, '0')}:${mStr} ${suffix}`;
+        },
+
+        addMinutesToTime(timeStr, mins) {
+            if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '';
+            const [hStr, mStr] = timeStr.split(':');
+            const total = Math.min(23 * 60 + 59, parseInt(hStr, 10) * 60 + parseInt(mStr, 10) + mins);
+            return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+        },
+
+        toggleLoginAccount() {
+            this.form.create_login_account = !this.form.create_login_account;
+            if (!this.form.create_login_account) {
+                this.form.password = '';
+                this.showPassword = false;
+            }
+        },
+
+        clearCustomTiming() {
+            this.form.custom_in_time = '';
+            this.form.custom_out_time = '';
+            this.form.custom_late_time_end = '';
+            if (this.isTimePickerOpen) {
+                this.openDropdown = null;
+            }
+        },
+
+        clearTimeField(fieldKey) {
+            this.form[fieldKey] = '';
+            this.openDropdown = null;
+        },
+
+        openTimePicker(fieldKey) {
+            const targetDropdown = 'time_' + fieldKey;
+            if (this.openDropdown === targetDropdown) {
+                this.openDropdown = null;
+                return;
+            }
+            this.openDropdown = targetDropdown;
+            this.$nextTick(() => {
+                const container = document.getElementById('time-picker-' + fieldKey);
+                if (!container) return;
+                const scrollCenter = (btn) => {
+                    if (!btn || !btn.parentElement) return;
+                    const list = btn.parentElement;
+                    list.scrollTop = Math.max(0, btn.offsetTop - list.offsetTop - (list.clientHeight / 2) + (btn.offsetHeight / 2));
+                };
+                scrollCenter(container.querySelector('[data-active-hour="1"]'));
+                scrollCenter(container.querySelector('[data-active-min="1"]'));
+            });
+        },
+
+        parseTimeParts(timeStr) {
+            const parts = String(timeStr || '08:00').split(':');
+            const h24 = parseInt(parts[0], 10);
+            const safeH24 = isNaN(h24) ? 8 : h24;
+            const minute = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+            const period = safeH24 >= 12 ? 'PM' : 'AM';
+            let hour = safeH24 % 12;
+            if (hour === 0) hour = 12;
+            return { hour, minute, period };
+        },
+
+        setTimePart(fieldKey, part, val) {
+            let fallback = '08:00';
+            if (fieldKey === 'custom_out_time') {
+                fallback = '16:00';
+            } else if (fieldKey === 'custom_late_time_end') {
+                fallback = this.form.custom_in_time ? this.addMinutesToTime(this.form.custom_in_time, 30) : '08:30';
+            }
+            const cur = this.parseTimeParts(this.form[fieldKey] || fallback);
+            cur[part] = val;
+            let h24 = cur.hour % 12;
+            if (cur.period === 'PM') h24 += 12;
+            this.form[fieldKey] = `${String(h24).padStart(2, '0')}:${String(cur.minute).padStart(2, '0')}`;
         },
 
         init() {
@@ -756,6 +1071,7 @@ function teacherCreateForm(config) {
         resetForm() {
             this.form = {
                 name: '',
+                create_login_account: true,
                 email: '',
                 password: '',
                 employee_id: '',
@@ -767,6 +1083,9 @@ function teacherCreateForm(config) {
                 blood_group: '',
                 biometric_id: '',
                 shift_id: '',
+                custom_in_time: '',
+                custom_out_time: '',
+                custom_late_time_end: '',
                 address: '',
             };
             this.showPassword = false;
@@ -785,9 +1104,43 @@ function teacherCreateForm(config) {
                 await showAlert('Please choose a Joining Date before saving.', 'Validation Required');
                 return;
             }
+            if (this.form.create_login_account) {
+                if (!this.form.email.trim()) {
+                    await showAlert('Email Address is required when creating a dashboard login account.', 'Validation Required');
+                    return;
+                }
+                if (!this.form.password || this.form.password.length < 6) {
+                    await showAlert('Password must be at least 6 characters when creating a dashboard login account.', 'Validation Required');
+                    return;
+                }
+            }
+            const cIn = this.form.custom_in_time;
+            const cOut = this.form.custom_out_time;
+            const cLate = this.form.custom_late_time_end;
+            if ((cIn && !cOut) || (!cIn && cOut)) {
+                await showAlert('Please provide both Custom In Time and Custom Out Time (or leave both blank).', 'Validation Required');
+                return;
+            }
+            if (cIn && cOut && cOut <= cIn) {
+                await showAlert('Custom Out Time must be later than Custom In Time.', 'Validation Required');
+                return;
+            }
+            if (cLate && (!cIn || !cOut || cLate < cIn || cLate >= cOut)) {
+                await showAlert('Late Grace End must be between Custom In Time and Custom Out Time.', 'Validation Required');
+                return;
+            }
 
             const formData = new FormData();
-            Object.entries(this.form).forEach(([k, v]) => formData.append(k, v ?? ''));
+            Object.entries(this.form).forEach(([k, v]) => {
+                if (k === 'create_login_account') {
+                    formData.append(k, v ? '1' : '0');
+                    return;
+                }
+                if (k === 'password' && !this.form.create_login_account) {
+                    return;
+                }
+                formData.append(k, v ?? '');
+            });
             if (this.photoFile) {
                 formData.append('photo', this.photoFile);
             }

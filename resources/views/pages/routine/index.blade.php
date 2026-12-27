@@ -897,7 +897,7 @@
                                             <span class="text-xs font-black text-themeBlue leading-tight uppercase mb-1 block line-clamp-2 print-subject" x-text="routineData[day][i].subject ? (routineData[day][i].subject.subject_name || routineData[day][i].subject.name) : 'N/A'"></span>
                                             
                                             <!-- Teacher Name -->
-                                            <span class="text-[10px] font-bold text-themeGreen capitalize block truncate print-teacher" x-text="routineData[day][i].teacher && routineData[day][i].teacher.user ? routineData[day][i].teacher.user.name : 'Unknown'"></span>
+                                            <span class="text-[10px] font-bold text-themeGreen capitalize block truncate print-teacher" x-text="routineData[day][i].teacher ? (routineData[day][i].teacher.name || (routineData[day][i].teacher.user ? routineData[day][i].teacher.user.name : 'Unknown')) : 'Unknown'"></span>
                                         </div>
                                     </template>
                                     

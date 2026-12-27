@@ -215,6 +215,30 @@
                         <span class="text-sm font-bold text-gray-900 dark:text-white" x-text="teacher.shift_name"></span>
                     </div>
                     <div class="p-4 bg-gray-50/70 dark:bg-themeDark/60 rounded-2xl border border-gray-100 dark:border-white/[0.06]">
+                        <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 block mb-1">In–Out Timing</span>
+                        <span class="text-sm font-mono font-bold text-gray-900 dark:text-white tabular-nums block" x-text="teacher.timing_range"></span>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span class="px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider"
+                                  :class="teacher.timing_source === 'custom'
+                                      ? 'bg-sky-50 dark:bg-themeBlue/15 text-themeBlue dark:text-sky-300 border-themeBlue/25'
+                                      : (teacher.timing_source === 'shift'
+                                          ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-500/30'
+                                          : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700')"
+                                  x-text="teacher.timing_source_label"></span>
+                            <span x-show="teacher.timing_late !== '--'" x-cloak class="text-[10px] font-semibold text-gray-500 dark:text-gray-400" x-text="'Grace: ' + teacher.timing_late"></span>
+                        </div>
+                    </div>
+                    <div class="p-4 bg-gray-50/70 dark:bg-themeDark/60 rounded-2xl border border-gray-100 dark:border-white/[0.06]">
+                        <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 block mb-1">Dashboard Login</span>
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider"
+                              :class="teacher.login_status === 'active'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-700/60'
+                                  : (teacher.login_status === 'suspended'
+                                      ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-700/60'
+                                      : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700')"
+                              x-text="teacher.login_status === 'active' ? 'Active' : (teacher.login_status === 'suspended' ? 'Suspended' : 'No Login Account')"></span>
+                    </div>
+                    <div class="p-4 bg-gray-50/70 dark:bg-themeDark/60 rounded-2xl border border-gray-100 dark:border-white/[0.06]">
                         <span class="text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-gray-500 block mb-1">Created By</span>
                         <span class="text-sm font-bold text-gray-900 dark:text-white truncate block" x-text="teacher.created_by"></span>
                     </div>
@@ -285,6 +309,11 @@ function teacherProfileView(config) {
             phone: '...',
             joining_date: '...',
             shift_name: '...',
+            timing_range: '...',
+            timing_source: 'default',
+            timing_source_label: 'Default',
+            timing_late: '--',
+            login_status: 'active',
             created_by: '...',
             gender: '...',
             blood_group: '...',
@@ -327,14 +356,19 @@ function teacherProfileView(config) {
 
                 this.photoPath = t.photo || '';
                 this.teacher = {
-                    name: t.user?.name || 'Staff Member',
-                    email: t.user?.email || 'No Email',
+                    name: t.display_name || t.name || t.user?.name || 'Staff Member',
+                    email: t.email || t.user?.email || (t.has_login === false ? 'No Login Account' : 'No Email'),
                     employee_id: t.employee_id || ('MACS-T-' + t.id),
                     designation: t.designation || 'Staff',
                     department: t.department || 'General',
                     phone: t.phone || 'N/A',
                     joining_date: this.formatDate(t.joining_date),
-                    shift_name: t.shift?.name || t.shift?.shift_name || 'Regular Staff',
+                    shift_name: t.shift?.name || t.shift?.shift_name || 'Default Shift',
+                    timing_range: t.timing?.display_range || 'Not Set',
+                    timing_source: t.timing?.source || 'default',
+                    timing_source_label: t.timing?.source_label || 'Default',
+                    timing_late: t.timing?.late_display || '--',
+                    login_status: t.login_status || (t.user_id ? 'active' : 'none'),
                     created_by: t.creator?.name || 'Administrator',
                     gender: t.gender || 'N/A',
                     blood_group: t.blood_group || 'N/A',

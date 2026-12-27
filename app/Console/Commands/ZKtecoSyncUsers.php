@@ -183,7 +183,7 @@ class ZKtecoSyncUsers extends Command
                     $teacher->update(['biometric_id' => (string)$deviceId]);
                 }
 
-                $teacherName = $teacher->user->name ?? $teacher->name ?? ('Staff ' . $teacher->id);
+                $teacherName = trim((string) ($teacher->name ?? '')) ?: ($teacher->user?->name ?? ('Staff ' . $teacher->id));
                 $cleanName = substr(preg_replace('/[^A-Za-z0-9\s]/', '', $teacherName), 0, 24);
                 if (empty($cleanName)) {
                     $cleanName = "Staff " . $teacher->id;

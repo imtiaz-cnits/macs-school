@@ -13,6 +13,25 @@ class Teacher extends Model
     
     protected $guarded = [];
 
+    protected static function booted(): void
+    {
+        static::creating(static function (self $teacher): void {
+            $ownName = trim((string) ($teacher->attributes['name'] ?? ''));
+            if ($ownName === '' && !empty($teacher->user_id)) {
+                $user = $teacher->relationLoaded('user') && $teacher->user
+                    ? $teacher->user
+                    : User::query()->find($teacher->user_id, ['id', 'name', 'email']);
+
+                if ($user) {
+                    $teacher->attributes['name'] = trim((string) $user->name);
+                    if (trim((string) ($teacher->attributes['email'] ?? '')) === '' && !empty($user->email)) {
+                        $teacher->attributes['email'] = trim((string) $user->email);
+                    }
+                }
+            }
+        });
+    }
+
     /**
      * Unconditionally exclude any teacher record linked to a Super Admin account
      * (either holding the `super-admin` role or matching the protected Super Admin email).
@@ -55,5 +74,33 @@ class Teacher extends Model
     public function shift()
     {
         return $this->belongsTo(Shift::class, 'shift_id');
+    }
+
+    /**
+     * Authoritative display name usable even when `user_id` is NULL.
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        $ownName = trim((string) ($this->attributes['name'] ?? ''));
+        if ($ownName !== '') {
+            return $ownName;
+        }
+
+        if ($this->relationLoaded('user') && $this->user) {
+            $userName = trim((string) ($this->user->name ?? ''));
+            if ($userName !== '') {
+                return $userName;
+            }
+        }
+
+        return 'Staff #' . $this->id;
+    }
+
+    /**
+     * Whether this profile has a linked dashboard login user account.
+     */
+    public function hasLoginAccount(): bool
+    {
+        return !empty($this->user_id);
     }
 }
