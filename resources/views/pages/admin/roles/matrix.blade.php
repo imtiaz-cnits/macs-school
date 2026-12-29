@@ -58,7 +58,7 @@
 
     <!-- Active Role Permission Workspace -->
     <template x-if="activeRole">
-        <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl shadow-sm overflow-hidden">
+        <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl shadow-sm overflow-hidden">
             @if($actorIsSuper)
             <!-- Super Admin Read-Only Banner -->
             <template x-if="activeRole.is_super_admin">
@@ -78,7 +78,7 @@
             <template x-if="!activeRole.is_super_admin">
                 <div>
                     <!-- Toolbar -->
-                    <div class="p-6 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/50 dark:bg-themeDark/30 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                    <div class="p-3 sm:p-6 border-b border-gray-100 dark:border-white/[0.06] bg-gray-50/50 dark:bg-themeDark/30 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 lg:gap-4">
                         <div>
                             <div class="flex flex-wrap items-center gap-2.5">
                                 <h2 class="text-lg font-black text-gray-900 dark:text-white" x-text="activeRole.name + ' Permissions'"></h2>
@@ -88,8 +88,8 @@
                             <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mt-1" x-text="activeRole.description || 'Toggle individual menu, submenu, and action permissions below.'"></p>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-                            <div class="relative flex-1 lg:w-64">
+                        <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full lg:w-auto">
+                            <div class="relative w-full sm:flex-1 lg:w-64">
                                 <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                                 </div>
@@ -100,7 +100,7 @@
                                     x-show="activeRole.can_edit"
                                     @click="savePermissions()"
                                     :disabled="saving"
-                                    class="h-10 px-6 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 shrink-0">
+                                    class="w-full sm:w-auto h-10 px-6 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 shrink-0">
                                 <span x-show="!saving">Save Role Permissions</span>
                                 <span x-show="saving">Saving...</span>
                             </button>
@@ -108,16 +108,16 @@
                     </div>
 
                     <!-- Read-Only Warning if Actor Cannot Edit This Role -->
-                    <div x-show="!activeRole.can_edit" x-cloak class="mx-6 mt-5 p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 text-xs font-bold text-amber-800 dark:text-amber-300">
+                    <div x-show="!activeRole.can_edit" x-cloak class="mx-3 sm:mx-6 mt-3 sm:mt-5 p-3 sm:p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 text-xs font-bold text-amber-800 dark:text-amber-300">
                         Read-Only View: Your current role tier can inspect this matrix but cannot modify permissions for a role equal to or higher than your own tier.
                     </div>
 
                     <!-- Module -> Submenu -> Feature Grid -->
-                    <div class="p-6 space-y-5">
+                    <div class="p-3 sm:p-6 space-y-3 sm:space-y-5">
                         <template x-for="[moduleName, submenus] in Object.entries(filteredModules)" :key="moduleName">
-                            <div class="rounded-3xl border border-gray-200/80 dark:border-white/[0.08] overflow-hidden">
+                            <div class="w-full min-w-0 rounded-3xl border border-gray-200/80 dark:border-white/[0.08] overflow-hidden">
                                 <!-- Module Header -->
-                                <div class="px-5 py-3.5 bg-gray-50/90 dark:bg-themeDark/60 border-b border-gray-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+                                <div class="px-3 py-3 sm:px-5 sm:py-3.5 bg-gray-50/90 dark:bg-themeDark/60 border-b border-gray-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                                     <div class="flex items-center gap-2.5">
                                         <span class="text-xs font-black text-gray-900 dark:text-white uppercase tracking-wider" x-text="moduleName"></span>
                                         <span class="px-2 py-0.5 rounded-lg bg-white dark:bg-themeNavy border border-gray-200/80 dark:border-white/[0.08] font-mono text-[10px] font-black text-themeBlue" x-text="moduleSelectedCount(moduleName) + ' / ' + moduleTotalCount(moduleName)"></span>
@@ -130,7 +130,7 @@
                                 </div>
 
                                 <!-- Submenus -->
-                                <div class="divide-y divide-gray-100 dark:divide-white/[0.05] p-5 space-y-4">
+                                <div class="divide-y divide-gray-100 dark:divide-white/[0.05] p-3 sm:p-5 space-y-3 sm:space-y-4">
                                     <template x-for="[submenuName, perms] in Object.entries(submenus)" :key="submenuName">
                                         <div class="pt-3 first:pt-0">
                                             <div class="flex items-center justify-between mb-2.5">
@@ -140,7 +140,7 @@
 
                                             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                                                 <template x-for="perm in perms" :key="perm.id">
-                                                    <label class="flex items-start gap-2.5 p-3 rounded-2xl border-2 transition-all select-none"
+                                                    <label class="w-full min-w-0 flex items-start gap-2.5 p-3 rounded-2xl border-2 transition-all select-none"
                                                            :class="[
                                                                isChecked(perm.id) ? 'border-themeBlue/40 bg-blue-50/50 dark:bg-themeBlue/10' : 'border-gray-100 dark:border-gray-800 bg-gray-50/30 dark:bg-themeDark/30',
                                                                (!activeRole.can_edit || !perm.actor_can_grant) ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer hover:border-themeBlue/60'
@@ -177,11 +177,11 @@
                     </div>
 
                     <!-- Sticky Bottom Save Bar -->
-                    <div x-show="activeRole.can_edit" class="px-6 py-4 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/70 dark:bg-themeDark/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div x-show="activeRole.can_edit" class="px-3 py-3 sm:px-6 sm:py-4 border-t border-gray-100 dark:border-white/[0.06] bg-gray-50/70 dark:bg-themeDark/40 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                         <span class="text-xs font-semibold text-gray-500 dark:text-gray-400">
                             Changes apply live across all menus, submenus, web routes, and AJAX endpoints for <span class="font-black text-gray-800 dark:text-white" x-text="activeRole.name"></span>.
                         </span>
-                        <button type="button" @click="savePermissions()" :disabled="saving" class="h-11 px-7 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 shrink-0">
+                        <button type="button" @click="savePermissions()" :disabled="saving" class="w-full sm:w-auto h-11 px-7 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all text-xs uppercase tracking-widest active:scale-95 disabled:opacity-50 shrink-0">
                             <span x-show="!saving">Save Role Permissions</span>
                             <span x-show="saving">Saving...</span>
                         </button>

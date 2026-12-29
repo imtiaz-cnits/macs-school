@@ -458,12 +458,12 @@
                 </div>
 
                 <!-- Filter Actions -->
-                <div class="sm:col-span-2 lg:col-span-12 flex items-center justify-end gap-3 pt-2 border-t border-gray-100 dark:border-white/[0.06]">
-                    <a href="{{ route('accounts.reports.class_wise') }}" class="h-11 px-5 border-2 border-gray-150 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-wider flex items-center justify-center transition-all active:scale-95">
+                <div class="col-span-full lg:col-span-12 flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 border-t border-gray-100 dark:border-white/[0.06]">
+                    <a href="{{ route('accounts.reports.class_wise') }}" class="flex-1 sm:flex-none h-11 px-4 sm:px-5 border-2 border-gray-150 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-wider flex items-center justify-center transition-all active:scale-95">
                         Reset Filters
                     </a>
-                    <button type="submit" class="h-11 px-6 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-blue-600 hover:to-emerald-600 text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <button type="submit" class="flex-1 sm:flex-none h-11 px-4 sm:px-6 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-blue-600 hover:to-emerald-600 text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                         Generate Report
                     </button>
                 </div>

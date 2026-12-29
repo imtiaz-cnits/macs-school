@@ -147,7 +147,7 @@
         </h1>
         <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">Monitor, filter, and manage registered student accounts.</p>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center justify-start gap-2">
         <!-- Bulk RFID Sync -->
         <button type="button" onclick="bulkSyncRfidCards()" class="btn-sm bg-white dark:bg-themeNavy text-themeBlue border border-themeBlue/25 rounded-xl hover:bg-themeBlue/5 hover:-translate-y-0.5 hover:shadow-md transition-all flex items-center gap-1.5 !h-9 !px-3">
             <svg class="w-4 h-4 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
@@ -169,7 +169,7 @@
                 <span>Export</span>
                 <svg class="w-3 h-3 text-gray-400 transition-transform duration-200" :class="open ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
-            <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute right-0 z-50 w-44 mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1">
+            <div x-show="open" x-cloak @click.away="open = false" x-transition class="absolute left-0 sm:left-auto sm:right-0 z-50 w-44 mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1">
                 <button type="button" @click="window.exportToExcel(); open = false;" class="w-full flex items-center gap-2 px-4 py-2.5 text-xs text-left text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors">
                     <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-450 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                     <span>Download Excel</span>
@@ -622,12 +622,12 @@
 
         <!-- Action Bar: Selection Controls & Count -->
         <div class="px-6 py-3 bg-gray-50/80 dark:bg-themeDark/20 border-b border-gray-150 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center justify-start gap-2">
                 <span class="text-xs font-bold px-3 py-1 rounded-full bg-themeBlue/10 text-themeBlue border border-themeBlue/20"
                       x-text="selectedColumns.length + ' column' + (selectedColumns.length === 1 ? '' : 's') + ' selected'"></span>
                 <span class="text-[11px] text-gray-500 dark:text-gray-400">Total available: {{ count($exportColumns) }}</span>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center justify-start gap-2">
                 <button type="button" @click="selectAll()" class="px-3 py-1 text-xs font-bold rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-white dark:hover:bg-themeNavy text-gray-700 dark:text-gray-300 transition-colors">
                     Select All
                 </button>
@@ -1100,7 +1100,7 @@
                             <img src="${photoUrl}" alt="Photo" class="w-12 h-12 rounded-2xl object-cover border border-gray-100 dark:border-white/[0.08] shadow-sm">
                         </td>
                         <td class="py-0 px-0">
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center justify-start gap-2">
                                 <div class="text-sm font-bold text-gray-900 dark:text-gray-100">${item.student_name}</div>
                                 ${statusBadge}
                             </div>

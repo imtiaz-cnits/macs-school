@@ -115,9 +115,12 @@
                     </div>
                 </div>
 
-                <div class="md:col-span-2 flex items-center gap-2">
-                    <button type="submit" class="flex-1 h-10 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl text-[11px] uppercase tracking-widest shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer active:scale-95">Filter</button>
-                    <a href="{{ route('tyro-dashboard.users.index') }}" class="h-10 px-3.5 bg-gray-100 hover:bg-gray-200 dark:bg-themeDark dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 font-black rounded-xl text-[11px] uppercase tracking-wider inline-flex items-center justify-center transition-all !no-underline" title="Reset Filters">Reset</a>
+                <div class="md:col-span-2 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <button type="submit" class="flex-1 min-w-0 h-10 bg-gradient-to-r from-themeBlue to-themeGreen text-white font-black rounded-xl text-[11px] uppercase tracking-widest shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer active:scale-95">Filter</button>
+                    <a href="{{ route('tyro-dashboard.users.index') }}" class="h-10 w-10 px-0 sm:w-auto sm:px-3.5 shrink-0 bg-gray-100 hover:bg-gray-200 dark:bg-themeDark dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 font-black rounded-xl text-[11px] uppercase tracking-wider inline-flex items-center justify-center transition-all !no-underline" title="Reset Filters">
+                        <svg class="w-3.5 h-3.5 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                        <span class="hidden sm:inline">Reset</span>
+                    </a>
                 </div>
             </div>
         </form>

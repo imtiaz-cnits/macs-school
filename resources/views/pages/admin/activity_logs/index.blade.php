@@ -50,8 +50,8 @@
             </p>
         </div>
 
-        <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
-            <span class="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-themeBlue/10 dark:bg-themeBlue/15 border border-themeBlue/20 text-[10px] font-black uppercase tracking-[0.14em] text-themeBlue whitespace-nowrap">
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto sm:shrink-0">
+            <span class="inline-flex items-center gap-2 h-auto min-h-[38px] sm:h-11 px-3 sm:px-4 py-1.5 sm:py-0 rounded-xl bg-themeBlue/10 dark:bg-themeBlue/15 border border-themeBlue/20 text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-[0.14em] text-themeBlue whitespace-normal sm:whitespace-nowrap max-w-full">
                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                 </svg>
@@ -307,13 +307,13 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
                     <a href="{{ route('admin.activity_logs.index') }}"
-                       class="h-10 px-5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-themeDark/60 dark:hover:bg-themeDark text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-[0.15em] inline-flex items-center justify-center transition-all !no-underline">
+                       class="h-10 px-4 sm:px-5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-themeDark/60 dark:hover:bg-themeDark text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-[0.15em] inline-flex items-center justify-center transition-all !no-underline shrink-0">
                         Reset
                     </a>
                     <button type="submit"
-                            class="h-10 px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-[0.15em] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
+                            class="flex-1 sm:flex-none h-10 px-5 sm:px-6 rounded-xl bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black uppercase tracking-[0.15em] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer">
                         Apply Filters
                     </button>
                 </div>

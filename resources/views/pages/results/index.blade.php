@@ -52,14 +52,14 @@
             <input type="hidden" name="publish_date" :value="form.publish_date">
 
             <!-- Report Type Switcher Tabs -->
-            <div class="mb-8 p-1.5 bg-gray-50 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] rounded-2xl flex flex-col sm:flex-row gap-2 max-w-xl mx-auto">
-                <button type="button" @click="reportType = 'single'" class="flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2" :class="reportType === 'single' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                    <span>Single Exam</span>
+            <div class="mb-8 p-1.5 bg-gray-50 dark:bg-themeDark/60 border border-gray-100 dark:border-white/[0.06] rounded-2xl flex flex-row gap-1.5 sm:gap-2 max-w-xl mx-auto">
+                <button type="button" @click="reportType = 'single'" class="flex-1 min-w-0 py-2.5 sm:py-3 px-2.5 sm:px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2" :class="reportType === 'single' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span class="leading-tight">Single Exam</span>
                 </button>
-                <button type="button" @click="reportType = 'combined'" class="flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2" :class="reportType === 'combined' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
-                    <span>Combined 3-Terms</span>
+                <button type="button" @click="reportType = 'combined'" class="flex-1 min-w-0 py-2.5 sm:py-3 px-2.5 sm:px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2" :class="reportType === 'combined' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-md' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                    <span class="leading-tight">Combined 3-Terms</span>
                 </button>
             </div>
 

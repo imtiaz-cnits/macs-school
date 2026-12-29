@@ -390,23 +390,23 @@
 
     <!-- Report Type Switcher Tabs (Screen Only) -->
     <div class="bg-white dark:bg-themeNavy rounded-2xl border border-gray-100 dark:border-white/[0.06] p-1.5 shadow-sm mb-6 flex flex-wrap gap-2 no-print">
-        <button type="button" @click="setReportType('daily')" :class="form.report_type === 'daily' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <button type="button" @click="setReportType('daily')" :class="form.report_type === 'daily' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start md:justify-center text-left md:text-center gap-2">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
             <span>Daily Attendance</span>
         </button>
 
-        <button type="button" @click="setReportType('monthly')" :class="form.report_type === 'monthly' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <button type="button" @click="setReportType('monthly')" :class="form.report_type === 'monthly' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start md:justify-center text-left md:text-center gap-2">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
             <span>Monthly Summary</span>
         </button>
 
-        <button type="button" @click="setReportType('student_history')" :class="form.report_type === 'student_history' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+        <button type="button" @click="setReportType('student_history')" :class="form.report_type === 'student_history' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start md:justify-center text-left md:text-center gap-2">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
             <span>Student History</span>
         </button>
 
-        <button type="button" @click="setReportType('absentee')" :class="form.report_type === 'absentee' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+        <button type="button" @click="setReportType('absentee')" :class="form.report_type === 'absentee' ? 'bg-gradient-to-r from-themeBlue to-themeGreen text-white shadow-sm' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-themeDark/45'" class="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-start md:justify-center text-left md:text-center gap-2">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
             <span>Absentee Report</span>
         </button>
     </div>
@@ -657,14 +657,32 @@
             </div>
         </div>
 
-        <!-- Quick Period Preset Buttons -->
-        <div class="flex items-center gap-2 mt-4 pt-3 border-t border-gray-100 dark:border-white/[0.04]">
+        <!-- Quick Period Preset Buttons (Desktop / Tablet) -->
+        <div class="hidden md:flex items-center gap-2 mt-4 pt-3 border-t border-gray-100 dark:border-white/[0.04]">
             <span class="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-1">Quick Range:</span>
             <button type="button" @click="setPeriodPreset('today')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-themeBlue hover:text-themeBlue transition-all">Today</button>
             <button type="button" @click="setPeriodPreset('yesterday')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-themeBlue hover:text-themeBlue transition-all">Yesterday</button>
             <button type="button" @click="setPeriodPreset('this_week')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-themeBlue hover:text-themeBlue transition-all">This Week</button>
             <button type="button" @click="setPeriodPreset('this_month')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-themeBlue hover:text-themeBlue transition-all">This Month</button>
             <button type="button" @click="setPeriodPreset('last_month')" class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-themeBlue hover:text-themeBlue transition-all">Last Month</button>
+        </div>
+
+        <!-- Quick Range Custom Dropdown (Mobile Only) -->
+        <div class="md:hidden mt-3 pt-3 border-t border-gray-100 dark:border-white/[0.04]" x-data="{ qrOpen: false, qrLabel: 'Quick Range' }" @click.away="qrOpen = false">
+            <label class="block text-[10px] font-black text-gray-550 dark:text-gray-400 uppercase tracking-widest mb-1.5 ml-0.5">Quick Range</label>
+            <div class="relative">
+                <button type="button" @click="qrOpen = !qrOpen" class="w-full h-10 px-3 bg-gray-50/50 dark:bg-themeDark border-2 border-gray-100 dark:border-gray-800 rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-left">
+                    <span class="truncate" x-text="qrLabel"></span>
+                    <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform duration-200" :class="qrOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </button>
+                <div x-show="qrOpen" x-cloak x-transition class="absolute left-0 right-0 z-50 mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 overflow-hidden">
+                    <button type="button" @click="setPeriodPreset('today'); qrLabel = 'Today'; qrOpen = false" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="qrLabel === 'Today' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"><span>Today</span></button>
+                    <button type="button" @click="setPeriodPreset('yesterday'); qrLabel = 'Yesterday'; qrOpen = false" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="qrLabel === 'Yesterday' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"><span>Yesterday</span></button>
+                    <button type="button" @click="setPeriodPreset('this_week'); qrLabel = 'This Week'; qrOpen = false" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="qrLabel === 'This Week' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"><span>This Week</span></button>
+                    <button type="button" @click="setPeriodPreset('this_month'); qrLabel = 'This Month'; qrOpen = false" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="qrLabel === 'This Month' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"><span>This Month</span></button>
+                    <button type="button" @click="setPeriodPreset('last_month'); qrLabel = 'Last Month'; qrOpen = false" class="w-full flex items-center justify-between px-4 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-themeDark/45 transition-colors" :class="qrLabel === 'Last Month' ? 'bg-indigo-50 dark:bg-themeBlue/10 text-themeBlue font-black' : 'text-gray-700 dark:text-gray-200 font-semibold'"><span>Last Month</span></button>
+                </div>
+            </div>
         </div>
     </div>
 

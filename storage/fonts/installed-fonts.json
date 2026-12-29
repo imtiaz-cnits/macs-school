@@ -1,13 +1,13 @@
 {
     "noto serif bengali": {
-        "normal": "D:\\Running Works\\04. Clients Back-end Projects - 2025\\PHP - Laravel\\MACS School\\macs-school\\storage\\fonts\/noto_serif_bengali_normal_e5e8ae230715b1d3075d689d1cfbf38c",
-        "bold": "D:\\Running Works\\04. Clients Back-end Projects - 2025\\PHP - Laravel\\MACS School\\macs-school\\storage\\fonts\/noto_serif_bengali_bold_224e6626558f2a87a7fc44ed206ed9ad",
-        "500": "noto_serif_bengali_500_3a05db9008192299b6e30adcb523254e"
+        "normal": "F:\\Running-work\\school\\macs-school\\storage\\fonts\/noto_serif_bengali_normal_195b8cd7d869d28e5c0389aed66a0935",
+        "bold": "noto_serif_bengali_bold_20719b4d8f77bb5c9d71ad1724155320",
+        "500": "F:\\Running-work\\school\\macs-school\\storage\\fonts\/noto_serif_bengali_500_3a05db9008192299b6e30adcb523254e"
     },
     "inter": {
-        "normal": "D:\\Running Works\\04. Clients Back-end Projects - 2025\\PHP - Laravel\\MACS School\\macs-school\\storage\\fonts\/inter_normal_01e6cd9a18c9aa267062b7df19acf8ca",
-        "600": "D:\\Running Works\\04. Clients Back-end Projects - 2025\\PHP - Laravel\\MACS School\\macs-school\\storage\\fonts\/inter_600_20a2fe5c2d5a2c3cae38cf48533b0488",
-        "bold": "D:\\Running Works\\04. Clients Back-end Projects - 2025\\PHP - Laravel\\MACS School\\macs-school\\storage\\fonts\/inter_bold_6b5977222945369f7e953d00eb34944d",
-        "800": "inter_800_56c9c9251fd556e810d9aa8f18528759"
+        "normal": "F:\\Running-work\\school\\macs-school\\storage\\fonts\/inter_normal_684c7540c205e62a735c0f979baef0ea",
+        "600": "F:\\Running-work\\school\\macs-school\\storage\\fonts\/inter_600_fac0258f14c86b36d9dbbc4840467c90",
+        "bold": "F:\\Running-work\\school\\macs-school\\storage\\fonts\/inter_bold_7d3d75f131090651ee35b8ed2ea1a290",
+        "800": "inter_800_51152e7586b8e0ac04abc56db3b7bfd4"
     }
 }

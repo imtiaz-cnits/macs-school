@@ -125,13 +125,13 @@
                     </h3>
 
                     <!-- Quick Search / Filter Form -->
-                    <form action="{{ route('accounts.categories.index') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto">
-                        <input type="text" name="search" value="{{ request('search') }}" placeholder="Search category..." class="h-9 px-3 text-xs font-semibold rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-themeDark text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue">
-                        <button type="submit" class="h-9 px-3 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors">
+                    <form action="{{ route('accounts.categories.index') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto min-w-0">
+                        <input type="text" name="search" value="{{ request('search') }}" placeholder="Search category..." class="flex-1 min-w-0 h-9 px-3 text-xs font-semibold rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-themeDark text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue">
+                        <button type="submit" class="h-9 px-3 shrink-0 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors">
                             Search
                         </button>
                         @if(request('search'))
-                            <a href="{{ route('accounts.categories.index') }}" class="h-9 px-2.5 text-xs text-gray-400 hover:text-red-500 flex items-center">Clear</a>
+                            <a href="{{ route('accounts.categories.index') }}" title="Clear Search" class="h-9 px-2.5 shrink-0 text-xs text-gray-400 hover:text-red-500 flex items-center">Clear</a>
                         @endif
                     </form>
                 </div>

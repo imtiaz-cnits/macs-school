@@ -358,9 +358,9 @@
                 </div>
 
                 <!-- Daily Single Date Picker + Prev / Today / Next -->
-                <div x-show="form.mode === 'daily'" class="relative xl:col-span-3" :class="openDropdown === 'cal_date' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_date') { openDropdown = null; cal.monthMenu = false; }">
+                <div x-show="form.mode === 'daily'" class="relative col-span-full sm:col-span-2 xl:col-span-3 w-full" :class="openDropdown === 'cal_date' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_date') { openDropdown = null; cal.monthMenu = false; }">
                     <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-0.5">Attendance Date</label>
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex items-center gap-1.5 w-full">
                         <button type="button" @click="shiftDailyDate(-1)" title="Previous Day"
                                 class="h-11 w-9 shrink-0 rounded-xl border-2 border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-themeDark text-gray-600 dark:text-gray-300 hover:border-themeBlue flex items-center justify-center cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
@@ -468,14 +468,14 @@
                     </span>
                 </div>
 
-                <div x-show="form.mode === 'range'" x-cloak class="flex flex-wrap items-end gap-3">
+                <div x-show="form.mode === 'range'" x-cloak class="flex flex-wrap items-end gap-3 w-full lg:w-auto">
                     <!-- From Date Picker -->
-                    <div class="relative w-44" :class="openDropdown === 'cal_from' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_from') { openDropdown = null; cal.monthMenu = false; }">
+                    <div class="relative w-full sm:flex-none sm:w-44" :class="openDropdown === 'cal_from' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_from') { openDropdown = null; cal.monthMenu = false; }">
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1 ml-0.5">From Date</label>
                         <button type="button" @click="openCalendar('from_date')"
                                 :class="openDropdown === 'cal_from' ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
-                                class="w-full h-10 px-3 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer">
-                            <span class="truncate" x-text="formatDisplayDate(form.from_date)"></span>
+                                class="w-full h-10 px-2.5 sm:px-3 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between gap-1.5 text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer">
+                            <span class="whitespace-nowrap" x-text="formatDisplayDate(form.from_date)"></span>
                             <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         </button>
                         <div x-show="openDropdown === 'cal_from'" x-cloak x-transition
@@ -517,12 +517,12 @@
                     </div>
 
                     <!-- To Date Picker -->
-                    <div class="relative w-44" :class="openDropdown === 'cal_to' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_to') { openDropdown = null; cal.monthMenu = false; }">
+                    <div class="relative w-full sm:flex-none sm:w-44" :class="openDropdown === 'cal_to' ? 'z-40' : 'z-10'" @click.away="if (openDropdown === 'cal_to') { openDropdown = null; cal.monthMenu = false; }">
                         <label class="block text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-1 ml-0.5">To Date</label>
                         <button type="button" @click="openCalendar('to_date')"
                                 :class="openDropdown === 'cal_to' ? 'border-themeBlue ring-4 ring-themeBlue/10' : 'border-gray-100 dark:border-gray-800'"
-                                class="w-full h-10 px-3 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer">
-                            <span class="truncate" x-text="formatDisplayDate(form.to_date)"></span>
+                                class="w-full h-10 px-2.5 sm:px-3 bg-gray-50/50 dark:bg-themeDark border-2 rounded-xl flex items-center justify-between gap-1.5 text-xs font-bold text-gray-800 dark:text-gray-100 cursor-pointer">
+                            <span class="whitespace-nowrap" x-text="formatDisplayDate(form.to_date)"></span>
                             <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         </button>
                         <div x-show="openDropdown === 'cal_to'" x-cloak x-transition
@@ -564,7 +564,7 @@
                     </div>
 
                     <!-- Range Presets -->
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                         <button type="button" @click="applyPreset('this_month')"
                                 :class="form.preset === 'this_month' ? 'bg-themeBlue text-white border-themeBlue' : 'bg-gray-50 dark:bg-themeDark text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/[0.1]'"
                                 class="h-10 px-3 rounded-xl border text-[10px] font-black uppercase tracking-wider cursor-pointer">This Month</button>
@@ -574,7 +574,7 @@
                     </div>
 
                     <!-- Sub-view Toggle -->
-                    <div class="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-themeDark border border-gray-200/70 dark:border-white/[0.06]">
+                    <div class="inline-flex flex-wrap max-w-full p-1 rounded-xl bg-gray-100 dark:bg-themeDark border border-gray-200/70 dark:border-white/[0.06]">
                         <button type="button" @click="form.view = 'summary'; applyFilters()"
                                 :class="form.view === 'summary' ? 'bg-white dark:bg-themeNavy text-themeBlue shadow-sm' : 'text-gray-500 dark:text-gray-400'"
                                 class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer">Staff Summary</button>

@@ -48,12 +48,12 @@
         }
     </style>
 </head>
-<body class="font-sans text-gray-900 antialiased overflow-hidden">
+<body class="font-sans text-gray-900 antialiased overflow-y-auto lg:overflow-hidden">
 
     <div class="flex min-h-screen bg-white dark:bg-themeDark relative">
         
         <!-- Theme Switcher (Top Right Corner) -->
-        <div class="absolute top-6 right-6 z-50">
+        <div class="absolute top-4 right-4 lg:top-6 lg:right-6 z-50">
             <button type="button" onclick="toggleTheme()" class="w-10 h-10 rounded-xl bg-white dark:bg-themeNavy border border-gray-200 dark:border-gray-800/80 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-themeBlue dark:hover:text-themeBlue shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer" aria-label="Toggle theme">
                 <!-- Sun icon (shows in dark mode) -->
                 <svg class="sun-icon w-5 h-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -93,20 +93,20 @@
         </div>
 
         <!-- Right Form Column -->
-        <div class="w-full lg:w-1/2 flex items-center justify-center p-8 sm:p-12 lg:p-24 bg-gray-50 dark:bg-themeDark relative">
+        <div class="w-full lg:w-1/2 flex items-center justify-center px-5 pt-16 pb-16 sm:p-12 lg:p-24 bg-gray-50 dark:bg-themeDark relative">
             
             <div class="w-full max-w-md">
                 
                 <!-- Logo & Brand for Mobile screens -->
-                <div class="lg:hidden flex flex-col items-center mb-10 text-center">
-                    <div class="bg-white p-2 rounded-2xl shadow-xl mb-4 border border-gray-100 dark:border-gray-800 overflow-hidden flex items-center justify-center w-24 h-24">
+                <div class="lg:hidden flex flex-col items-center mb-6 sm:mb-10 text-center">
+                    <div class="bg-white p-2 rounded-2xl shadow-xl mb-3 sm:mb-4 border border-gray-100 dark:border-gray-800 overflow-hidden flex items-center justify-center w-20 h-20 sm:w-24 sm:h-24">
                         <img src="{{ asset('img/macs_logo.jpeg') }}" class="w-full h-full object-contain" alt="Logo">
                     </div>
-                    <h2 class="text-2xl font-black bg-gradient-to-r from-themeBlue to-themeGreen bg-clip-text text-transparent uppercase tracking-tighter">{{ config('app.name', 'MACS School & College') }}</h2>
+                    <h2 class="text-xl sm:text-2xl font-black bg-gradient-to-r from-themeBlue to-themeGreen bg-clip-text text-transparent uppercase tracking-tighter">{{ config('app.name', 'MACS School & College') }}</h2>
                 </div>
 
-                <div class="text-center lg:text-left mb-8">
-                    <h2 class="text-3xl font-black text-gray-900 dark:text-white mb-2 uppercase tracking-tighter">Welcome Back!</h2>
+                <div class="text-center lg:text-left mb-6 sm:mb-8">
+                    <h2 class="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white mb-2 uppercase tracking-tighter">Welcome Back!</h2>
                     <p class="text-gray-500 dark:text-gray-400 font-bold text-sm tracking-wide">Please sign in to your dashboard</p>
                 </div>
 
@@ -183,7 +183,7 @@
         </div>
 
         <!-- Powered by Code Next IT (Bottom Right Corner) -->
-        <div class="absolute bottom-6 right-6 z-50 text-right">
+        <div class="absolute bottom-3 inset-x-0 text-center lg:inset-x-auto lg:bottom-6 lg:right-6 lg:text-right z-50">
             <p class="text-[10px] text-gray-400 dark:text-gray-500 font-black uppercase tracking-[0.15em]">
                 Powered by 
                 <a href="https://www.codenextit.com" target="_blank" class="text-themeBlue hover:text-themeGreen font-black hover:underline underline-offset-8 transition-colors">

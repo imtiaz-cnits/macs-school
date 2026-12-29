@@ -1,6 +1,6 @@
 <header class="topbar !backdrop-blur-md !bg-white/70 dark:!bg-themeDark/75 !border-b !border-gray-200 dark:!border-white/[0.08] !shadow-sm">
-    <div class="topbar-left flex items-center">
-        <button type="button" class="mobile-menu-btn" onclick="toggleSidebar()">
+    <div class="topbar-left flex items-center min-w-0">
+        <button type="button" class="mobile-menu-btn" onclick="toggleSidebar()" aria-label="Open navigation menu">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
@@ -14,13 +14,13 @@
         </button>
 
         @hasSection('back_button')
-            <div class="ml-3.5 border-l border-gray-200 dark:border-white/[0.08] pl-3.5 flex items-center h-6">
+            <div class="topbar-back-wrap ml-2 pl-2 lg:ml-3.5 lg:pl-3.5 border-l border-gray-200 dark:border-white/[0.08] flex items-center h-6 min-w-0">
                 @yield('back_button')
             </div>
         @endif
     </div>
 
-    <div class="topbar-right flex items-center gap-3">
+    <div class="topbar-right flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 min-w-0">
         <!-- Biometric Machine Status Badge -->
         @php
             $canSeeDeviceStatus = auth()->user()?->hasAnyAccess(['dashboard.device_status', 'attendance.sync', 'staff_attendance.sync']) ?? false;
@@ -73,16 +73,16 @@
                 setInterval(() => this.fetchDeviceStatus(), 30000);
             }
         }"
-           :title="deviceStatus && deviceStatus.checked_at ? ('Last checked: ' + deviceStatus.checked_at) : ''"
-           class="px-4 py-2.5 rounded-xl border flex items-center gap-2 transition-all shrink-0 select-none"
-           :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-500')">
-            <span class="relative flex h-2 w-2">
+           :title="deviceStatus ? ((deviceStatus.status || 'Unknown') + (deviceStatus.ip ? ' (' + deviceStatus.ip + ')' : '') + (deviceStatus.checked_at ? ' — Last checked: ' + deviceStatus.checked_at : '')) : 'Checking Device...'"
+           class="w-9 h-9 p-0 justify-center md:w-auto md:h-auto md:px-3 md:py-2 lg:px-4 lg:py-2.5 rounded-xl border flex items-center md:gap-2 transition-all shrink-0 select-none"
+           :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-rose-500/10 border-rose-500/25 text-rose-500 md:bg-amber-500/10 md:border-amber-500/25 md:text-amber-600 dark:md:text-amber-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-500')">
+            <span class="relative flex h-2.5 w-2.5 md:h-2 md:w-2 shrink-0">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
-                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-400' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-400' : 'bg-rose-400')"></span>
-                <span class="relative inline-flex rounded-full h-2 w-2"
-                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-amber-500' : 'bg-rose-500')"></span>
+                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-400' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-rose-400 md:bg-amber-400' : 'bg-rose-400')"></span>
+                <span class="relative inline-flex rounded-full h-2.5 w-2.5 md:h-2 md:w-2"
+                      :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500' : (checkError || (deviceStatus && deviceStatus.error) ? 'bg-rose-500 md:bg-amber-500' : 'bg-rose-500')"></span>
             </span>
-            <span class="text-[10px] font-black uppercase tracking-wider"
+            <span class="hidden md:inline text-[10px] font-black uppercase tracking-wider"
                   x-text="deviceStatus ? (deviceStatus.status + ' (' + (deviceStatus.ip || 'Status Unavailable') + ')') : 'Checking Device...'"></span>
         </div>
         @endif
@@ -98,16 +98,16 @@
         </button>
 
         <!-- User Dropdown -->
-        <div class="user-dropdown" id="userDropdown">
-            <button type="button" class="user-dropdown-btn flex items-center gap-3 !rounded-xl !border !border-gray-200 dark:!border-gray-800/80 !bg-gray-100 dark:!bg-themeNavy/45 hover:!bg-gray-200 dark:hover:!bg-themeNavy/80 hover:scale-102 transition-all !px-3 !py-1.5 cursor-pointer" onclick="toggleUserDropdown()">
-                <div class="user-avatar flex items-center justify-center text-xs font-black !w-8 !h-8 !rounded-lg border border-white/10 shadow-sm {{ ((method_exists($user, 'hasProfilePhotoColumn') && $user->hasProfilePhotoColumn() && $user->profile_photo_path) || (method_exists($user, 'hasGravatarColumn') && $user->hasGravatarColumn() && $user->use_gravatar)) ? '!bg-none !p-0' : '' }}">
+        <div class="user-dropdown shrink-0" id="userDropdown">
+            <button type="button" class="user-dropdown-btn flex items-center gap-0 md:gap-2.5 lg:gap-3 !rounded-xl !border !border-gray-200 dark:!border-gray-800/80 !bg-gray-100 dark:!bg-themeNavy/45 hover:!bg-gray-200 dark:hover:!bg-themeNavy/80 hover:scale-102 transition-all !p-1 md:!px-2.5 lg:!px-3 md:!py-1.5 cursor-pointer" onclick="toggleUserDropdown()">
+                <div class="user-avatar flex items-center justify-center text-xs font-black !w-8 !h-8 !rounded-lg border border-white/10 shadow-sm shrink-0 overflow-hidden {{ ((method_exists($user, 'hasProfilePhotoColumn') && $user->hasProfilePhotoColumn() && $user->profile_photo_path) || (method_exists($user, 'hasGravatarColumn') && $user->hasGravatarColumn() && $user->use_gravatar)) ? '!bg-none !p-0' : '' }}">
                     @if((method_exists($user, 'hasProfilePhotoColumn') && $user->hasProfilePhotoColumn() && $user->profile_photo_path) || (method_exists($user, 'hasGravatarColumn') && $user->hasGravatarColumn() && $user->use_gravatar && $user->email))
                         <img src="{{ $user->profile_photo_url }}" alt="{{ $user->name }}" class="w-full h-full object-cover rounded-lg">
                     @else
                         {{ strtoupper(substr($user->name ?? 'U', 0, 1)) }}
                     @endif
                 </div>
-                <div class="user-info flex flex-col items-start leading-tight">
+                <div class="user-info hidden md:flex flex-col items-start leading-tight">
                     <div class="user-name !text-sm !font-bold text-gray-850 dark:text-gray-200">{{ $user->name ?? 'User' }}</div>
                     <div class="user-role !text-[9px] !font-black uppercase tracking-widest text-themeBlue mt-0.5">
                         @if(method_exists($user, 'roles') && $user->roles->count())
@@ -117,7 +117,7 @@
                         @endif
                     </div>
                 </div>
-                <svg class="user-dropdown-arrow !w-4 !h-4 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <svg class="user-dropdown-arrow hidden md:block !w-4 !h-4 text-gray-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
             </button>

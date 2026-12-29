@@ -419,4 +419,98 @@
             }, 10);
         }
     });
+
+    // Passive Responsive Table Label Synchronizer (UI presentation only — zero app/business logic impact)
+    (function () {
+        let rafScheduled = false;
+
+        function extractHeaders(table) {
+            const thead = table.querySelector(':scope > thead');
+            if (!thead) return [];
+            const rows = Array.from(thead.querySelectorAll(':scope > tr'));
+            if (rows.length === 0) return [];
+            const headerRow = rows[rows.length - 1];
+            const cells = Array.from(headerRow.querySelectorAll(':scope > th, :scope > td'));
+            return cells.map((cell) => {
+                const clone = cell.cloneNode(true);
+                clone.querySelectorAll('input, button, select, svg').forEach((el) => el.remove());
+                return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+            });
+        }
+
+        function syncTable(table) {
+            if (
+                table.classList.contains('no-responsive-cards') ||
+                table.hasAttribute('data-no-card-table') ||
+                table.closest('.print-only')
+            ) {
+                return;
+            }
+
+            const headers = extractHeaders(table);
+            if (headers.length < 2) {
+                return;
+            }
+
+            if (table.getAttribute('data-responsive-cards') !== 'true') {
+                table.setAttribute('data-responsive-cards', 'true');
+            }
+
+            const tbodies = table.querySelectorAll(':scope > tbody');
+            tbodies.forEach((tbody) => {
+                const rows = tbody.querySelectorAll(':scope > tr');
+                rows.forEach((row) => {
+                    const cells = Array.from(row.querySelectorAll(':scope > td'));
+                    if (cells.length === 0) return;
+
+                    if (cells.length === 1 && (Number(cells[0].getAttribute('colspan') || 1) > 1)) {
+                        if (row.getAttribute('data-empty-row') !== 'true') {
+                            row.setAttribute('data-empty-row', 'true');
+                        }
+                        return;
+                    }
+
+                    if (row.hasAttribute('data-empty-row')) {
+                        row.removeAttribute('data-empty-row');
+                    }
+
+                    cells.forEach((cell, idx) => {
+                        const label = headers[idx] ?? '';
+                        if (cell.getAttribute('data-label') !== label) {
+                            cell.setAttribute('data-label', label);
+                        }
+                        const blockChildren = cell.querySelectorAll(':scope > div, :scope > p, :scope > ul, :scope > ol').length;
+                        if (blockChildren > 1) {
+                            if (cell.getAttribute('data-multiline') !== 'true') {
+                                cell.setAttribute('data-multiline', 'true');
+                            }
+                        } else if (cell.hasAttribute('data-multiline')) {
+                            cell.removeAttribute('data-multiline');
+                        }
+                    });
+                });
+            });
+        }
+
+        function syncAllTables() {
+            rafScheduled = false;
+            const container = document.querySelector('.page-content');
+            if (!container) return;
+            container.querySelectorAll('table').forEach(syncTable);
+        }
+
+        function scheduleSync() {
+            if (rafScheduled) return;
+            rafScheduled = true;
+            requestAnimationFrame(syncAllTables);
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            syncAllTables();
+            const container = document.querySelector('.page-content');
+            if (!container || typeof MutationObserver === 'undefined') return;
+            const observer = new MutationObserver(scheduleSync);
+            observer.observe(container, { childList: true, subtree: true });
+        });
+    })();
 </script>

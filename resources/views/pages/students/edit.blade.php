@@ -117,8 +117,8 @@
         </div>
 
         <!-- Redesigned Header -->
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-6 border-b border-gray-150 dark:border-white/[0.08] pb-6">
-            <div>
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 md:gap-6 border-b border-gray-150 dark:border-white/[0.08] pb-6">
+            <div class="w-full md:w-auto">
                 <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
                     <svg class="w-8 h-8 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
@@ -129,14 +129,14 @@
             </div>
             
             <!-- Student Identity Customizer Card -->
-            <div x-data="studentIdentityCustomizer()" class="bg-gray-50/50 dark:bg-themeNavy/60 border border-gray-200/50 dark:border-white/[0.06] rounded-2xl shadow-sm p-3.5 w-full md:w-auto min-w-[360px]">
+            <div x-data="studentIdentityCustomizer()" class="bg-gray-50/50 dark:bg-themeNavy/60 border border-gray-200/50 dark:border-white/[0.06] rounded-2xl shadow-sm p-4 md:p-3.5 w-full md:w-auto min-w-0 md:min-w-[360px]">
                 <label class="text-[10px] font-black text-themeBlue uppercase tracking-widest block mb-2">Student Identity</label>
-                <div class="flex items-center gap-1.5 text-xs">
+                <div class="flex flex-wrap md:flex-nowrap items-center gap-1 md:gap-1.5 text-xs w-full">
                     <!-- Custom Year Dropdown -->
-                    <div class="relative" @click.away="yearOpen = false">
-                        <button type="button" @click="yearOpen = !yearOpen" class="w-[76px] flex items-center justify-between px-2 h-9 text-[11px] font-mono font-bold bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-themeBlue/15 focus:border-themeBlue transition-all text-left">
+                    <div class="relative shrink-0" @click.away="yearOpen = false">
+                        <button type="button" @click="yearOpen = !yearOpen" class="w-[62px] md:w-[76px] flex items-center justify-between px-1.5 md:px-2 h-9 text-[11px] font-mono font-bold bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-themeBlue/15 focus:border-themeBlue transition-all text-left">
                             <span x-text="year || 'Year'"></span>
-                            <svg class="w-3 h-3 text-gray-400 shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg class="w-3 h-3 text-gray-400 shrink-0 ml-0.5 md:ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </button>
                         <div x-show="yearOpen" x-cloak x-transition class="absolute left-0 z-50 w-[80px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-48 overflow-y-auto">
                             <template x-for="y in yearOptions" :key="y">
@@ -150,10 +150,10 @@
                     <span class="text-gray-400 font-black">-</span>
                     
                     <!-- Custom Month Dropdown -->
-                    <div class="relative" @click.away="monthOpen = false">
-                        <button type="button" @click="monthOpen = !monthOpen" class="w-[70px] flex items-center justify-between px-2 h-9 text-[11px] font-mono font-bold bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-themeBlue/15 focus:border-themeBlue transition-all text-left">
+                    <div class="relative shrink-0" @click.away="monthOpen = false">
+                        <button type="button" @click="monthOpen = !monthOpen" class="w-[50px] md:w-[70px] flex items-center justify-between px-1.5 md:px-2 h-9 text-[11px] font-mono font-bold bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-themeBlue/15 focus:border-themeBlue transition-all text-left">
                             <span x-text="month || 'Month'"></span>
-                            <svg class="w-3 h-3 text-gray-400 shrink-0 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg class="w-3 h-3 text-gray-400 shrink-0 ml-0.5 md:ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </button>
                         <div x-show="monthOpen" x-cloak x-transition class="absolute left-0 z-50 w-[75px] mt-1.5 bg-white dark:bg-themeNavy border border-gray-150 dark:border-white/[0.08] rounded-2xl shadow-xl py-1 max-h-48 overflow-y-auto">
                             <template x-for="m in monthOptions" :key="m">
@@ -167,14 +167,14 @@
                     <span class="text-gray-400 font-black">-</span>
                     
                     <!-- Class Shortform Input -->
-                    <input type="text" x-model="classShort" @input="updateIdentity()" placeholder="Class" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 w-[60px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all uppercase" maxlength="4">
+                    <input type="text" x-model="classShort" @input="updateIdentity()" placeholder="Class" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 w-[46px] md:w-[60px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all uppercase shrink-0" maxlength="4">
                     
                     <span class="text-gray-400 font-black">-</span>
                     
                     <!-- ID Input (Random Generated) -->
-                    <div class="relative flex items-center gap-1">
-                        <input type="text" x-model="randId" @input="updateIdentity()" placeholder="ID" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 w-[60px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all" maxlength="5">
-                        <button type="button" @click="regenerateId()" class="w-8 h-8 flex items-center justify-center bg-white hover:bg-gray-50 dark:bg-themeDark dark:hover:bg-themeDark/80 border border-gray-200 dark:border-gray-800 text-themeBlue rounded-xl transition-all active:scale-95 shrink-0" title="Regenerate ID">
+                    <div class="relative flex items-center gap-1 flex-1 md:flex-none min-w-0">
+                        <input type="text" x-model="randId" @input="updateIdentity()" placeholder="ID" class="bg-white dark:bg-themeDark border border-gray-200 dark:border-gray-800 rounded-xl h-9 flex-1 min-w-[50px] md:flex-none md:w-[60px] text-center text-[11px] font-mono font-bold text-gray-700 dark:text-gray-200 focus:outline-none focus:border-themeBlue focus:ring-2 focus:ring-themeBlue/15 transition-all" maxlength="5">
+                        <button type="button" @click="regenerateId()" class="w-8 h-9 md:h-8 flex items-center justify-center bg-white hover:bg-gray-50 dark:bg-themeDark dark:hover:bg-themeDark/80 border border-gray-200 dark:border-gray-800 text-themeBlue rounded-xl transition-all active:scale-95 shrink-0" title="Regenerate ID">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
                         </button>
                     </div>
@@ -220,7 +220,7 @@
                 <h3 class="text-base font-black text-gray-900 dark:text-white uppercase tracking-wider font-secondary">Basic Information</h3>
             </div>
             
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10 p-6 bg-gray-50/50 dark:bg-themeDark/30 rounded-3xl border border-gray-100 dark:border-white/[0.06]">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10 p-6 bg-gray-50/50 dark:bg-themeDark/30 rounded-3xl border border-gray-100 dark:border-white/[0.06] grid-flow-dense md:grid-flow-row">
                 <div>
                     <label class="form-label">Student Name <span class="required-star">*</span></label>
                     <input type="text" id="student_name" class="form-input" required>
@@ -331,10 +331,10 @@
                 </div>
                 <div>
                     <label class="form-label">RFID Card Number</label>
-                    <div class="flex gap-2">
-                        <input type="text" id="card_number" class="form-input flex-1" placeholder="e.g. 0010754689">
-                        <button type="button" onclick="window.scanRfidCard(event)" class="h-11 px-4 bg-gray-50/50 dark:bg-themeNavy hover:bg-themeBlue/5 border-2 border-gray-100 dark:border-gray-800 text-themeBlue font-black text-xs uppercase tracking-wider rounded-xl transition-all whitespace-nowrap active:scale-95 shrink-0 flex items-center justify-center gap-1.5" title="Swipe card on ZKTeco device, then click to auto-bind">
-                            <svg class="w-4 h-4 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.59 14.37a6 6 0 01-8.22-.07m8.22-.07a6 6 0 00-8.22-.07M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H10a1 1 0 01-1-1v-4z"/></svg>
+                    <div class="flex gap-2 w-full min-w-0">
+                        <input type="text" id="card_number" class="form-input flex-1 min-w-0" placeholder="e.g. 0010754689">
+                        <button type="button" onclick="window.scanRfidCard(event)" class="h-11 px-3 md:px-4 bg-themeBlue/5 md:bg-gray-50/50 dark:bg-themeNavy hover:bg-themeBlue/10 md:hover:bg-themeBlue/5 border-2 border-themeBlue/25 md:border-gray-100 dark:border-gray-800 text-themeBlue font-black text-xs uppercase tracking-wider rounded-xl transition-all whitespace-nowrap active:scale-95 shrink-0 flex items-center justify-center gap-1.5" title="Swipe card on ZKTeco device, then click to auto-bind">
+                            <svg class="w-4 h-4 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.59 14.37a6 6 0 01-8.22-.07m8.22-.07a6 6 0 00-8.22-.07M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H10a1 1 0 01-1-1v-4z"/></svg>
                             Scan Card
                         </button>
                     </div>
@@ -539,11 +539,11 @@
             <!-- <div class="h-24"></div> -->
 
             <!-- Footer Action Panel (Sticky) -->
-            <div class="fixed bottom-0 left-0 right-0 md:left-64 z-40 bg-white/95 dark:bg-themeNavy/95 backdrop-blur-md px-6 py-4 flex flex-col md:flex-row gap-4 items-center justify-between border-t border-gray-150 dark:border-white/[0.08] shadow-lg">
-                <a href="{{ route('students.index') }}" class="h-11 px-10 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl uppercase tracking-[0.2em] text-xs flex items-center justify-center transition-all hover:-translate-y-0.5 active:scale-95 shadow-md shadow-rose-600/10 w-full md:w-auto">Cancel</a>
-                <button id="updateStudentBtn" type="submit" class="h-11 px-12 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-themeBlue/90 hover:to-themeGreen/90 text-white font-black uppercase tracking-[0.2em] text-xs rounded-xl shadow-md shadow-themeBlue/10 transition-all hover:scale-105 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:scale-100 w-full md:w-auto inline-flex items-center justify-center gap-2">
-                    <svg id="updateStudentSpinner" class="hidden w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
-                    <span id="updateStudentBtnLabel">Save Changes</span>
+            <div class="fixed bottom-0 left-0 right-0 lg:left-64 z-40 bg-white/95 dark:bg-themeNavy/95 backdrop-blur-md px-3 py-2.5 md:px-6 md:py-4 flex flex-row gap-2 md:gap-4 items-center justify-between border-t border-gray-150 dark:border-white/[0.08] shadow-lg">
+                <a href="{{ route('students.index') }}" class="h-10 md:h-11 px-4 md:px-10 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl uppercase tracking-wider md:tracking-[0.2em] text-xs flex items-center justify-center transition-all hover:-translate-y-0.5 active:scale-95 shadow-md shadow-rose-600/10 flex-1 md:flex-none whitespace-nowrap">Cancel</a>
+                <button id="updateStudentBtn" type="submit" class="h-10 md:h-11 px-4 md:px-12 bg-gradient-to-r from-themeBlue to-themeGreen hover:from-themeBlue/90 hover:to-themeGreen/90 text-white font-black uppercase tracking-wider md:tracking-[0.2em] text-xs rounded-xl shadow-md shadow-themeBlue/10 transition-all hover:scale-105 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:scale-100 flex-1 md:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 md:gap-2">
+                    <svg id="updateStudentSpinner" class="hidden w-4 h-4 animate-spin text-white shrink-0" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                    <span id="updateStudentBtnLabel" class="truncate">Save Changes</span>
                 </button>
             </div>
         </form>
