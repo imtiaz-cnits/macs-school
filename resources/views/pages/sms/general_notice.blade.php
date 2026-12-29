@@ -78,10 +78,10 @@
     </div>
 
     <!-- Tab 1: Compose Notice View -->
-    <div x-show="activeMainTab === 'compose'">
+    <div x-show="activeMainTab === 'compose'" class="w-full min-w-0">
 
     <!-- Main Broadcast Card -->
-    <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 md:p-10 shadow-sm hover:shadow-md transition-all duration-300">
+    <div class="w-full min-w-0 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 md:p-10 shadow-sm hover:shadow-md transition-all duration-300">
                <!-- Recipient Source Selector Segmented Tabs -->
         <div class="mb-8">
             <label class="text-[10px] font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase mb-2 block">
@@ -174,7 +174,7 @@
         
         <!-- Recipient Filters Section (Active for 'students' or 'both') -->
         <div class="mb-8" x-show="filters.recipient_source !== 'custom'" x-cloak>
-            <div class="flex items-center justify-between mb-4 pb-2 border-b border-gray-100 dark:border-white/[0.06]">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2 border-b border-gray-100 dark:border-white/[0.06]">
                 <h2 class="text-xs font-black tracking-widest text-gray-500 dark:text-gray-400 uppercase flex items-center gap-2">
                     <svg class="w-4 h-4 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
@@ -612,7 +612,7 @@
             <div class="mt-4 p-4 bg-gray-50/70 dark:bg-themeDark/60 border border-gray-150 dark:border-white/[0.08] rounded-2xl text-xs">
                 <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 pb-3 border-b border-gray-200/60 dark:border-white/[0.06]">
                     <!-- Active Encoding Pill -->
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <span class="text-[10px] font-black uppercase tracking-widest text-gray-400">Encoding Mode:</span>
                         <span class="px-2.5 py-1 rounded-lg font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5"
                               :class="summary.encoding === 'Unicode' ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-300 dark:border-amber-700' : 'bg-blue-50 dark:bg-themeBlue/10 text-themeBlue dark:text-blue-400 border border-themeBlue/30'">
@@ -622,7 +622,7 @@
                     </div>
 
                     <!-- Characters & Segment Metrics -->
-                    <div class="flex items-center gap-4 text-xs font-bold text-gray-600 dark:text-gray-300">
+                    <div class="flex flex-wrap items-center gap-4 text-xs font-bold text-gray-600 dark:text-gray-300">
                         <div>Characters: <span class="font-black text-themeBlue text-sm" x-text="summary.characters">0</span></div>
                         <div>SMS Segments: <span class="font-black text-themeGreen dark:text-green-400 text-sm" x-text="summary.sms_segments">0</span></div>
                     </div>
@@ -653,7 +653,7 @@
                        :class="delivery_mode === 'now' ? 'border-themeBlue bg-blue-50/50 dark:bg-themeBlue/10 text-themeBlue dark:text-blue-400 shadow-sm' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-themeNavy text-gray-700 dark:text-gray-300 hover:border-gray-300'">
                     <input type="radio" name="delivery_mode" value="now" x-model="delivery_mode" class="mt-1 text-themeBlue focus:ring-themeBlue">
                     <div>
-                        <div class="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                        <div class="text-xs font-black uppercase tracking-wider flex flex-wrap items-center gap-1.5">
                             <span>Send Now</span>
                             <span class="px-1.5 py-0.5 rounded text-[9px] bg-themeGreen/10 text-themeGreen font-bold uppercase">Immediate</span>
                         </div>
@@ -668,7 +668,7 @@
                        :class="delivery_mode === 'schedule' ? 'border-themeBlue bg-blue-50/50 dark:bg-themeBlue/10 text-themeBlue dark:text-blue-400 shadow-sm' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-themeNavy text-gray-700 dark:text-gray-300 hover:border-gray-300'">
                     <input type="radio" name="delivery_mode" value="schedule" x-model="delivery_mode" class="mt-1 text-themeBlue focus:ring-themeBlue">
                     <div>
-                        <div class="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                        <div class="text-xs font-black uppercase tracking-wider flex flex-wrap items-center gap-1.5">
                             <span>Schedule for Later</span>
                             <span class="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold uppercase">Automated</span>
                         </div>

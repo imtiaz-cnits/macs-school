@@ -10,15 +10,15 @@
 <!-- Header Section -->
 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
     <div>
-        <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-            <svg class="w-8 h-8 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+        <h1 class="text-2xl lg:text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-2.5 lg:gap-3">
+            <svg class="w-7 h-7 lg:w-8 lg:h-8 text-themeBlue shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
             </svg>
             Command Center
         </h1>
-        <p class="text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">Welcome back, {{ Auth::user()->name }}. Here's the daily school status summary.</p>
+        <p class="text-xs sm:text-sm font-medium text-gray-500 dark:text-gray-400 mt-1">Welcome back, {{ Auth::user()->name }}. Here's the daily school status summary.</p>
     </div>
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
         @if(auth()->user()?->hasAccess('students.create'))
         <a href="{{ route('student.admission') }}" class="btn inline-flex items-center gap-2 bg-gradient-to-r from-themeBlue to-themeGreen text-white border-none rounded-2xl py-2.5 px-5 text-xs font-black tracking-wider uppercase hover:-translate-y-0.5 hover:shadow-lg transition-all">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
@@ -88,12 +88,12 @@
         </div>
 
         <!-- Clock Widget -->
-        <div class="lg:col-span-4 bg-gray-50 dark:bg-themeDark/50 border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 text-center space-y-3 flex flex-col items-center justify-center min-h-[220px]">
+        <div class="lg:col-span-4 bg-gray-50 dark:bg-themeDark/50 border border-gray-100 dark:border-white/[0.06] rounded-3xl p-4 sm:p-6 text-center space-y-3 flex flex-col items-center justify-center min-h-[160px] lg:min-h-[220px]">
             <span class="inline-flex items-center gap-1.5 bg-green-500/10 text-themeGreen dark:text-green-400 text-[10px] font-black tracking-widest uppercase py-1 px-3 rounded-full">
                 <span class="w-1.5 h-1.5 rounded-full bg-themeGreen"></span>
                 School Session
             </span>
-            <div class="text-4xl font-black text-gray-800 dark:text-white font-mono tracking-tight" id="live-clock">
+            <div class="text-3xl sm:text-4xl font-black text-gray-800 dark:text-white font-mono tracking-tight" id="live-clock">
                 02:43<span class="text-2xl text-gray-400 dark:text-gray-500">:35</span> <span class="text-lg text-themeBlue">PM</span>
             </div>
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">
@@ -104,7 +104,7 @@
 </div>
 
 <!-- Metrics Grid (6 Column Layout) -->
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-6">
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
     <!-- Stat 1: Students -->
     <div class="card bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex items-center justify-between">
         <div>
@@ -210,7 +210,7 @@
             </div>
             
             <div class="space-y-4">
-                <div class="text-right text-2xl font-semibold leading-loose text-gray-800 dark:text-gray-100 font-serif" dir="rtl">
+                <div class="text-right text-xl sm:text-2xl font-semibold leading-loose text-gray-800 dark:text-gray-100 font-serif" dir="rtl">
                     وَإِذَا قِيلَ لَهُمْ آمِنُوا كَمَا آمَنَ النَّاسُ قَالُوا أَنُؤْمِنُ كَمَا آمَنَ السُّفَهَاءُ ۗ أَلَا إِنَّهُمْ هُمُ السُّفَهَاءُ وَلَٰكِنْ لَا يَعْلَمُونَ
                 </div>
                 <div class="text-sm text-gray-600 dark:text-gray-300 leading-relaxed pl-3 border-l-2 border-themeBlue/30">
@@ -236,7 +236,7 @@
             </div>
             
             <div class="space-y-4">
-                <div class="text-right text-2xl font-semibold leading-loose text-gray-800 dark:text-gray-100 font-serif" dir="rtl">
+                <div class="text-right text-xl sm:text-2xl font-semibold leading-loose text-gray-800 dark:text-gray-100 font-serif" dir="rtl">
                     لاَ يَشْكُرُ اللَّهَ مَنْ لاَ يَشْكُرُ النَّاسَ
                 </div>
                 <div class="text-sm text-gray-600 dark:text-gray-300 leading-relaxed pl-3 border-l-2 border-themeGreen/30">
@@ -252,31 +252,31 @@
     <!-- Right Column (Recent Admissions Table) -->
     <div class="lg:col-span-6">
         <div class="card bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden flex flex-col h-full">
-            <div class="p-6 border-b border-gray-100 dark:border-white/[0.08] flex justify-between items-center bg-gray-50/50 dark:bg-themeNavy/30">
-                <h3 class="text-lg font-black text-gray-800 dark:text-white uppercase tracking-tighter">Recent Admissions</h3>
-                <span class="text-[10px] font-black text-themeBlue bg-themeBlue/10 dark:bg-themeBlue/20 border border-themeBlue/10 px-4 py-1.5 rounded-full uppercase tracking-wider">Live Log</span>
+            <div class="p-4 sm:p-6 border-b border-gray-100 dark:border-white/[0.08] flex justify-between items-center gap-2 bg-gray-50/50 dark:bg-themeNavy/30">
+                <h3 class="text-base sm:text-lg font-black text-gray-800 dark:text-white uppercase tracking-tighter">Recent Admissions</h3>
+                <span class="text-[10px] font-black text-themeBlue bg-themeBlue/10 dark:bg-themeBlue/20 border border-themeBlue/10 px-3 sm:px-4 py-1.5 rounded-full uppercase tracking-wider shrink-0">Live Log</span>
             </div>
             <div class="overflow-x-auto flex-1">
                 <table class="w-full text-left">
                     <thead class="bg-gray-50/30 dark:bg-themeNavy/10">
                         <tr>
-                            <th class="px-6 py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08]">Student Name</th>
-                            <th class="px-6 py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08]">Identity Number</th>
-                            <th class="px-6 py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08]">Assigned Class</th>
-                            <th class="px-6 py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08]">Admission Date</th>
+                            <th class="px-4 py-3 lg:px-6 lg:py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08] whitespace-nowrap">Student Name</th>
+                            <th class="px-4 py-3 lg:px-6 lg:py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08] whitespace-nowrap">Identity Number</th>
+                            <th class="px-4 py-3 lg:px-6 lg:py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08] whitespace-nowrap">Assigned Class</th>
+                            <th class="px-4 py-3 lg:px-6 lg:py-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest border-b border-gray-100 dark:border-white/[0.08] whitespace-nowrap">Admission Date</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-white/[0.06]">
                         @forelse($recentStudents as $student)
                         <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
-                            <td class="px-6 py-4 font-bold text-gray-900 dark:text-gray-100">{{ $student->student_name }}</td>
-                            <td class="px-6 py-4 font-mono text-sm text-themeBlue font-black">{{ $student->student_identity }}</td>
-                            <td class="px-6 py-4 text-sm text-gray-600 dark:text-gray-400 font-bold">{{ $student->schoolClass->class_name ?? 'N/A' }}</td>
-                            <td class="px-6 py-4 text-xs text-gray-500 dark:text-gray-400 font-bold uppercase">{{ $student->created_at->format('d M, Y') }}</td>
+                            <td class="px-4 py-3 lg:px-6 lg:py-4 font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap">{{ $student->student_name }}</td>
+                            <td class="px-4 py-3 lg:px-6 lg:py-4 font-mono text-sm text-themeBlue font-black whitespace-nowrap">{{ $student->student_identity }}</td>
+                            <td class="px-4 py-3 lg:px-6 lg:py-4 text-sm text-gray-600 dark:text-gray-400 font-bold whitespace-nowrap">{{ $student->schoolClass->class_name ?? 'N/A' }}</td>
+                            <td class="px-4 py-3 lg:px-6 lg:py-4 text-xs text-gray-500 dark:text-gray-400 font-bold uppercase whitespace-nowrap">{{ $student->created_at->format('d M, Y') }}</td>
                         </tr>
                         @empty
                         <tr class="dark:border-white/[0.06]">
-                            <td colspan="4" class="px-6 py-8 text-center text-sm font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">No recent admissions found</td>
+                            <td colspan="4" class="px-4 py-6 lg:px-6 lg:py-8 text-center text-sm font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">No recent admissions found</td>
                         </tr>
                         @endforelse
                     </tbody>
@@ -287,7 +287,7 @@
 </div>
 
 <!-- Centered Premium Footer -->
-<div class="mt-16 pt-8 border-t border-gray-150 dark:border-white/[0.08] text-center">
+<div class="mt-8 lg:mt-16 pt-6 lg:pt-8 border-t border-gray-150 dark:border-white/[0.08] text-center">
     <p class="text-[10px] text-gray-400 dark:text-gray-500 font-black uppercase tracking-[0.2em] flex items-center justify-center gap-2">
         <span>Powered by</span>
         <a href="https://www.codenextit.com" target="_blank" class="text-themeBlue hover:text-themeGreen font-bold transition-colors">

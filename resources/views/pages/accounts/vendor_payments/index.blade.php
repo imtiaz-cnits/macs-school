@@ -306,16 +306,17 @@
             </div>
 
             <!-- Search & Submit -->
-            <div class="flex items-end gap-2">
-                <div class="flex-1">
+            <div class="flex items-end gap-2 min-w-0">
+                <div class="flex-1 min-w-0">
                     <label class="block text-[10px] font-black tracking-widest text-gray-550 dark:text-gray-450 uppercase mb-1.5">Search</label>
                     <input type="text" name="search" value="{{ $search }}" placeholder="Payment / Ref #" class="w-full h-10 px-3.5 bg-gray-50/50 dark:bg-themeNavy border-2 border-gray-100 dark:border-gray-800 rounded-xl text-xs font-semibold text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
                 </div>
-                <button type="submit" class="h-10 px-4 bg-themeBlue hover:bg-blue-600 text-white font-bold rounded-xl text-xs flex items-center justify-center transition-all shadow-sm">
+                <button type="submit" title="Search" class="h-10 px-3.5 sm:px-4 shrink-0 bg-themeBlue hover:bg-blue-600 text-white font-bold rounded-xl text-xs flex items-center justify-center transition-all shadow-sm">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>
-                <a href="{{ route('accounts.vendor-payments.index') }}" class="h-10 px-3 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-xl text-xs flex items-center justify-center transition-colors">
-                    Reset
+                <a href="{{ route('accounts.vendor-payments.index') }}" title="Reset Filters" class="h-10 w-10 px-0 sm:w-auto sm:px-3 shrink-0 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-xl text-xs flex items-center justify-center transition-colors">
+                    <svg class="w-4 h-4 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                    <span class="hidden sm:inline">Reset</span>
                 </a>
             </div>
 

@@ -18,7 +18,7 @@
         <span class="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $label }}</span>
     @endif
 
-    <div role="tablist" aria-label="{{ $ariaLabel }}" class="inline-flex items-center gap-1.5 p-1.5 rounded-2xl bg-gray-100/80 dark:bg-themeDark/70 border border-gray-200/80 dark:border-white/[0.08] overflow-x-auto max-w-full">
+    <div role="tablist" aria-label="{{ $ariaLabel }}" class="flex flex-wrap lg:inline-flex lg:flex-nowrap items-center justify-start gap-1.5 p-1.5 rounded-2xl bg-gray-100/80 dark:bg-themeDark/70 border border-gray-200/80 dark:border-white/[0.08] lg:overflow-x-auto max-w-full">
         @foreach($normalizedTabs as $tab)
             @php
                 $tabKey = (string) ($tab['key'] ?? '');

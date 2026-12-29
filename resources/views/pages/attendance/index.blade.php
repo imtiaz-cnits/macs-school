@@ -15,7 +15,7 @@
 <div x-data="attendancePage()" x-init="init()" class="w-full min-h-screen">
     
     <!-- Header Section -->
-    <div class="mb-4 flex flex-col md:flex-row justify-between items-center gap-4 no-print">
+    <div class="mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 no-print">
         <div>
             <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
                 <svg class="w-8 h-8 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
@@ -24,7 +24,7 @@
                 Daily Attendance
             </h1>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2 md:gap-3">
              <!-- Device Connection Status (Width-wise inline badge) -->
              <div class="px-4 py-3 rounded-xl border flex items-center gap-2 backdrop-blur-sm transition-all"
                   :class="deviceStatus && deviceStatus.connected ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500' : 'bg-rose-500/10 border-rose-500/20 text-rose-500'">
@@ -176,17 +176,18 @@
         </div>
 
         <!-- Action Row -->
-        <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4">
             <!-- Search Field & Clear Filter -->
-            <div class="w-full md:max-w-xl flex items-center gap-3">
-                <input type="text" x-model="form.search" @input="debouncedFetch()" placeholder="Search by Name, ID, Mobile or Roll..." class="w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-xs font-bold text-gray-700 dark:text-gray-200 px-3 placeholder-gray-400">
-                <button type="button" @click="clearFilters()" class="inline-flex items-center justify-center px-4 h-11 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95 whitespace-nowrap">
-                    Clear Filter
+            <div class="w-full md:max-w-xl flex items-center gap-2 md:gap-3">
+                <input type="text" x-model="form.search" @input="debouncedFetch()" placeholder="Search by Name, ID, Mobile or Roll..." class="flex-1 min-w-0 w-full h-11 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all text-xs font-bold text-gray-700 dark:text-gray-200 px-3 placeholder-gray-400">
+                <button type="button" @click="clearFilters()" title="Clear Filter" class="inline-flex items-center justify-center w-11 px-0 sm:w-auto sm:px-4 h-11 shrink-0 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95 whitespace-nowrap">
+                    <svg class="w-4 h-4 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
+                    <span class="hidden sm:inline">Clear Filter</span>
                 </button>
             </div>
 
             <!-- Sync Button -->
-            <div class="flex items-end justify-end shrink-0 mt-4 md:mt-0">
+            <div class="flex items-end justify-start md:justify-end shrink-0 mt-1 md:mt-0">
                 <button type="button" @click="syncBiometricLogs()" :disabled="loading" class="inline-flex items-center justify-center px-8 h-11 bg-gray-50/50 dark:bg-themeNavy text-themeBlue border-2 border-gray-100 dark:border-gray-800 hover:border-themeBlue hover:bg-themeBlue/5 text-xs font-black uppercase tracking-[0.2em] rounded-xl shadow-sm transition-all hover:-translate-y-0.5 active:scale-95 disabled:opacity-50">
                     <svg class="w-4 h-4 mr-2 text-themeBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />

@@ -276,17 +276,17 @@
                 <input type="text"
                        x-model.trim="filters.search"
                        placeholder="Search structure package name..."
-                       class="flex-1 h-11 px-4 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-xs font-semibold text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
-                <div class="flex gap-2">
+                       class="w-full sm:flex-1 h-11 px-3.5 py-2.5 sm:px-4 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-gray-50/50 dark:bg-themeDark text-xs font-semibold text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-4 focus:ring-themeBlue/10 focus:border-themeBlue transition-all">
+                <div class="flex gap-2 w-full sm:w-auto">
                     <button type="submit"
                             :disabled="!schemaReady || isLoading"
-                            class="h-11 px-7 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest disabled:opacity-60">
+                            class="flex-1 sm:flex-none h-11 px-5 sm:px-7 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all uppercase tracking-widest disabled:opacity-60">
                         Filter Structures
                     </button>
                     <button type="button"
                             @click="resetFilters()"
                             :disabled="!schemaReady || isLoading"
-                            class="h-11 px-5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-wider transition-all">
+                            class="h-11 px-4 sm:px-5 border-2 border-gray-100 dark:border-gray-800 rounded-xl bg-white dark:bg-themeNavy hover:bg-gray-50 dark:hover:bg-themeDark/45 text-gray-600 dark:text-gray-300 text-xs font-black uppercase tracking-wider transition-all shrink-0">
                         Reset
                     </button>
                 </div>

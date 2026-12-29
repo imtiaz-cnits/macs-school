@@ -88,8 +88,8 @@
 
 <aside class="sidebar group/sidebar !overflow-y-hidden bg-[var(--sidebar)] border-r border-[var(--sidebar-border)]" id="sidebar">
     <!-- Sidebar Header (Vercel Style) -->
-    <div class="sidebar-header h-16 flex items-center !px-5 border-b border-[var(--sidebar-border)]">
-       <a href="{{ route('tyro-dashboard.index') }}" class="sidebar-logo flex items-center gap-2.5 !no-underline !border-none">
+    <div class="sidebar-header h-16 flex items-center justify-between !px-5 border-b border-[var(--sidebar-border)]">
+       <a href="{{ route('tyro-dashboard.index') }}" class="sidebar-logo flex items-center gap-2.5 !no-underline !border-none min-w-0">
             <div class="!w-9 !h-9 !min-w-[36px] !min-h-[36px] overflow-hidden !bg-white !rounded-lg !flex !items-center !justify-center border border-gray-200 dark:border-white/10 !shrink-0 shadow-sm">
                 <img src="{{ asset('img/macs_logo.jpeg') }}" 
                      style="width: 100% !important; height: 100% !important; object-fit: contain !important; display: block !important; padding: 1px !important;" 
@@ -100,6 +100,11 @@
                 MACS School
             </span>
         </a>
+        <button type="button" onclick="toggleSidebar()" aria-label="Close sidebar" class="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/[0.08] border border-gray-200 dark:border-white/[0.08] transition-colors cursor-pointer shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
     </div>
    
     <!-- Sidebar Nav with Alpine Drilldown System -->
@@ -1076,9 +1081,9 @@
 
     <!-- Sidebar Footer (Vercel Style) -->
     @if($sidebarUser)
-    <div class="sidebar-footer border-t border-[var(--sidebar-border)] p-3 relative flex items-center justify-between group-[.collapsed]/sidebar:justify-center" id="sidebarUserFooter">
+    <div class="sidebar-footer border-t border-[var(--sidebar-border)] p-3 relative flex items-center justify-between lg:group-[.collapsed]/sidebar:justify-center" id="sidebarUserFooter">
         <!-- Dropdown Menu -->
-        <div id="sidebarUserDropdownMenu" class="absolute bottom-full left-4 right-4 mb-2 bg-[var(--background)] border border-[var(--border)] rounded-lg shadow-lg opacity-0 invisible translate-y-2 transition-all duration-200 z-[1100] p-1 group-[.collapsed]/sidebar:left-[75px] group-[.collapsed]/sidebar:right-auto group-[.collapsed]/sidebar:w-[200px] group-[.collapsed]/sidebar:bottom-4">
+        <div id="sidebarUserDropdownMenu" class="absolute bottom-full left-4 right-4 mb-2 bg-[var(--background)] border border-[var(--border)] rounded-lg shadow-lg opacity-0 invisible translate-y-2 transition-all duration-200 z-[1100] p-1 lg:group-[.collapsed]/sidebar:left-[75px] lg:group-[.collapsed]/sidebar:right-auto lg:group-[.collapsed]/sidebar:w-[200px] lg:group-[.collapsed]/sidebar:bottom-4">
             <div class="px-3 py-2 border-b border-[var(--border)]">
                 <p class="text-[14px] font-semibold text-[var(--foreground)] truncate">{{ $sidebarUser->name }}</p>
                 <p class="text-[11px] text-[var(--muted-foreground)] truncate">{{ $sidebarUser->email }}</p>
@@ -1118,11 +1123,11 @@
                     {{ strtoupper(substr($sidebarUser->name ?? 'U', 0, 1)) }}
                 @endif
             </div>
-            <span class="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate group-[.collapsed]/sidebar:hidden">{{ $sidebarUser->name }}</span>
+            <span class="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate lg:group-[.collapsed]/sidebar:hidden">{{ $sidebarUser->name }}</span>
         </div>
 
         <!-- Right Part: Actions (Ellipsis & Bell) -->
-        <div class="flex items-center gap-1 group-[.collapsed]/sidebar:hidden shrink-0">
+        <div class="flex items-center gap-1 lg:group-[.collapsed]/sidebar:hidden shrink-0">
             <button type="button" onclick="toggleSidebarUserDropdown(event)" class="w-6 h-6 rounded-md hover:bg-gray-100 dark:hover:bg-white/[0.08] flex items-center justify-center text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer border-none bg-transparent" title="More options">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><circle cx="12" cy="12" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
             </button>

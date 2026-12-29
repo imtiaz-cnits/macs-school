@@ -296,7 +296,7 @@
             </div>
 
             <div class="table-container bg-transparent !border-none !shadow-none !mt-2 !mb-0 overflow-x-auto">
-                <table class="w-full text-left border-collapse table">
+                <table data-no-card-table class="w-full text-left border-collapse table">
                     <thead>
                         <tr class="!bg-transparent">
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-center w-16">Roll</th>

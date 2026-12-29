@@ -419,4 +419,180 @@
             }, 10);
         }
     });
+
+    // Passive Responsive Table Label Synchronizer (UI presentation only — zero app/business logic impact)
+    (function () {
+        let rafScheduled = false;
+        let syncTimer = null;
+        const TABLE_NODE_TAGS = new Set(['TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH']);
+
+        function cleanHeaderText(cell) {
+            const clone = cell.cloneNode(true);
+            clone.querySelectorAll('input, button, select, svg').forEach((el) => el.remove());
+            return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+
+        function extractHeaders(table) {
+            const thead = table.querySelector(':scope > thead');
+            if (!thead) return [];
+            const rows = Array.from(thead.querySelectorAll(':scope > tr'));
+            if (rows.length === 0) return [];
+
+            // Expand rowspan/colspan into a 2D occupancy grid so column indices align 1:1 with tbody cells
+            const grid = [];
+            let maxCols = 0;
+
+            rows.forEach((row, rIdx) => {
+                if (!grid[rIdx]) grid[rIdx] = [];
+                let cIdx = 0;
+                const cells = Array.from(row.querySelectorAll(':scope > th, :scope > td'));
+
+                cells.forEach((cell) => {
+                    while (grid[rIdx][cIdx] !== undefined) {
+                        cIdx++;
+                    }
+
+                    const text = cleanHeaderText(cell);
+                    const colspan = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
+                    const rowspan = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
+
+                    for (let dr = 0; dr < rowspan; dr++) {
+                        const targetRow = rIdx + dr;
+                        if (!grid[targetRow]) grid[targetRow] = [];
+                        for (let dc = 0; dc < colspan; dc++) {
+                            grid[targetRow][cIdx + dc] = text;
+                        }
+                    }
+
+                    cIdx += colspan;
+                    if (cIdx > maxCols) maxCols = cIdx;
+                });
+            });
+
+            const headers = [];
+            for (let c = 0; c < maxCols; c++) {
+                let label = '';
+                for (let r = grid.length - 1; r >= 0; r--) {
+                    if (grid[r] && grid[r][c] !== undefined) {
+                        label = grid[r][c];
+                        break;
+                    }
+                }
+                headers.push(label);
+            }
+
+            return headers;
+        }
+
+        function isInsideLiveClock(node) {
+            if (!node || node.nodeType !== 1) return false;
+            return node.id === 'live-clock' || Boolean(node.closest && node.closest('#live-clock'));
+        }
+
+        function isTableRelatedNode(node) {
+            if (!node || node.nodeType !== 1 || isInsideLiveClock(node)) return false;
+            if (TABLE_NODE_TAGS.has(node.tagName)) return true;
+            return Boolean(node.querySelector && node.querySelector('table, thead, tbody, tr, td, th'));
+        }
+
+        function hasTableMutation(mutations) {
+            for (let i = 0; i < mutations.length; i++) {
+                const mutation = mutations[i];
+                if (isInsideLiveClock(mutation.target)) continue;
+                if (mutation.target && mutation.target.nodeType === 1 && TABLE_NODE_TAGS.has(mutation.target.tagName)) {
+                    return true;
+                }
+                for (let j = 0; j < mutation.addedNodes.length; j++) {
+                    if (isTableRelatedNode(mutation.addedNodes[j])) return true;
+                }
+                for (let k = 0; k < mutation.removedNodes.length; k++) {
+                    if (isTableRelatedNode(mutation.removedNodes[k])) return true;
+                }
+            }
+            return false;
+        }
+
+        function syncTable(table) {
+            if (
+                table.classList.contains('no-responsive-cards') ||
+                table.hasAttribute('data-no-card-table') ||
+                table.closest('.print-only')
+            ) {
+                return;
+            }
+
+            const headers = extractHeaders(table);
+            if (headers.length < 2) {
+                return;
+            }
+
+            if (table.getAttribute('data-responsive-cards') !== 'true') {
+                table.setAttribute('data-responsive-cards', 'true');
+            }
+
+            const tbodies = table.querySelectorAll(':scope > tbody');
+            tbodies.forEach((tbody) => {
+                const rows = tbody.querySelectorAll(':scope > tr');
+                rows.forEach((row) => {
+                    const cells = Array.from(row.querySelectorAll(':scope > td'));
+                    if (cells.length === 0) return;
+
+                    if (cells.length === 1 && (Number(cells[0].getAttribute('colspan') || 1) > 1)) {
+                        if (row.getAttribute('data-empty-row') !== 'true') {
+                            row.setAttribute('data-empty-row', 'true');
+                        }
+                        return;
+                    }
+
+                    if (row.hasAttribute('data-empty-row')) {
+                        row.removeAttribute('data-empty-row');
+                    }
+
+                    cells.forEach((cell, idx) => {
+                        const label = headers[idx] ?? '';
+                        if (cell.getAttribute('data-label') !== label) {
+                            cell.setAttribute('data-label', label);
+                        }
+                        const blockChildren = cell.querySelectorAll(':scope > div, :scope > p, :scope > ul, :scope > ol').length;
+                        if (blockChildren > 1) {
+                            if (cell.getAttribute('data-multiline') !== 'true') {
+                                cell.setAttribute('data-multiline', 'true');
+                            }
+                        } else if (cell.hasAttribute('data-multiline')) {
+                            cell.removeAttribute('data-multiline');
+                        }
+                    });
+                });
+            });
+        }
+
+        function syncAllTables() {
+            rafScheduled = false;
+            const container = document.querySelector('.page-content');
+            if (!container) return;
+            container.querySelectorAll('table').forEach(syncTable);
+        }
+
+        function scheduleSync() {
+            if (syncTimer !== null) return;
+            syncTimer = window.setTimeout(function () {
+                syncTimer = null;
+                if (rafScheduled) return;
+                rafScheduled = true;
+                requestAnimationFrame(syncAllTables);
+            }, 80);
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            syncAllTables();
+            const container = document.querySelector('.page-content');
+            if (!container || typeof MutationObserver === 'undefined') return;
+            const observer = new MutationObserver(function (mutations) {
+                if (hasTableMutation(mutations)) {
+                    scheduleSync();
+                }
+            });
+            observer.observe(container, { childList: true, subtree: true });
+        });
+    })();
 </script>

@@ -483,16 +483,16 @@
                 </div>
 
                 <!-- Submit & Reset Buttons -->
-                <div class="sm:col-span-2 lg:col-span-4 2xl:col-span-1 flex items-center gap-2">
-                    <button type="submit" class="flex-1 h-11 px-4 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap">
+                <div class="sm:col-span-2 lg:col-span-4 2xl:col-span-1 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <button type="submit" class="flex-1 min-w-0 h-11 px-2.5 sm:px-4 bg-gradient-to-r from-themeBlue to-themeGreen text-white text-xs font-black rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap">
                         <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <span>Search</span>
                     </button>
-                    <a href="{{ route('sms.report') }}" title="Reset All Filters" class="h-11 px-3.5 bg-gray-50/70 hover:bg-rose-50 dark:bg-themeDark dark:hover:bg-rose-950/30 text-gray-600 hover:text-rose-600 dark:text-gray-300 dark:hover:text-rose-400 border-2 border-gray-100 hover:border-rose-200 dark:border-gray-800 dark:hover:border-rose-500/30 rounded-xl transition-all inline-flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider shadow-sm hover:-translate-y-0.5 whitespace-nowrap !no-underline">
+                    <a href="{{ route('sms.report') }}" title="Reset All Filters" class="h-11 w-11 px-0 sm:w-auto sm:px-3.5 shrink-0 bg-gray-50/70 hover:bg-rose-50 dark:bg-themeDark dark:hover:bg-rose-950/30 text-gray-600 hover:text-rose-600 dark:text-gray-300 dark:hover:text-rose-400 border-2 border-gray-100 hover:border-rose-200 dark:border-gray-800 dark:hover:border-rose-500/30 rounded-xl transition-all inline-flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider shadow-sm hover:-translate-y-0.5 whitespace-nowrap !no-underline">
                         <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
                         </svg>
-                        <span>Reset</span>
+                        <span class="hidden sm:inline">Reset</span>
                     </a>
                 </div>
             </div>
