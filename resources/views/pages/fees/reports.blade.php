@@ -552,6 +552,9 @@
     $macsLogoSrc = file_exists($macsLogoPath) ? asset('img/macs_logo.jpeg') : (file_exists(public_path('img/logo.png')) ? asset('img/logo.png') : '');
     @endphp
 
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Independent of Custom Date Filter) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null])
+
     <!-- Dynamic Academic Session Tabs (Options 1A, 2A) -->
     @if(!empty($reportSessionTabs))
         <div class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-3.5 shadow-sm no-print">
@@ -1127,8 +1130,10 @@
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] whitespace-nowrap col-receipt">Receipt &amp; Date</th>
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] whitespace-nowrap col-student">Student Info</th>
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] whitespace-nowrap col-fee-details">Fee Details &amp; Month</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-center whitespace-nowrap col-method">Method</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-right whitespace-nowrap col-amount">Paid Amount</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center whitespace-nowrap col-method">Method</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.2em] text-right whitespace-nowrap col-discount">Discount</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] whitespace-nowrap col-collector">Collected By</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap col-amount">Paid Amount</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -1199,13 +1204,23 @@
                                         <td class="py-0 px-0 text-center whitespace-nowrap col-method">
                                             <span class="inline-flex items-center px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-lg border border-gray-200 dark:border-white/[0.08] text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-themeDark/50 whitespace-nowrap">{{ $col->payment_method }}</span>
                                         </td>
+                                        <td class="py-0 px-0 text-right font-mono whitespace-nowrap col-discount">
+                                            @if((float) ($col->discount_amount ?? 0) > 0)
+                                                <span class="text-xs font-black text-amber-600 dark:text-amber-400">- ৳ {{ number_format((float) $col->discount_amount, 2) }}</span>
+                                            @else
+                                                <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
+                                            @endif
+                                        </td>
+                                        <td class="py-0 px-0 text-xs font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap col-collector">
+                                            {{ $col->collector_name ?? '—' }}
+                                        </td>
                                         <td class="py-0 px-0 text-right font-black text-sm sm:text-base font-mono whitespace-nowrap col-amount">
                                             ৳ {{ number_format($col->paid_amount, 2) }}
                                         </td>
                                     </tr>
                                     @empty
                                     <tr>
-                                        <td colspan="6">
+                                        <td colspan="8">
                                             <div class="py-12 text-center text-xs font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">No collections found in this date range.</div>
                                         </td>
                                     </tr>
@@ -1216,12 +1231,12 @@
                                 @if($collections->isNotEmpty())
                                 <tfoot>
                                     <tr>
-                                        <td colspan="3" class="whitespace-nowrap">
+                                        <td colspan="4" class="whitespace-nowrap">
                                             <span class="text-xs font-black uppercase tracking-wider text-gray-600 dark:text-gray-300">
                                                 Total Collection Summary: <strong class="text-themeBlue font-mono">{{ $totalCollectionCount }}</strong> Receipts @if($totalPaymentRecordsCount > $totalCollectionCount) (<strong class="font-mono">{{ $totalPaymentRecordsCount }}</strong> Invoices) @endif &bull; <strong class="text-themeBlue font-mono">{{ $uniquePayingStudentsCount }}</strong> Students
                                             </span>
                                         </td>
-                                        <td colspan="2" class="text-right whitespace-nowrap">
+                                        <td colspan="3" class="text-right whitespace-nowrap">
                                             <span class="text-xs font-black uppercase tracking-wider text-gray-600 dark:text-gray-300">Grand Total Collected:</span>
                                         </td>
                                         <td class="text-right font-mono text-base font-black whitespace-nowrap col-amount">
@@ -1312,7 +1327,10 @@
                                             </span>
                                         </td>
                                         <td class="py-0 px-0 text-right font-black text-sm sm:text-base font-mono whitespace-nowrap col-due-amount col-amount">
-                                            ৳ {{ number_format($def->total_due, 2) }}
+                                            <div>৳ {{ number_format($def->total_due, 2) }}</div>
+                                            @if((float) ($def->total_discount ?? 0) > 0)
+                                                <div class="text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-0.5">- ৳{{ number_format((float) $def->total_discount, 2) }} disc.</div>
+                                            @endif
                                         </td>
                                     </tr>
                                     @empty
@@ -1571,7 +1589,7 @@
             csvRows.push([]); // blank line
 
             // Table headers
-            csvRows.push(['#', 'Receipt No', 'Payment Date', 'Student Name', 'Student ID', 'Class', 'Roll', 'Fee Categories', 'Fee Months', 'Fees Count', 'Payment Method', 'Paid Amount (BDT)']);
+            csvRows.push(['#', 'Receipt No', 'Payment Date', 'Student Name', 'Student ID', 'Class', 'Roll', 'Fee Categories', 'Fee Months', 'Fees Count', 'Payment Method', 'Discount (BDT)', 'Collected By', 'Paid Amount (BDT)']);
 
             // Data rows
             data.forEach(item => {
@@ -1587,13 +1605,15 @@
                     item.month,
                     item.items_count,
                     item.method,
+                    typeof item.discount === 'number' ? item.discount.toFixed(2) : String(item.discount ?? '0.00'),
+                    item.collector_name ?? '—',
                     typeof item.amount === 'number' ? item.amount.toFixed(2) : String(item.amount ?? '0.00')
                 ]);
             });
 
             // Summary row
             csvRows.push([]);
-            csvRows.push(['', '', '', '', '', '', '', '', '', 'Total Collection Summary:', '{{ $totalCollectionCount }} Receipts, {{ $uniquePayingStudentsCount }} Students', '{{ $totalCollectedFormatted }}']);
+            csvRows.push(['', '', '', '', '', '', '', '', '', 'Total Collection Summary:', '{{ $totalCollectionCount }} Receipts, {{ $uniquePayingStudentsCount }} Students', '', '', '{{ $totalCollectedFormatted }}']);
 
             downloadCSV(csvRows, `Fee_Collection_Report_${className.replace(/\s+/g, '_')}_${startDate}_to_${endDate}.csv`);
         } else {

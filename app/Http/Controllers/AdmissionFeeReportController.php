@@ -7,6 +7,7 @@ use App\Models\Classes;
 use App\Models\FeeCategory;
 use App\Models\SessionYear;
 use App\Services\AdmissionFeeReportService;
+use App\Services\DailyFinancialSummaryService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,6 +64,11 @@ class AdmissionFeeReportController extends Controller
         $this->authorizeAccess();
 
         $resolved = $this->resolveReportPayload($request);
+        $dailyBranchId = isset($resolved['filters']['branch_id']) && $resolved['filters']['branch_id']
+            ? (int) $resolved['filters']['branch_id']
+            : null;
+        $dailySummary = app(DailyFinancialSummaryService::class)->forToday($dailyBranchId, Auth::user());
+        $resolved['report']['daily_summary'] = $dailySummary;
 
         if ($request->expectsJson() || $request->wantsJson() || $request->boolean('json') || $request->input('format') === 'json') {
             return response()->json($resolved['report']);
@@ -72,6 +78,7 @@ class AdmissionFeeReportController extends Controller
 
         return view('pages.fees.admission_reports', [
             'reportData' => $resolved['report'],
+            'dailySummary' => $dailySummary,
             'schemaReady' => $resolved['schema_ready'],
             'schemaWarning' => $resolved['schema_warning'],
             'filters' => $resolved['filters'],
@@ -90,6 +97,10 @@ class AdmissionFeeReportController extends Controller
         $this->authorizeAccess();
 
         $resolved = $this->resolveReportPayload($request);
+        $dailyBranchId = isset($resolved['filters']['branch_id']) && $resolved['filters']['branch_id']
+            ? (int) $resolved['filters']['branch_id']
+            : null;
+        $resolved['report']['daily_summary'] = app(DailyFinancialSummaryService::class)->forToday($dailyBranchId, Auth::user());
 
         return response()->json($resolved['report']);
     }

@@ -49,6 +49,9 @@
         </button>
     </div>
 
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Strictly Outside Printable Area) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null])
+
     <!-- Filter Card -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-6 mb-8 relative z-20 no-print shadow-sm hover:shadow-md transition-all duration-300">
         <form action="{{ route('fees.reports.summary') }}" method="GET" id="summaryFilterForm">
@@ -240,20 +243,30 @@
                 <table class="w-full text-left border-collapse table">
                     <thead>
                         <tr class="!bg-transparent">
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em]">Category Name</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right">Total Billed</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-themeGreen dark:text-themeGreen uppercase tracking-[0.2em] text-right">Collected</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-red-500 dark:text-red-400 uppercase tracking-[0.2em] text-right">Pending Due</th>
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] w-48">Collection Rate</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center whitespace-nowrap w-12">SL</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em]">Category Name</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.2em] text-right whitespace-nowrap">Discount</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap">Total Billed (Net)</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-themeGreen dark:text-themeGreen uppercase tracking-[0.2em] text-right whitespace-nowrap">Collected</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-red-500 dark:text-red-400 uppercase tracking-[0.2em] text-right whitespace-nowrap">Pending Due</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-3 !px-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] w-48">Collection Rate</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
                         @forelse($categorySummary as $categoryName => $data)
                         <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors border-b border-gray-100 dark:border-white/[0.04]">
+                            <td class="py-4 px-4 text-center font-mono font-black text-gray-500 dark:text-gray-400 text-sm">{{ $loop->iteration }}</td>
                             <td class="py-4 px-4 font-black text-themeBlue dark:text-themeBlue text-sm uppercase">{{ $categoryName }}</td>
-                            <td class="py-4 px-4 text-right font-bold text-gray-800 dark:text-gray-200 font-mono text-sm">৳ {{ number_format($data->total_net, 2) }}</td>
-                            <td class="py-4 px-4 text-right font-black text-themeGreen dark:text-themeGreen text-lg font-mono">৳ {{ number_format($data->total_paid, 2) }}</td>
-                            <td class="py-4 px-4 text-right font-black text-red-655 dark:text-red-400 text-lg font-mono">৳ {{ number_format($data->total_due, 2) }}</td>
+                            <td class="py-4 px-4 text-right font-bold font-mono text-sm whitespace-nowrap">
+                                @if((float) ($data->total_discount ?? 0) > 0)
+                                    <span class="text-amber-600 dark:text-amber-400">- ৳ {{ number_format((float) $data->total_discount, 2) }}</span>
+                                @else
+                                    <span class="text-gray-400 dark:text-gray-500">—</span>
+                                @endif
+                            </td>
+                            <td class="py-4 px-4 text-right font-bold text-gray-800 dark:text-gray-200 font-mono text-sm whitespace-nowrap">৳ {{ number_format($data->total_net, 2) }}</td>
+                            <td class="py-4 px-4 text-right font-black text-themeGreen dark:text-themeGreen text-lg font-mono whitespace-nowrap">৳ {{ number_format($data->total_paid, 2) }}</td>
+                            <td class="py-4 px-4 text-right font-black text-red-600 dark:text-red-400 text-lg font-mono whitespace-nowrap">৳ {{ number_format($data->total_due, 2) }}</td>
                             <td class="py-4 px-4">
                                 <div class="flex items-center gap-2">
                                     <div class="w-full bg-gray-100 dark:bg-themeDark rounded-full h-2 progress-bar-bg border border-gray-200 dark:border-white/[0.05]">
@@ -265,10 +278,22 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="5" class="py-12 text-center text-gray-500 dark:text-gray-400 font-medium">No fee data available for the selected filters.</td>
+                            <td colspan="7" class="py-12 text-center text-gray-500 dark:text-gray-400 font-medium">No fee data available for the selected filters.</td>
                         </tr>
                         @endforelse
                     </tbody>
+                    @if($categorySummary->isNotEmpty())
+                        <tfoot>
+                            <tr class="bg-gray-50/80 dark:bg-themeDark/60 border-t-2 border-gray-200 dark:border-white/[0.12] font-black">
+                                <td colspan="2" class="py-3.5 px-4 text-xs uppercase tracking-widest text-gray-900 dark:text-white">Grand Total</td>
+                                <td class="py-3.5 px-4 text-right font-mono text-sm text-amber-600 dark:text-amber-400 whitespace-nowrap">৳ {{ number_format((float) ($overallDiscount ?? 0), 2) }}</td>
+                                <td class="py-3.5 px-4 text-right font-mono text-sm text-gray-900 dark:text-white whitespace-nowrap">৳ {{ number_format((float) ($overallNet ?? 0), 2) }}</td>
+                                <td class="py-3.5 px-4 text-right font-mono text-base text-themeGreen whitespace-nowrap">৳ {{ number_format((float) ($overallPaid ?? 0), 2) }}</td>
+                                <td class="py-3.5 px-4 text-right font-mono text-base text-red-600 dark:text-red-400 whitespace-nowrap">৳ {{ number_format((float) ($overallDue ?? 0), 2) }}</td>
+                                <td class="py-3.5 px-4 text-right font-mono text-xs text-gray-900 dark:text-white">{{ $overallPercentage ?? '0.0' }}%</td>
+                            </tr>
+                        </tfoot>
+                    @endif
                 </table>
             </div>
         </div>

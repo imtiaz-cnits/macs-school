@@ -131,7 +131,7 @@ class AdmissionFeeReportService
 
         $payments = $invoice->relationLoaded('payments')
             ? $invoice->payments
-            : $invoice->payments()->where('status', 'Active')->with('admissionHeadAllocations')->get();
+            : $invoice->payments()->where('status', 'Active')->with(['admissionHeadAllocations', 'collector:id,name'])->get();
 
         $collectedByHeadId = [];
         foreach ($payments as $payment) {
@@ -601,10 +601,12 @@ class AdmissionFeeReportService
         $rows[] = [];
 
         if ($mode === self::MODE_BRANCH) {
-            $rows[] = ['Branch', 'Invoices', 'Students', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+            $rows[] = ['SL No.', 'Branch', 'Invoices', 'Students', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+            $sl = 1;
             foreach ($reportData['rows'] as $r) {
                 $rows[] = [
-                    $r['branch_name'],
+                    $sl++,
+                    $this->sanitizeExcelText((string) $r['branch_name']),
                     $r['invoice_count'],
                     $r['student_count'],
                     $r['gross'],
@@ -617,6 +619,7 @@ class AdmissionFeeReportService
                 ];
             }
             $rows[] = [
+                '',
                 'Grand Total',
                 $summary['active_invoice_count'],
                 $summary['active_student_count'],
@@ -639,16 +642,18 @@ class AdmissionFeeReportService
 
                 $rows[] = ['Class Matrix Metric:', $metricLabel];
 
-                $headerRow = ['Class', 'Invoices', 'Students'];
+                $headerRow = ['SL No.', 'Class', 'Invoices', 'Students'];
                 foreach ($headColumns as $col) {
-                    $headerRow[] = $col['head_name'];
+                    $headerRow[] = $this->sanitizeExcelText((string) $col['head_name']);
                 }
                 $headerRow = array_merge($headerRow, ['Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected']);
                 $rows[] = $headerRow;
 
+                $sl = 1;
                 foreach (($matrix['rows'] ?? []) as $mRow) {
                     $line = [
-                        $mRow['class_name'],
+                        $sl++,
+                        $this->sanitizeExcelText((string) $mRow['class_name']),
                         $mRow['invoice_count'],
                         $mRow['student_count'],
                     ];
@@ -667,6 +672,7 @@ class AdmissionFeeReportService
 
                 $colTotals = $matrix['column_totals'] ?? [];
                 $totalLine = [
+                    '',
                     'Grand Total',
                     $summary['active_invoice_count'],
                     $summary['active_student_count'],
@@ -683,10 +689,12 @@ class AdmissionFeeReportService
                 $totalLine[] = $summary['period_collected'];
                 $rows[] = $totalLine;
             } else {
-                $rows[] = ['Admission Class', 'Invoices', 'Students', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+                $rows[] = ['SL No.', 'Admission Class', 'Invoices', 'Students', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+                $sl = 1;
                 foreach ($reportData['rows'] as $r) {
                     $rows[] = [
-                        $r['class_name'],
+                        $sl++,
+                        $this->sanitizeExcelText((string) $r['class_name']),
                         $r['invoice_count'],
                         $r['student_count'],
                         $r['gross'],
@@ -699,6 +707,7 @@ class AdmissionFeeReportService
                     ];
                 }
                 $rows[] = [
+                    '',
                     'Grand Total',
                     $summary['active_invoice_count'],
                     $summary['active_student_count'],
@@ -712,11 +721,13 @@ class AdmissionFeeReportService
                 ];
             }
         } elseif ($mode === self::MODE_HEAD) {
-            $rows[] = ['Fee Category', 'Fee Head', 'Tuition Head', 'Invoices', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+            $rows[] = ['SL No.', 'Fee Category', 'Fee Head', 'Tuition Head', 'Invoices', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collection %'];
+            $sl = 1;
             foreach ($reportData['rows'] as $r) {
                 $rows[] = [
-                    $r['category_name'],
-                    $r['head_name'],
+                    $sl++,
+                    $this->sanitizeExcelText((string) $r['category_name']),
+                    $this->sanitizeExcelText((string) $r['head_name']),
                     $r['is_tuition_head'] ? 'Yes' : 'No',
                     $r['invoice_count'],
                     $r['gross'],
@@ -729,6 +740,7 @@ class AdmissionFeeReportService
                 ];
             }
             $rows[] = [
+                '',
                 'Grand Total', '', '',
                 $summary['active_invoice_count'],
                 $summary['gross'],
@@ -740,14 +752,16 @@ class AdmissionFeeReportService
                 $summary['collection_rate'] . '%',
             ];
         } else {
-            $rows[] = ['Invoice No', 'Student ID', 'Student Name', 'Admission Class', 'Branch', 'Invoice Date', 'Status', 'Heads', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected'];
+            $rows[] = ['SL No.', 'Invoice No', 'Student ID', 'Student Name', 'Admission Class', 'Branch', 'Invoice Date', 'Status', 'Heads', 'Gross', 'Discount', 'Net Receivable', 'Collected (Cumulative)', 'Due', 'Period Collected', 'Collected By'];
+            $sl = 1;
             foreach ($reportData['rows'] as $r) {
                 $rows[] = [
-                    $r['invoice_no'],
-                    $r['student_identity'],
-                    $r['student_name'],
-                    $r['admission_class_name'],
-                    $r['branch_name'],
+                    $sl++,
+                    $this->sanitizeExcelText((string) $r['invoice_no']),
+                    $this->sanitizeExcelText((string) $r['student_identity']),
+                    $this->sanitizeExcelText((string) $r['student_name']),
+                    $this->sanitizeExcelText((string) $r['admission_class_name']),
+                    $this->sanitizeExcelText((string) $r['branch_name']),
                     $r['invoice_date'] ?? 'N/A',
                     $r['display_status'],
                     $r['head_count'],
@@ -757,9 +771,11 @@ class AdmissionFeeReportService
                     $r['collected'],
                     $r['due'],
                     $r['period_collected'],
+                    $this->sanitizeExcelText((string) ($r['collector_names'] ?? '—')),
                 ];
             }
             $rows[] = [
+                '',
                 'Grand Total', '', '', '', '', '', '',
                 $summary['active_invoice_count'],
                 $summary['gross'],
@@ -768,6 +784,7 @@ class AdmissionFeeReportService
                 $summary['collected'],
                 $summary['due'],
                 $summary['period_collected'],
+                '',
             ];
         }
 
@@ -815,7 +832,7 @@ class AdmissionFeeReportService
                 'sessionYear',
                 'admissionFeeStructure.schoolClass',
                 'admissionHeadAllocations.category',
-                'payments' => fn ($pq) => $pq->where('status', 'Active')->with(['admissionHeadAllocations']),
+                'payments' => fn ($pq) => $pq->where('status', 'Active')->with(['admissionHeadAllocations', 'collector:id,name']),
             ])
             ->whereNotNull('fee_invoices.admission_fee_structure_id');
 
@@ -888,7 +905,7 @@ class AdmissionFeeReportService
                 'invoice.branch',
                 'invoice.admissionFeeStructure.schoolClass',
                 'invoice.admissionHeadAllocations.category',
-                'invoice.payments' => fn ($pq) => $pq->where('status', 'Active')->with('admissionHeadAllocations'),
+                'invoice.payments' => fn ($pq) => $pq->where('status', 'Active')->with(['admissionHeadAllocations', 'collector:id,name']),
                 'admissionHeadAllocations',
             ])
             ->where('fee_payments.status', 'Active')
@@ -1355,15 +1372,37 @@ class AdmissionFeeReportService
     ): array {
         $structureClassId = (int) ($invoice->admissionFeeStructure?->class_id ?? 0);
         $structureClassName = (string) ($classOrderMap[$structureClassId]['name'] ?? ($invoice->admissionFeeStructure?->schoolClass?->class_name ?? 'N/A'));
-        $activeReceiptNos = $invoice->payments
+        $activePayments = $invoice->payments
             ->filter(fn (FeePayment $p): bool => $p->status === 'Active')
+            ->sort(function (FeePayment $a, FeePayment $b): int {
+                $dateA = substr((string) ($a->payment_date ?? ''), 0, 10);
+                $dateB = substr((string) ($b->payment_date ?? ''), 0, 10);
+                $cmp = strcmp($dateB, $dateA);
+                return $cmp !== 0 ? $cmp : ((int) $b->id <=> (int) $a->id);
+            })
+            ->values();
+
+        $activeReceiptNos = $activePayments
             ->pluck('receipt_no')
             ->values()
             ->all();
 
+        $collectorNamesList = [];
+        foreach ($activePayments as $ap) {
+            $name = trim((string) ($ap->collector?->name ?? ''));
+            if ($name !== '' && !in_array($name, $collectorNamesList, true)) {
+                $collectorNamesList[] = $name;
+            }
+        }
+        $collectorNames = !empty($collectorNamesList) ? implode(', ', $collectorNamesList) : '—';
+
         $formattedHeads = [];
         foreach ($headSummary['heads'] as $headRow) {
             $formattedHeads[] = array_merge($headRow, [
+                'amount' => $headRow['gross'],
+                'net_amount' => $headRow['net'],
+                'paid_amount' => $headRow['collected'],
+                'due_amount' => $headRow['due'],
                 'gross_formatted' => $this->formatAmount($headRow['gross']),
                 'discount_formatted' => $this->formatAmount($headRow['discount']),
                 'net_formatted' => $this->formatAmount($headRow['net']),
@@ -1390,6 +1429,8 @@ class AdmissionFeeReportService
             'display_status' => $displayStatus,
             'head_count' => count($formattedHeads),
             'receipt_nos' => $activeReceiptNos,
+            'collector_names_list' => $collectorNamesList,
+            'collector_names' => $collectorNames,
             'pos_print_url' => count($activeReceiptNos) === 1
                 ? route('fees.receipt.pos_print', $activeReceiptNos[0])
                 : route('fees.invoice.pos_print', $invoice->id),
@@ -1401,6 +1442,16 @@ class AdmissionFeeReportService
             'period_collected' => $this->toDecimal($periodCollected),
             'heads' => $formattedHeads,
         ]);
+    }
+
+    private function sanitizeExcelText(string $value): string
+    {
+        $trimmed = ltrim($value);
+        if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $value;
+        }
+
+        return $value;
     }
 
     private function finalizeGroupRow(array $row): array

@@ -9,8 +9,10 @@ use App\Models\FeePayment;
 use App\Models\VendorOpeningBalance;
 use App\Models\VendorPayment;
 use App\Services\AdmissionFeeReportService;
+use App\Services\DailyFinancialSummaryService;
 use App\Services\FeeReceiptService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -27,6 +29,10 @@ class FinancialReportController extends Controller
     public function index(Request $request)
     {
         $data = $this->prepareReportData($request);
+        $data['dailySummary'] = app(DailyFinancialSummaryService::class)->forToday(
+            $data['branchId'] ? (int) $data['branchId'] : null,
+            Auth::user()
+        );
 
         return view('pages.accounts.financial_report', $data);
     }

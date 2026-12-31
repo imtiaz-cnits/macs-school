@@ -305,9 +305,33 @@ class FeeReportController extends Controller
             $masterReceipt = $resolveMasterReceipt($first->receipt_no);
 
             $totalAmount = '0.00';
+            $totalDiscount = '0.00';
+            $seenDiscountInvoices = [];
             foreach ($items as $it) {
                 $totalAmount = bcadd($totalAmount, $admissionReportService->toDecimal($it->report_effective_amount), 2);
+                $invKey = (int) ($it->fee_invoice_id ?? 0);
+                if ($invKey > 0 && !isset($seenDiscountInvoices[$invKey])) {
+                    $seenDiscountInvoices[$invKey] = true;
+                    $invDisc = $it->invoice_discount_snapshot ?? $it->invoice?->discount ?? '0.00';
+                    $totalDiscount = bcadd($totalDiscount, $admissionReportService->toDecimal($invDisc), 2);
+                }
             }
+
+            $collectorsSorted = $items
+                ->sort(function ($a, $b): int {
+                    $dateA = substr((string) ($a->payment_date ?? ''), 0, 10);
+                    $dateB = substr((string) ($b->payment_date ?? ''), 0, 10);
+                    $cmp = strcmp($dateB, $dateA);
+                    return $cmp !== 0 ? $cmp : ((int) $b->id <=> (int) $a->id);
+                });
+            $collectorNamesList = [];
+            foreach ($collectorsSorted as $it) {
+                $cName = trim((string) ($it->collector?->name ?? ''));
+                if ($cName !== '' && !in_array($cName, $collectorNamesList, true)) {
+                    $collectorNamesList[] = $cName;
+                }
+            }
+            $collectorName = !empty($collectorNamesList) ? implode(', ', $collectorNamesList) : '—';
 
             $colDateInfo = $resolveCollectionDate($items);
 
@@ -386,6 +410,9 @@ class FeeReportController extends Controller
                 'items_count' => $items->count(),
                 'payment_method' => $methods->join(', '),
                 'paid_amount' => $totalAmount,
+                'discount_amount' => $totalDiscount,
+                'collector_name' => $collectorName,
+                'collector_names_list' => $collectorNamesList,
                 'items' => $sortedItems
             ];
         })->values();
@@ -454,14 +481,17 @@ class FeeReportController extends Controller
             })->unique()->filter()->sort($categorySortComparator)->values();
 
             $studentDueTotal = '0.00';
+            $studentDiscountTotal = '0.00';
             foreach ($invoices as $inv) {
                 $studentDueTotal = bcadd($studentDueTotal, $admissionReportService->toDecimal($inv->due_amount), 2);
+                $studentDiscountTotal = bcadd($studentDiscountTotal, $admissionReportService->toDecimal($inv->discount ?? '0.00'), 2);
             }
 
             return (object) [
                 'student' => $student,
                 'invoices' => $invoices,
                 'total_due' => $studentDueTotal,
+                'total_discount' => $studentDiscountTotal,
                 'total_invoices' => $invoices->count(),
                 'due_months' => $months,
                 'due_months_count' => $months->count(),
@@ -551,19 +581,29 @@ class FeeReportController extends Controller
         ];
 
         // সিএসভি এক্সপোর্টের জন্য প্রস্তুতকৃত ডাটা
-        $collectionExportData = $collections->map(function ($col, $index) use ($admissionReportService) {
+        $sanitizeCsvText = static function (string $val): string {
+            $trimmed = ltrim($val);
+            if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $val;
+            }
+            return $val;
+        };
+
+        $collectionExportData = $collections->map(function ($col, $index) use ($admissionReportService, $sanitizeCsvText) {
             return [
                 'sl' => $index + 1,
                 'receipt_no' => $col->receipt_no ?? 'N/A',
                 'date' => $col->collection_date_formatted ?? 'Date unavailable',
-                'student_name' => $col->student->student_name ?? 'N/A',
-                'student_id' => $col->student->student_identity ?? 'N/A',
-                'class' => $col->student->schoolClass->class_name ?? 'N/A',
+                'student_name' => $sanitizeCsvText((string) ($col->student->student_name ?? 'N/A')),
+                'student_id' => $sanitizeCsvText((string) ($col->student->student_identity ?? 'N/A')),
+                'class' => $sanitizeCsvText((string) ($col->student->schoolClass->class_name ?? 'N/A')),
                 'roll' => $col->student->roll_number ?? 'N/A',
-                'category' => $col->fee_details_summary ?: ($col->categories_summary ?: 'Fee'),
-                'month' => $col->months_summary ?: 'General',
+                'category' => $sanitizeCsvText((string) ($col->fee_details_summary ?: ($col->categories_summary ?: 'Fee'))),
+                'month' => $sanitizeCsvText((string) ($col->months_summary ?: 'General')),
                 'items_count' => $col->items_count,
-                'method' => $col->payment_method ?? 'Cash',
+                'method' => $sanitizeCsvText((string) ($col->payment_method ?? 'Cash')),
+                'discount' => $admissionReportService->toDecimal($col->discount_amount ?? '0.00'),
+                'collector_name' => $sanitizeCsvText((string) ($col->collector_name ?? '—')),
                 'amount' => $admissionReportService->toDecimal($col->paid_amount),
             ];
         });
@@ -586,6 +626,10 @@ class FeeReportController extends Controller
 
         $totalCollectedFormatted = $admissionReportService->toDecimal($totalCollected);
         $totalDueFormatted = $admissionReportService->toDecimal($totalDue);
+        $dailySummary = app(\App\Services\DailyFinancialSummaryService::class)->forToday(
+            $branchId ? (int) $branchId : null,
+            \Illuminate\Support\Facades\Auth::user()
+        );
 
         return view('pages.fees.reports', compact(
             'payments',
@@ -623,7 +667,8 @@ class FeeReportController extends Controller
             'cumulativeDefaulterCount',
             'periodTotalDue',
             'periodDueInvoicesCount',
-            'periodDefaulterCount'
+            'periodDefaulterCount',
+            'dailySummary'
         ));
     }
 
@@ -722,6 +767,7 @@ class FeeReportController extends Controller
 
         // Pure BCMath Category Aggregation (Legacy Invoice + Head-Decomposed Admission Invoice)
         $bucketTotals = [];
+        $overallDiscount = '0.00';
         $overallNet = '0.00';
         $overallPaid = '0.00';
         $overallDue = '0.00';
@@ -731,19 +777,23 @@ class FeeReportController extends Controller
                 $headSummary = $admissionReportService->summarizeAdmissionInvoiceActiveHeads($invoice);
                 foreach ($headSummary['heads'] as $head) {
                     $catName = $head['category_name'];
+                    $headDisc = $admissionReportService->toDecimal($head['discount'] ?? '0.00');
                     if (!isset($bucketTotals[$catName])) {
-                        $bucketTotals[$catName] = ['net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
+                        $bucketTotals[$catName] = ['discount' => '0.00', 'net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
                     }
+                    $bucketTotals[$catName]['discount'] = bcadd($bucketTotals[$catName]['discount'], $headDisc, 2);
                     $bucketTotals[$catName]['net'] = bcadd($bucketTotals[$catName]['net'], $head['net'], 2);
                     $bucketTotals[$catName]['paid'] = bcadd($bucketTotals[$catName]['paid'], $head['collected'], 2);
                     $bucketTotals[$catName]['due'] = bcadd($bucketTotals[$catName]['due'], $head['due'], 2);
 
+                    $overallDiscount = bcadd($overallDiscount, $headDisc, 2);
                     $overallNet = bcadd($overallNet, $head['net'], 2);
                     $overallPaid = bcadd($overallPaid, $head['collected'], 2);
                     $overallDue = bcadd($overallDue, $head['due'], 2);
                 }
             } else {
                 $catName = (string) ($invoice->feeSetup->category->name ?? 'Uncategorized');
+                $invDiscount = $admissionReportService->toDecimal($invoice->discount ?? '0.00');
                 $invNet = $admissionReportService->toDecimal($invoice->net_amount);
                 $invFine = $invoice->fineAmountDecimal();
                 $invPaid = $admissionReportService->toDecimal($invoice->paid_amount);
@@ -764,21 +814,23 @@ class FeeReportController extends Controller
                 $baseDue = $admissionReportService->clampNonNegative(bcsub($invDue, $fineDue, 2));
 
                 if (!isset($bucketTotals[$catName])) {
-                    $bucketTotals[$catName] = ['net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
+                    $bucketTotals[$catName] = ['discount' => '0.00', 'net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
                 }
+                $bucketTotals[$catName]['discount'] = bcadd($bucketTotals[$catName]['discount'], $invDiscount, 2);
                 $bucketTotals[$catName]['net'] = bcadd($bucketTotals[$catName]['net'], $invNet, 2);
                 $bucketTotals[$catName]['paid'] = bcadd($bucketTotals[$catName]['paid'], $basePaid, 2);
                 $bucketTotals[$catName]['due'] = bcadd($bucketTotals[$catName]['due'], $baseDue, 2);
 
                 if (bccomp($invFine, '0.00', 2) > 0) {
                     if (!isset($bucketTotals['Fine'])) {
-                        $bucketTotals['Fine'] = ['net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
+                        $bucketTotals['Fine'] = ['discount' => '0.00', 'net' => '0.00', 'paid' => '0.00', 'due' => '0.00'];
                     }
                     $bucketTotals['Fine']['net'] = bcadd($bucketTotals['Fine']['net'], $invFine, 2);
                     $bucketTotals['Fine']['paid'] = bcadd($bucketTotals['Fine']['paid'], $finePaid, 2);
                     $bucketTotals['Fine']['due'] = bcadd($bucketTotals['Fine']['due'], $fineDue, 2);
                 }
 
+                $overallDiscount = bcadd($overallDiscount, $invDiscount, 2);
                 $overallNet = bcadd($overallNet, bcadd($invNet, $invFine, 2), 2);
                 $overallPaid = bcadd($overallPaid, $invPaid, 2);
                 $overallDue = bcadd($overallDue, $invDue, 2);
@@ -787,6 +839,7 @@ class FeeReportController extends Controller
 
         $categorySummary = collect($bucketTotals)->map(function (array $totals) use ($admissionReportService) {
             return (object) [
+                'total_discount' => $totals['discount'],
                 'total_net' => $totals['net'],
                 'total_paid' => $totals['paid'],
                 'total_due' => $totals['due'],
@@ -795,6 +848,10 @@ class FeeReportController extends Controller
         })->sortKeysUsing($categorySortComparator);
 
         $overallPercentage = $admissionReportService->percentage($overallPaid, $overallNet);
+        $dailySummary = app(\App\Services\DailyFinancialSummaryService::class)->forToday(
+            $branchId ? (int) $branchId : null,
+            \Illuminate\Support\Facades\Auth::user()
+        );
 
         return view('pages.fees.summary_report', compact(
             'branches',
@@ -804,10 +861,12 @@ class FeeReportController extends Controller
             'branchId',
             'sessionId',
             'classId',
+            'overallDiscount',
             'overallNet',
             'overallPaid',
             'overallDue',
-            'overallPercentage'
+            'overallPercentage',
+            'dailySummary'
         ));
     }
 }

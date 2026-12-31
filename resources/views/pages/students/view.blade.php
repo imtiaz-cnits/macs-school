@@ -350,19 +350,25 @@
             <div class="px-6 pt-4">
                 <div id="admission_schema_warning_banner" class="hidden mb-3 rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-2.5 text-xs font-bold text-amber-800 dark:text-amber-300"></div>
 
-                <!-- Summary Panel inside Fees Card -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-2">
-                    <div class="p-3.5 bg-sky-50/40 dark:bg-themeBlue/[0.04] border border-themeBlue/15 rounded-2xl flex items-center justify-between">
-                        <span class="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest">Total Billed</span>
-                        <span class="text-base font-black text-gray-900 dark:text-white font-mono" id="summary_total_billed">৳0.00</span>
+                <!-- Summary Panel inside Fees Card (4-Card Grid: Billed, Discount, Paid, Due) -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-2">
+                    <div class="p-3.5 bg-sky-50/40 dark:bg-themeBlue/[0.04] border border-themeBlue/15 rounded-2xl flex flex-col justify-between gap-1">
+                        <span class="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest">Total Billed (Net)</span>
+                        <span class="text-base font-black text-gray-900 dark:text-white font-mono tabular-nums" id="summary_total_billed">৳0.00</span>
+                        <span class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 font-mono tabular-nums hidden" id="summary_total_gross_hint">Gross: ৳0.00</span>
                     </div>
-                    <div class="p-3.5 bg-emerald-50/40 dark:bg-themeGreen/[0.04] border border-themeGreen/15 rounded-2xl flex items-center justify-between">
+                    <div class="p-3.5 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-500/25 rounded-2xl flex flex-col justify-between gap-1">
+                        <span class="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest">Total Discount</span>
+                        <span class="text-base font-black text-amber-600 dark:text-amber-400 font-mono tabular-nums" id="summary_total_discount">৳0.00</span>
+                        <span class="text-[10px] font-semibold text-amber-700/80 dark:text-amber-300/80 tabular-nums" id="summary_discount_count_hint">0 discounted</span>
+                    </div>
+                    <div class="p-3.5 bg-emerald-50/40 dark:bg-themeGreen/[0.04] border border-themeGreen/15 rounded-2xl flex flex-col justify-between gap-1">
                         <span class="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest">Total Paid</span>
-                        <span class="text-base font-black text-themeGreen dark:text-emerald-400 font-mono" id="summary_total_paid">৳0.00</span>
+                        <span class="text-base font-black text-themeGreen dark:text-emerald-400 font-mono tabular-nums" id="summary_total_paid">৳0.00</span>
                     </div>
-                    <div class="p-3.5 bg-rose-50/40 dark:bg-rose-500/[0.04] border border-rose-500/15 rounded-2xl flex items-center justify-between">
+                    <div class="p-3.5 bg-rose-50/40 dark:bg-rose-500/[0.04] border border-rose-500/15 rounded-2xl flex flex-col justify-between gap-1">
                         <span class="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest">Total Due</span>
-                        <span class="text-base font-black text-rose-600 dark:text-rose-400 font-mono" id="summary_total_due">৳0.00</span>
+                        <span class="text-base font-black text-rose-600 dark:text-rose-400 font-mono tabular-nums" id="summary_total_due">৳0.00</span>
                     </div>
                 </div>
             </div>
@@ -372,20 +378,24 @@
                     <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-3 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                         <thead>
                             <tr class="!bg-transparent">
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] whitespace-nowrap">Invoice No</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] whitespace-nowrap">Fee Type / Month</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right whitespace-nowrap">Net Amt</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right whitespace-nowrap">Paid</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right whitespace-nowrap">Due</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-center whitespace-nowrap">Status</th>
-                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-555 uppercase tracking-[0.2em] text-right whitespace-nowrap">Action</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center whitespace-nowrap w-10">SL</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] whitespace-nowrap">Invoice No</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] whitespace-nowrap">Fee Type / Month</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.2em] text-right whitespace-nowrap">Discount</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap">Net Amt</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap">Paid</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap">Due</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center whitespace-nowrap">Status</th>
+                                <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right whitespace-nowrap">Action</th>
                             </tr>
                         </thead>
                         <tbody id="fees_table_body">
                             <!-- Pulsing Loading Row Skeletons (Rule 9) -->
                             <tr class="animate-pulse">
+                                <td class="py-0 px-0 text-center"><div class="h-4 w-5 bg-gray-200 dark:bg-gray-700/60 rounded-md mx-auto"></div></td>
                                 <td class="py-0 px-0"><div class="h-4 w-28 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                                 <td class="py-0 px-0"><div class="h-4 w-40 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
+                                <td class="py-0 px-0 text-right"><div class="h-4 w-14 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
                                 <td class="py-0 px-0 text-right"><div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
                                 <td class="py-0 px-0 text-right"><div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
                                 <td class="py-0 px-0 text-right"><div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
@@ -1018,7 +1028,8 @@
                     let end = Math.min(start + feesItemsPerPage, invoices.length);
                     let pageItems = invoices.slice(start, end);
 
-                    pageItems.forEach(inv => {
+                    pageItems.forEach((inv, idx) => {
+                        const rowSl = start + idx + 1;
                         const esc = (str) => String(str ?? '')
                             .replace(/&/g, '&amp;')
                             .replace(/</g, '&lt;')
@@ -1064,7 +1075,7 @@
 
                                 headsBreakdownRow = `
                                     <tr id="adm-heads-row-${inv.id}" class="hidden bg-gray-50/70 dark:bg-themeDark/30">
-                                        <td colspan="7" class="!py-3 !px-2">
+                                        <td colspan="9" class="!py-3 !px-2">
                                             <div class="rounded-2xl border border-gray-200/70 dark:border-white/[0.08] bg-white dark:bg-themeNavy/70 p-3.5 overflow-x-auto">
                                                 <table class="w-full text-left border-collapse tabular-nums">
                                                     <thead>
@@ -1120,11 +1131,16 @@
                             `;
                         }
 
+                        let grossAmt = inv.gross_amount !== undefined && inv.gross_amount !== null
+                            ? parseFloat(inv.gross_amount)
+                            : (inv.amount !== null && inv.amount !== undefined ? parseFloat(inv.amount) : 0);
+                        let discAmt = inv.discount !== null && inv.discount !== undefined ? parseFloat(inv.discount) : 0;
                         let netAmt = inv.net_amount !== null ? parseFloat(inv.net_amount) : 0;
                         let fineAmt = inv.fine_amount !== null && inv.fine_amount !== undefined ? parseFloat(inv.fine_amount) : 0;
                         let totalBillAmt = netAmt + fineAmt;
                         let paidAmt = inv.paid_amount !== null ? parseFloat(inv.paid_amount) : 0;
                         let dueAmt = inv.due_amount !== null ? parseFloat(inv.due_amount) : 0;
+                        let collectorLabel = (inv.collector_names && inv.collector_names !== '—') ? String(inv.collector_names) : '';
                         
                         let status = inv.status || 'Unpaid';
                         let displayStatus = inv.display_status || (dueAmt === 0 && paidAmt === 0 && status !== 'Cancelled' ? 'Waived' : status);
@@ -1169,16 +1185,24 @@
 
                         feesBody.innerHTML += `
                             <tr class="transition-colors">
+                                <td class="py-0 px-0 text-center font-mono font-black text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">${rowSl}</td>
                                 <td class="py-0 px-0 whitespace-nowrap">
                                     <span class="font-mono font-black text-xs text-themeBlue dark:text-blue-400 whitespace-nowrap">${esc(invoiceNo)}</span>
                                 </td>
                                 <td class="py-0 px-0">${feeDetails}</td>
                                 <td class="py-0 px-0 text-right whitespace-nowrap">
+                                    ${discAmt > 0
+                                        ? `<span class="text-xs font-black text-amber-600 dark:text-amber-400 font-mono">- ৳${discAmt.toFixed(2)}</span>`
+                                        : `<span class="text-xs font-mono text-gray-400 dark:text-gray-500">—</span>`}
+                                </td>
+                                <td class="py-0 px-0 text-right whitespace-nowrap">
                                     <div class="text-sm font-bold text-gray-900 dark:text-gray-100 font-mono">৳${totalBillAmt.toFixed(2)}</div>
+                                    ${discAmt > 0 ? `<div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 font-mono">Gross: ৳${grossAmt.toFixed(2)}</div>` : ''}
                                     ${fineAmt > 0 ? `<div class="text-[10px] font-bold text-amber-600 dark:text-amber-400 font-mono">৳${netAmt.toFixed(2)} + ৳${fineAmt.toFixed(2)} fine</div>` : ''}
                                 </td>
                                 <td class="py-0 px-0 text-right whitespace-nowrap">
-                                    <span class="text-sm font-bold ${paidAmt > 0 ? 'text-themeGreen dark:text-emerald-400' : 'text-gray-400 dark:text-gray-500'} font-mono">৳${paidAmt.toFixed(2)}</span>
+                                    <div class="text-sm font-bold ${paidAmt > 0 ? 'text-themeGreen dark:text-emerald-400' : 'text-gray-400 dark:text-gray-500'} font-mono">৳${paidAmt.toFixed(2)}</div>
+                                    ${collectorLabel ? `<div class="text-[10px] font-semibold text-gray-500 dark:text-gray-400 max-w-[140px] truncate ml-auto" title="${esc(collectorLabel)}">By ${esc(collectorLabel)}</div>` : ''}
                                 </td>
                                 <td class="py-0 px-0 text-right whitespace-nowrap">
                                     <span class="text-sm font-black ${dueAmt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-gray-400 dark:text-gray-500'} font-mono">৳${dueAmt.toFixed(2)}</span>
@@ -1225,7 +1249,7 @@
                 } else {
                     feesBody.innerHTML = `
                         <tr>
-                            <td colspan="7"><div class="py-8 text-center text-xs font-semibold text-gray-400 dark:text-gray-500">No Fee Invoices Found.</div></td>
+                            <td colspan="9"><div class="py-8 text-center text-xs font-semibold text-gray-400 dark:text-gray-500">No Fee Invoices Found.</div></td>
                         </tr>
                     `;
                     document.getElementById('fees_pagination_container').classList.add('hidden');
@@ -1364,20 +1388,43 @@
                     ? window.studentAllInvoices
                     : window.studentAllInvoices.filter((inv) => String(inv.resolved_session_year_id ?? inv.session_year_id ?? '') === key);
 
+                let totalGross = 0;
+                let totalDiscount = 0;
+                let discountedInvCount = 0;
                 let totalBilled = 0;
                 let totalPaid = 0;
                 let totalDue = 0;
                 window.studentInvoices.forEach((inv) => {
                     if (inv.status === 'Cancelled') return;
+                    let grossAmt = inv.gross_amount !== undefined && inv.gross_amount !== null
+                        ? parseFloat(inv.gross_amount)
+                        : (inv.amount !== null && inv.amount !== undefined ? parseFloat(inv.amount) : 0);
+                    let discAmt = inv.discount !== null && inv.discount !== undefined ? parseFloat(inv.discount) : 0;
                     let netAmt = inv.net_amount !== null ? parseFloat(inv.net_amount) : 0;
                     let fineAmt = inv.fine_amount !== null && inv.fine_amount !== undefined ? parseFloat(inv.fine_amount) : 0;
                     let paidAmt = inv.paid_amount !== null ? parseFloat(inv.paid_amount) : 0;
                     let dueAmt = inv.due_amount !== null ? parseFloat(inv.due_amount) : 0;
+                    totalGross += grossAmt;
+                    totalDiscount += discAmt;
+                    if (discAmt > 0) discountedInvCount++;
                     totalBilled += (netAmt + fineAmt);
                     totalPaid += paidAmt;
                     totalDue += dueAmt;
                 });
                 document.getElementById('summary_total_billed').innerText = '৳' + totalBilled.toFixed(2);
+                const discEl = document.getElementById('summary_total_discount');
+                if (discEl) discEl.innerText = '৳' + totalDiscount.toFixed(2);
+                const discCountEl = document.getElementById('summary_discount_count_hint');
+                if (discCountEl) discCountEl.innerText = discountedInvCount + ' discounted';
+                const grossHintEl = document.getElementById('summary_total_gross_hint');
+                if (grossHintEl) {
+                    if (totalDiscount > 0) {
+                        grossHintEl.innerText = 'Gross: ৳' + totalGross.toFixed(2);
+                        grossHintEl.classList.remove('hidden');
+                    } else {
+                        grossHintEl.classList.add('hidden');
+                    }
+                }
                 document.getElementById('summary_total_paid').innerText = '৳' + totalPaid.toFixed(2);
                 document.getElementById('summary_total_due').innerText = '৳' + totalDue.toFixed(2);
 

@@ -1141,6 +1141,11 @@ class FeeCollectionController extends Controller
             'href' => route('fees.payments.index', array_merge($baseQueryWithoutSession, ['session_year_id' => 'all'])),
         ];
 
+        $dailySummary = app(\App\Services\DailyFinancialSummaryService::class)->forToday(
+            $request->filled('branch_id') ? (int) $request->branch_id : null,
+            Auth::user()
+        );
+
         return view('pages.fees.payments', compact(
             'payments',
             'branches',
@@ -1152,7 +1157,8 @@ class FeeCollectionController extends Controller
             'admissionSchemaReady',
             'hasPaymentStatusColumn',
             'schemaWarning',
-            'canReversePayments'
+            'canReversePayments',
+            'dailySummary'
         ));
     }
 

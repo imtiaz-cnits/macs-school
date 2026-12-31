@@ -48,6 +48,9 @@
         </div>
     </div>
 
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Independent of Custom Period Filter) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null])
+
     <!-- Summary Cards (Section 8) -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8 no-print">
         <!-- Total Due Card -->

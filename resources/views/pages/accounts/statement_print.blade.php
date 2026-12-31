@@ -96,10 +96,14 @@
         </div>
 
         <!-- Executive Summary Cards Row -->
-        <div class="grid grid-cols-4 gap-2 my-4 text-center">
+        <div class="grid grid-cols-5 gap-2 my-4 text-center">
             <div class="p-2 border border-black rounded bg-gray-50">
                 <span class="text-[9px] font-black uppercase text-gray-600 block">Total Income (Collections)</span>
                 <span class="text-sm font-black font-mono">৳ {{ number_format($totalIncome, 2) }}</span>
+            </div>
+            <div class="p-2 border border-black rounded bg-gray-50">
+                <span class="text-[9px] font-black uppercase text-amber-800 block">Total Discounts Granted</span>
+                <span class="text-sm font-black font-mono text-amber-900">৳ {{ number_format((float) ($totalBilledDiscount ?? 0), 2) }}</span>
             </div>
             <div class="p-2 border border-black rounded bg-gray-50">
                 <span class="text-[9px] font-black uppercase text-gray-600 block">Total Expenses</span>
@@ -243,7 +247,7 @@
             <div>(1) Recognized income reflects only actual realized cash/bank/MFS collections deposited via money receipts. Unpaid invoices are treated as Accounts Receivable and not counted as income.</div>
             <div>(2) Physical Cash Movement (৳ {{ number_format($netCashMovement, 2) }}) represents actual cash drawer changes (Cash Collections - Cash Expenses). Digital transfers and cheque disbursements are reconciled in their respective banking lines.</div>
             <div>(3) Consolidated statements include central and unassigned institutional expenses, whereas individual campus statements exclude unassigned expenses.</div>
-            <div>(4) The system does not record cash refunds or payment reversals. Fee adjustments solely modify invoice discounts/receivables and are not cash disbursements.</div>
+            <div>(4) Reversed/voided fee payments are audited separately and excluded from Net Collected totals. Fee adjustments solely modify invoice discounts/receivables and are not cash disbursements.</div>
         </div>
 
         <!-- Signatures Row -->

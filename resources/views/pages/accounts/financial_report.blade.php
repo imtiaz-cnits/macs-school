@@ -36,6 +36,9 @@
         </div>
     </div>
 
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Independent of Custom Date Filter) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null])
+
     <!-- Filters Card -->
     <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-5 shadow-sm mb-8 no-print">
         <form action="{{ route('accounts.reports.index') }}" method="GET" class="space-y-4">
@@ -563,17 +566,21 @@
                 <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-white dark:[&>thead>tr>th]:!bg-themeNavy [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-2.5 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                     <thead class="sticky top-0 z-10">
                         <tr class="!bg-transparent">
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Receipt No</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Date</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Student</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Fee Category</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Method</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Amount</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-center whitespace-nowrap w-10">SL</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Receipt No</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Date</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Student</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Fee Category</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Method</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.18em] text-right whitespace-nowrap">Discount</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Collected By</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Amount</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($payments as $pay)
                         <tr class="transition-colors">
+                            <td class="py-0 px-0 text-center font-mono font-black text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $loop->iteration }}</td>
                             <td class="py-0 px-0 whitespace-nowrap">
                                 <span class="font-mono font-black text-xs text-themeBlue">{{ $pay->receipt_no }}</span>
                             </td>
@@ -591,13 +598,26 @@
                                     {{ $pay->payment_method }}
                                 </span>
                             </td>
+                            @php
+                                $stmtPayDisc = (float) ($pay->invoice_discount_snapshot ?? $pay->invoice?->discount ?? 0);
+                            @endphp
+                            <td class="py-0 px-0 text-right font-mono whitespace-nowrap">
+                                @if($stmtPayDisc > 0)
+                                    <span class="text-xs font-black text-amber-600 dark:text-amber-400">- ৳ {{ number_format($stmtPayDisc, 2) }}</span>
+                                @else
+                                    <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
+                                @endif
+                            </td>
+                            <td class="py-0 px-0 text-xs font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap">
+                                {{ $pay->collector?->name ?? '—' }}
+                            </td>
                             <td class="py-0 px-0 text-right whitespace-nowrap">
                                 <span class="font-mono font-black text-xs sm:text-sm text-themeGreen">৳ {{ number_format($pay->report_effective_amount ?? $pay->paid_amount, 2) }}</span>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6">
+                            <td colspan="9">
                                 <div class="py-6 text-center text-xs font-semibold text-gray-400">No collection records in this period.</div>
                             </td>
                         </tr>
@@ -613,17 +633,19 @@
                 <table class="w-full text-left border-collapse table tabular-nums [&>thead>tr]:!bg-transparent [&>thead>tr>th]:!bg-white dark:[&>thead>tr>th]:!bg-themeNavy [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th:last-child]:!pr-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr]:!bg-transparent [&>tbody>tr>td]:!py-2.5 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td:last-child]:!pr-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:last-child>td]:!border-b-0 [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeDark/35">
                     <thead class="sticky top-0 z-10">
                         <tr class="!bg-transparent">
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Voucher No</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Date</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Category</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Paid To</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] whitespace-nowrap">Method</th>
-                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.18em] text-right whitespace-nowrap">Amount</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-center whitespace-nowrap w-10">SL</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Voucher No</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Date</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Category</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Paid To</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] whitespace-nowrap">Method</th>
+                            <th class="border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right whitespace-nowrap">Amount</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($expenses as $exp)
                         <tr class="transition-colors">
+                            <td class="py-0 px-0 text-center font-mono font-black text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $loop->iteration }}</td>
                             <td class="py-0 px-0 whitespace-nowrap">
                                 <span class="font-mono font-black text-xs text-themeBlue">{{ $exp->voucher_no }}</span>
                             </td>
@@ -647,7 +669,7 @@
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="6">
+                            <td colspan="7">
                                 <div class="py-6 text-center text-xs font-semibold text-gray-400">No expense records in this period.</div>
                             </td>
                         </tr>
@@ -669,7 +691,7 @@
             </div>
             <div class="flex items-start gap-2">
                 <span class="w-1.5 h-1.5 rounded-full bg-themeBlue mt-1.5 shrink-0"></span>
-                <span><strong>Refunds & Adjustments:</strong> The school management system does not record cash refunds or payment reversals. Fee adjustments solely modify invoice discounts and future receivables.</span>
+                <span><strong>Reversals &amp; Adjustments:</strong> Reversed/voided fee payments are audited separately and excluded from Net Collected totals. Fee adjustments solely modify invoice discounts and future receivables.</span>
             </div>
         </div>
     </div>

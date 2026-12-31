@@ -62,6 +62,9 @@
         </div>
     @endif
 
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Independent of Custom Date Filter) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null])
+
     <!-- Dynamic Academic Session Tabs (Options 1A, 2A) -->
     @if(!empty($paymentSessionTabs))
         <div class="mb-5 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-5 py-3.5 shadow-sm no-print">
@@ -372,16 +375,19 @@
                                         <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 w-9 text-center">
                                             <input type="checkbox" @change="toggleAll($el.checked)" class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer">
                                         </th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Receipt No</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Student</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Class &amp; Roll</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Description</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Month</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] text-right whitespace-nowrap">Paid</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Date</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Method</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] whitespace-nowrap">Status</th>
-                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.16em] text-right whitespace-nowrap">Action</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] text-center whitespace-nowrap w-10">SL</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Receipt No</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Student</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Class &amp; Roll</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Description</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Month</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.16em] text-right whitespace-nowrap">Discount</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] text-right whitespace-nowrap">Paid</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Date</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Method</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Status</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] whitespace-nowrap">Collected By</th>
+                                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.16em] text-right whitespace-nowrap">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -394,6 +400,7 @@
                                             <td class="py-0 px-0 text-center">
                                                 <input type="checkbox" name="payment_ids[]" value="{{ $pay->id }}" x-model="selectedReceipts" class="receipt-checkbox w-4 h-4 rounded border-gray-300 dark:border-gray-600 accent-themeBlue focus:ring-themeBlue cursor-pointer">
                                             </td>
+                                            <td class="py-0 px-0 text-center font-mono font-black text-gray-500 dark:text-gray-400 text-xs whitespace-nowrap">{{ ($payments->firstItem() ?? 1) + $loop->index }}</td>
                                             <td class="py-0 px-0 font-mono font-black text-themeBlue text-xs whitespace-nowrap">{{ $pay->receipt_no }}</td>
                                             <td class="py-0 px-0 whitespace-nowrap">
                                                 <div class="text-sm font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap">{{ $pay->student->student_name ?? 'N/A' }}</div>
@@ -443,6 +450,16 @@
                                             <td class="py-0 px-0 whitespace-nowrap">
                                                 <span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-sky-50/70 dark:bg-themeDark border border-sky-100 dark:border-white/[0.06] text-themeBlue text-[10px] font-black uppercase tracking-wider whitespace-nowrap">{{ $pay->prepared_month }}</span>
                                             </td>
+                                            @php
+                                                $payDiscountVal = (float) ($pay->invoice_discount_snapshot ?? $pay->invoice?->discount ?? 0);
+                                            @endphp
+                                            <td class="py-0 px-0 text-right font-mono whitespace-nowrap">
+                                                @if($payDiscountVal > 0)
+                                                    <span class="text-xs font-black text-amber-600 dark:text-amber-400">- ৳{{ number_format($payDiscountVal, 2) }}</span>
+                                                @else
+                                                    <span class="text-xs text-gray-400 dark:text-gray-500">—</span>
+                                                @endif
+                                            </td>
                                             <td class="py-0 px-0 text-sm font-mono font-black text-right whitespace-nowrap {{ $pay->prepared_is_reversed ? 'text-gray-400 line-through' : 'text-themeGreen' }}">৳{{ number_format($pay->paid_amount, 2) }}</td>
                                             <td class="py-0 px-0 text-xs font-semibold text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ date('d-M-Y', strtotime($pay->payment_date)) }}</td>
                                             <td class="py-0 px-0 whitespace-nowrap">
@@ -464,6 +481,9 @@
                                                         Active
                                                     </span>
                                                 @endif
+                                            </td>
+                                            <td class="py-0 px-0 text-xs font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap">
+                                                {{ $pay->collector?->name ?? '—' }}
                                             </td>
                                             <td class="py-0 px-0 whitespace-nowrap">
                                                 <div class="flex items-center justify-end gap-1.5 whitespace-nowrap">

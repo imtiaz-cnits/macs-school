@@ -323,12 +323,18 @@
         </div>
 
         <!-- Footer: Amount in Words & Cashier Signature -->
+        @php
+            $collectorName = trim((string) ($meta['collector_name'] ?? ''));
+        @endphp
         <div class="flex justify-between items-end mt-4 pt-2 border-t border-dashed border-gray-300 gap-4">
             <div class="flex-1 min-w-0 pr-2">
                 <p class="text-[8px] font-bold text-gray-500 uppercase tracking-wider">In Words:</p>
                 <p class="text-[9.5px] font-bold leading-snug text-gray-900 break-words">{{ $card['paid_in_words'] }}</p>
             </div>
-            <div class="text-center w-32 shrink-0">
+            <div class="text-center min-w-[8rem] max-w-[11rem] shrink-0">
+                @if($collectorName !== '')
+                    <p class="text-[7.5px] font-bold text-gray-800 leading-tight break-words mb-1">Collected By: {{ $collectorName }}</p>
+                @endif
                 <div class="border-t border-black w-full mb-0.5"></div>
                 <p class="text-[8px] font-black uppercase text-gray-600">Authorized Cashier</p>
             </div>

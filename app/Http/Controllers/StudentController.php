@@ -1247,7 +1247,7 @@ class StudentController extends Controller
                 $invoiceRelations[] = 'admissionFeeStructure';
                 $invoiceRelations[] = 'admissionHeadAllocations';
             }
-            $invoiceRelations[] = $hasActivePaymentStatus ? 'activePayments' : 'payments';
+            $invoiceRelations[] = $hasActivePaymentStatus ? 'activePayments.collector:id,name' : 'payments.collector:id,name';
 
             $invoices = \App\Models\FeeInvoice::with($invoiceRelations)
                 ->where('student_id', $id)
@@ -1281,9 +1281,28 @@ class StudentController extends Controller
                 $activeRelPayments = $inv->relationLoaded('activePayments')
                     ? $inv->activePayments
                     : ($inv->relationLoaded('payments') ? $inv->payments->filter(fn ($p) => ($p->status ?? 'Active') === 'Active') : collect());
-                $printUrl = $activeRelPayments->count() === 1
-                    ? route('fees.receipt.pos_print', $activeRelPayments->first()->receipt_no)
+                $sortedActivePayments = $activeRelPayments
+                    ->sort(function ($a, $b): int {
+                        $dateA = substr((string) ($a->payment_date ?? ''), 0, 10);
+                        $dateB = substr((string) ($b->payment_date ?? ''), 0, 10);
+                        $cmp = strcmp($dateB, $dateA);
+                        return $cmp !== 0 ? $cmp : ((int) $b->id <=> (int) $a->id);
+                    })
+                    ->values();
+                $collectorNamesList = [];
+                foreach ($sortedActivePayments as $ap) {
+                    $cName = trim((string) ($ap->collector?->name ?? ''));
+                    if ($cName !== '' && !in_array($cName, $collectorNamesList, true)) {
+                        $collectorNamesList[] = $cName;
+                    }
+                }
+                $collectorNames = !empty($collectorNamesList) ? implode(', ', $collectorNamesList) : '—';
+                $printUrl = $sortedActivePayments->count() === 1
+                    ? route('fees.receipt.pos_print', $sortedActivePayments->first()->receipt_no)
                     : route('fees.invoice.pos_print', $inv->id);
+                $inv->setAttribute('gross_amount', $amountDec);
+                $inv->setAttribute('collector_names_list', $collectorNamesList);
+                $inv->setAttribute('collector_names', $collectorNames);
                 $inv->setAttribute('pos_print_url', $printUrl);
                 if ($isAdm) {
                     $admStruct = $inv->admissionFeeStructure;

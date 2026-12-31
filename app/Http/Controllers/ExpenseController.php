@@ -8,6 +8,7 @@ use App\Models\ExpenseAuditLog;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseItem;
 use App\Models\ExpenseVendor;
+use App\Services\DailyFinancialSummaryService;
 use App\Services\ExpenseReceiptService;
 use Exception;
 use Illuminate\Http\Request;
@@ -81,13 +82,21 @@ class ExpenseController extends Controller
             });
         }
 
-        // Summary Calculations for Cards
-        $today = date('Y-m-d');
-        $currentMonthStart = date('Y-m-01');
-        $currentMonthEnd = date('Y-m-t');
+        // Summary Calculations for Cards (Today uses Asia/Dhaka + active branch scope via DailyFinancialSummaryService)
+        $dhakaNow = \Carbon\CarbonImmutable::now(DailyFinancialSummaryService::TIMEZONE);
+        $currentMonthStart = $dhakaNow->startOfMonth()->toDateString();
+        $currentMonthEnd = $dhakaNow->endOfMonth()->toDateString();
 
-        $todayTotal = (float) Expense::where('expense_date', $today)->sum('amount');
-        $thisMonthTotal = (float) Expense::whereBetween('expense_date', [$currentMonthStart, $currentMonthEnd])->sum('amount');
+        $dailySummary = app(DailyFinancialSummaryService::class)->forToday(
+            $branchId ? (int) $branchId : null,
+            Auth::user()
+        );
+        $todayTotal = (float) ($dailySummary['expenses_total'] ?? '0.00');
+        $thisMonthQuery = Expense::whereBetween('expense_date', [$currentMonthStart, $currentMonthEnd]);
+        if ($branchId) {
+            $thisMonthQuery->where('branch_id', $branchId);
+        }
+        $thisMonthTotal = (float) $thisMonthQuery->sum('amount');
 
         // Filtered Results Clone for Aggregations
         $filteredQuery = clone $query;
@@ -116,6 +125,7 @@ class ExpenseController extends Controller
             'activeCategories',
             'vendors',
             'branches',
+            'dailySummary',
             'todayTotal',
             'thisMonthTotal',
             'filteredTotal',

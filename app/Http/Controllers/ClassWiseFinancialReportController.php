@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Classes;
 use App\Models\SessionYear;
 use App\Services\ClassWiseFinancialReportService;
+use App\Services\DailyFinancialSummaryService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -79,10 +80,12 @@ class ClassWiseFinancialReportController extends Controller
         $reportData = $this->reportService->generateReport($filters);
         $sessions = SessionYear::latest()->get();
         $classes = Classes::all();
+        $dailySummary = app(DailyFinancialSummaryService::class)->forToday(null, Auth::user());
 
         return view('pages.accounts.class_wise_financial_report', array_merge($reportData, [
             'sessions' => $sessions,
             'classes'  => $classes,
+            'dailySummary' => $dailySummary,
         ]));
     }
 

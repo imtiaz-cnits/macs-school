@@ -247,9 +247,44 @@
             <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl px-6 py-4 shadow-sm hover:shadow-md transition-all duration-300">
                 <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
                     <!-- Student Identity & Status -->
+                    @php
+                        $rawStudentPhoto = trim((string) ($student->getRawOriginal('photo') ?? ''));
+                        $normalizedPhoto = ltrim(str_replace('\\', '/', $rawStudentPhoto), '/');
+                        $placeholderPhotos = [
+                            '',
+                            'img/boy.png',
+                            'img/girl.png',
+                            'img/default-student.png',
+                            'student_photos/boy.png',
+                            'student_photos/girl.png',
+                        ];
+                        $studentPhotoUrl = null;
+                        if ($normalizedPhoto !== '' && !in_array(strtolower($normalizedPhoto), $placeholderPhotos, true)) {
+                            $studentPhotoUrl = str_starts_with($normalizedPhoto, 'http://') || str_starts_with($normalizedPhoto, 'https://')
+                                ? $normalizedPhoto
+                                : (str_starts_with($normalizedPhoto, 'img/')
+                                    ? asset($normalizedPhoto)
+                                    : asset('storage/' . $normalizedPhoto));
+                        }
+                        $nameParts = preg_split('/\s+/u', trim((string) ($student->student_name ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                        $studentInitials = count($nameParts) >= 2
+                            ? mb_strtoupper(mb_substr($nameParts[0], 0, 1) . mb_substr($nameParts[1], 0, 1))
+                            : (count($nameParts) === 1 ? mb_strtoupper(mb_substr($nameParts[0], 0, 2)) : 'ST');
+                    @endphp
                     <div class="flex items-center gap-4 min-w-0">
-                        <div class="w-14 h-14 bg-gray-50 dark:bg-themeDark rounded-2xl border-2 border-gray-100 dark:border-white/[0.08] shadow-sm flex items-center justify-center overflow-hidden flex-shrink-0">
-                            <img src="https://ui-avatars.com/api/?name={{ urlencode($student->student_name) }}&background=008ED6&color=fff" alt="{{ $student->student_name }}" class="w-full h-full object-cover">
+                        <div x-data="{ imgFailed: false }" class="w-14 h-14 bg-gray-50 dark:bg-themeDark rounded-2xl border-2 border-gray-200 dark:border-white/10 shadow-sm flex items-center justify-center overflow-hidden flex-shrink-0">
+                            @if($studentPhotoUrl)
+                                <img src="{{ $studentPhotoUrl }}"
+                                     alt="{{ $student->student_name }}"
+                                     loading="lazy"
+                                     x-show="!imgFailed"
+                                     x-on:error="imgFailed = true"
+                                     class="w-full h-full object-cover object-top">
+                            @endif
+                            <span @if($studentPhotoUrl) x-show="imgFailed" x-cloak @endif
+                                  class="w-full h-full flex items-center justify-center bg-themeBlue text-white text-base font-black tracking-wide select-none">
+                                {{ $studentInitials }}
+                            </span>
                         </div>
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2.5">
@@ -549,6 +584,7 @@
                                         </td>
                                         <td class="py-0 px-0 text-right font-mono whitespace-nowrap">
                                             <div id="net-bill-{{ $inv->id }}" class="text-sm font-bold text-gray-600 dark:text-gray-400">{{ number_format($inv->net_amount, 2) }}</div>
+                                            <div id="net-disc-{{ $inv->id }}" class="text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-0.5 {{ (float) ($inv->discount ?? 0) > 0 ? '' : 'hidden' }}">- ৳{{ number_format((float) ($inv->discount ?? 0), 2) }} disc.</div>
                                             @if($hasLateFine)
                                                 <div class="text-[10px] font-black text-amber-600 dark:text-amber-400 mt-0.5">+ ৳{{ number_format((float) $fineAmountStr, 2) }} Fine</div>
                                             @endif
@@ -775,6 +811,19 @@
                                     $date = $primaryPay->payment_date;
                                     $method = $primaryPay->payment_method;
                                     $isGroupFullyReversed = $activeGroupPayments->isEmpty() && $reversedGroupPayments->isNotEmpty();
+                                    $collectorSource = $activeGroupPayments->isNotEmpty() ? $activeGroupPayments : $payments;
+                                    $receiptCollectorNames = $collectorSource
+                                        ->sort(function ($a, $b): int {
+                                            $dA = substr((string) ($a->payment_date ?? ''), 0, 10);
+                                            $dB = substr((string) ($b->payment_date ?? ''), 0, 10);
+                                            $c = strcmp($dB, $dA);
+                                            return $c !== 0 ? $c : ((int) $b->id <=> (int) $a->id);
+                                        })
+                                        ->map(fn ($cp) => trim((string) ($cp->collector?->name ?? '')))
+                                        ->filter()
+                                        ->unique()
+                                        ->values();
+                                    $receiptCollectorLabel = $receiptCollectorNames->join(', ');
                                 @endphp
 
                                 <tr class="payment-history-row hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors"
@@ -854,6 +903,9 @@
                                             <div class="text-[10px] text-rose-600 dark:text-rose-400 font-black uppercase tracking-wider mt-0.5 whitespace-nowrap">Void / Reversed</div>
                                         @else
                                             <div class="text-xs text-gray-500 dark:text-gray-400 font-semibold mt-0.5 whitespace-nowrap">Via {{ $method }}</div>
+                                        @endif
+                                        @if($receiptCollectorLabel !== '')
+                                            <div class="text-[10px] text-gray-500 dark:text-gray-400 font-semibold mt-0.5 whitespace-nowrap">By {{ $receiptCollectorLabel }}</div>
                                         @endif
                                     </td>
 
@@ -2721,6 +2773,16 @@
                                 if (netCell) {
                                     netCell.innerText = parseFloat(invData.net_amount).toFixed(2);
                                 }
+                                const discHintCell = document.getElementById(`net-disc-${invData.id}`);
+                                if (discHintCell && invData.discount !== undefined) {
+                                    const dVal = parseFloat(invData.discount) || 0;
+                                    if (dVal > 0) {
+                                        discHintCell.innerText = `- ৳${dVal.toFixed(2)} disc.`;
+                                        discHintCell.classList.remove('hidden');
+                                    } else {
+                                        discHintCell.classList.add('hidden');
+                                    }
+                                }
 
                                 // Update checkbox
                                 const chk = document.getElementById(`checkbox-${invData.id}`);
@@ -2846,6 +2908,16 @@
                         const netCell = document.getElementById(`net-bill-${invData.id}`);
                         if (netCell) {
                             netCell.innerText = parseFloat(invData.net_amount).toFixed(2);
+                        }
+                        const discHintCell = document.getElementById(`net-disc-${invData.id}`);
+                        if (discHintCell && invData.discount !== undefined) {
+                            const dVal = parseFloat(invData.discount) || 0;
+                            if (dVal > 0) {
+                                discHintCell.innerText = `- ৳${dVal.toFixed(2)} disc.`;
+                                discHintCell.classList.remove('hidden');
+                            } else {
+                                discHintCell.classList.add('hidden');
+                            }
                         }
 
                         // Update checkbox data-amount

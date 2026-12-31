@@ -213,6 +213,7 @@
                 <table class="w-full matrix-table text-left border-collapse">
                     <thead>
                         <tr>
+                            <th class="text-center font-black whitespace-nowrap">SL</th>
                             <th class="font-black whitespace-nowrap">Class</th>
                             <th class="text-center font-black">Inv</th>
                             <th class="text-center font-black">Std</th>
@@ -232,6 +233,7 @@
                     <tbody>
                         @foreach($matrixRows as $mRow)
                             <tr>
+                                <td class="text-center font-mono text-gray-600">{{ $loop->iteration }}</td>
                                 <td class="font-bold whitespace-nowrap">{{ $mRow['class_name'] }}</td>
                                 <td class="text-center font-mono">{{ $mRow['invoice_count'] }}</td>
                                 <td class="text-center font-mono">{{ $mRow['student_count'] }}</td>
@@ -256,7 +258,7 @@
 
                     <tfoot>
                         <tr class="bg-gray-100 font-black text-gray-900 double-bottom">
-                            <td class="uppercase tracking-wider whitespace-nowrap">Grand Total</td>
+                            <td colspan="2" class="uppercase tracking-wider whitespace-nowrap">Grand Total</td>
                             <td class="text-center font-mono">{{ $summary['active_invoice_count'] ?? 0 }}</td>
                             <td class="text-center font-mono">{{ $summary['active_student_count'] ?? 0 }}</td>
                             @foreach($matrixCols as $mCol)
@@ -279,6 +281,7 @@
                 <thead>
                     @if($mode === 'branch')
                         <tr>
+                            <th class="text-center whitespace-nowrap">SL</th>
                             <th>Branch</th>
                             <th class="text-center">Invoices</th>
                             <th class="text-center">Students</th>
@@ -292,6 +295,7 @@
                         </tr>
                     @elseif($mode === 'class')
                         <tr>
+                            <th class="text-center whitespace-nowrap">SL</th>
                             <th>Admission Class</th>
                             <th class="text-center">Invoices</th>
                             <th class="text-center">Students</th>
@@ -305,6 +309,7 @@
                         </tr>
                     @elseif($mode === 'head')
                         <tr>
+                            <th class="text-center whitespace-nowrap">SL</th>
                             <th>Fee Category</th>
                             <th>Fee Head</th>
                             <th class="text-center">Tuition</th>
@@ -319,20 +324,22 @@
                         </tr>
                     @else
                         <tr>
-                            <th>Invoice No</th>
-                            <th>Student ID</th>
-                            <th>Student Name</th>
-                            <th>Admission Class</th>
-                            <th>Branch</th>
-                            <th>Date</th>
-                            <th>Status</th>
-                            <th class="text-center">Heads</th>
-                            <th class="text-right">Gross</th>
-                            <th class="text-right">Discount</th>
-                            <th class="text-right">Net Receivable</th>
-                            <th class="text-right">Collected</th>
-                            <th class="text-right">Due</th>
-                            <th class="text-right">Period Coll.</th>
+                            <th class="text-center whitespace-nowrap !px-1 !text-[9px]">SL</th>
+                            <th class="!px-1 !text-[9px]">Invoice No</th>
+                            <th class="!px-1 !text-[9px]">Student ID</th>
+                            <th class="!px-1 !text-[9px]">Student Name</th>
+                            <th class="!px-1 !text-[9px]">Admission Class</th>
+                            <th class="!px-1 !text-[9px]">Branch</th>
+                            <th class="!px-1 !text-[9px]">Date</th>
+                            <th class="!px-1 !text-[9px]">Status</th>
+                            <th class="text-center !px-1 !text-[9px]">Heads</th>
+                            <th class="text-right !px-1 !text-[9px]">Gross</th>
+                            <th class="text-right !px-1 !text-[9px]">Discount</th>
+                            <th class="text-right !px-1 !text-[9px]">Net Rec.</th>
+                            <th class="text-right !px-1 !text-[9px]">Collected</th>
+                            <th class="text-right !px-1 !text-[9px]">Due</th>
+                            <th class="text-right !px-1 !text-[9px]">Period Coll.</th>
+                            <th class="!px-1 !text-[9px]">Collected By</th>
                         </tr>
                     @endif
                 </thead>
@@ -341,6 +348,7 @@
                     @forelse($rows as $r)
                         @if($mode === 'branch')
                             <tr>
+                                <td class="text-center font-mono text-gray-600">{{ $loop->iteration }}</td>
                                 <td class="font-bold">{{ $r['branch_name'] }}</td>
                                 <td class="text-center font-mono">{{ $r['invoice_count'] }}</td>
                                 <td class="text-center font-mono">{{ $r['student_count'] }}</td>
@@ -354,6 +362,7 @@
                             </tr>
                         @elseif($mode === 'class')
                             <tr>
+                                <td class="text-center font-mono text-gray-600">{{ $loop->iteration }}</td>
                                 <td class="font-bold">{{ $r['class_name'] }}</td>
                                 <td class="text-center font-mono">{{ $r['invoice_count'] }}</td>
                                 <td class="text-center font-mono">{{ $r['student_count'] }}</td>
@@ -367,6 +376,7 @@
                             </tr>
                         @elseif($mode === 'head')
                             <tr>
+                                <td class="text-center font-mono text-gray-600">{{ $loop->iteration }}</td>
                                 <td class="font-semibold">{{ $r['category_name'] }}</td>
                                 <td class="font-bold">{{ $r['head_name'] }}</td>
                                 <td class="text-center">{{ !empty($r['is_tuition_head']) ? 'Yes' : 'No' }}</td>
@@ -381,25 +391,27 @@
                             </tr>
                         @else
                             <tr>
-                                <td class="font-mono font-bold whitespace-nowrap">{{ $r['invoice_no'] }}</td>
-                                <td class="font-mono whitespace-nowrap">{{ $r['student_identity'] }}</td>
-                                <td class="font-bold">{{ $r['student_name'] }}</td>
-                                <td>{{ $r['admission_class_name'] }}</td>
-                                <td>{{ $r['branch_name'] }}</td>
-                                <td class="font-mono whitespace-nowrap">{{ $r['invoice_date'] ?? 'N/A' }}</td>
-                                <td class="font-bold">{{ $r['display_status'] }}</td>
-                                <td class="text-center font-mono">{{ $r['head_count'] }}</td>
-                                <td class="text-right font-mono">{{ $r['gross_formatted'] }}</td>
-                                <td class="text-right font-mono">{{ $r['discount_formatted'] }}</td>
-                                <td class="text-right font-mono font-bold">{{ $r['net_receivable_formatted'] }}</td>
-                                <td class="text-right font-mono font-bold text-emerald-800">{{ $r['collected_formatted'] }}</td>
-                                <td class="text-right font-mono font-bold text-rose-800">{{ $r['due_formatted'] }}</td>
-                                <td class="text-right font-mono font-bold text-indigo-800">{{ $r['period_collected_formatted'] }}</td>
+                                <td class="text-center font-mono text-gray-600 !px-1 !text-[9.5px]">{{ $loop->iteration }}</td>
+                                <td class="font-mono font-bold whitespace-nowrap !px-1 !text-[9.5px]">{{ $r['invoice_no'] }}</td>
+                                <td class="font-mono whitespace-nowrap !px-1 !text-[9.5px]">{{ $r['student_identity'] }}</td>
+                                <td class="font-bold !px-1 !text-[9.5px]">{{ $r['student_name'] }}</td>
+                                <td class="!px-1 !text-[9.5px]">{{ $r['admission_class_name'] }}</td>
+                                <td class="!px-1 !text-[9.5px]">{{ $r['branch_name'] }}</td>
+                                <td class="font-mono whitespace-nowrap !px-1 !text-[9.5px]">{{ $r['invoice_date'] ?? 'N/A' }}</td>
+                                <td class="font-bold !px-1 !text-[9.5px]">{{ $r['display_status'] }}</td>
+                                <td class="text-center font-mono !px-1 !text-[9.5px]">{{ $r['head_count'] }}</td>
+                                <td class="text-right font-mono !px-1 !text-[9.5px]">{{ $r['gross_formatted'] }}</td>
+                                <td class="text-right font-mono !px-1 !text-[9.5px]">{{ $r['discount_formatted'] }}</td>
+                                <td class="text-right font-mono font-bold !px-1 !text-[9.5px]">{{ $r['net_receivable_formatted'] }}</td>
+                                <td class="text-right font-mono font-bold text-emerald-800 !px-1 !text-[9.5px]">{{ $r['collected_formatted'] }}</td>
+                                <td class="text-right font-mono font-bold text-rose-800 !px-1 !text-[9.5px]">{{ $r['due_formatted'] }}</td>
+                                <td class="text-right font-mono font-bold text-indigo-800 !px-1 !text-[9.5px]">{{ $r['period_collected_formatted'] }}</td>
+                                <td class="!px-1 !text-[9px] font-semibold text-gray-800 leading-tight">{{ $r['collector_names'] ?? '—' }}</td>
                             </tr>
                         @endif
                     @empty
                         <tr>
-                            <td colspan="{{ $mode === 'student' ? 14 : ($mode === 'head' ? 11 : 10) }}" class="text-center py-6 font-bold text-gray-500">
+                            <td colspan="{{ $mode === 'student' ? 16 : ($mode === 'head' ? 12 : 11) }}" class="text-center py-6 font-bold text-gray-500">
                                 {{ !$schemaReady ? 'No data rendered while schema migrations are pending.' : 'No active admission fee records matched the selected filters.' }}
                             </td>
                         </tr>
@@ -410,7 +422,7 @@
                     <tfoot>
                         <tr class="bg-gray-100 font-black text-gray-900 double-bottom">
                             @if($mode === 'branch' || $mode === 'class')
-                                <td class="uppercase tracking-wider">Grand Total</td>
+                                <td colspan="2" class="uppercase tracking-wider">Grand Total</td>
                                 <td class="text-center font-mono">{{ $summary['active_invoice_count'] ?? 0 }}</td>
                                 <td class="text-center font-mono">{{ $summary['active_student_count'] ?? 0 }}</td>
                                 <td class="text-right font-mono">{{ $summary['gross_formatted'] ?? '0.00' }}</td>
@@ -421,7 +433,7 @@
                                 <td class="text-right font-mono text-indigo-900">{{ $summary['period_collected_formatted'] ?? '0.00' }}</td>
                                 <td class="text-right font-mono">{{ $summary['collection_rate'] ?? '0.0' }}%</td>
                             @elseif($mode === 'head')
-                                <td colspan="3" class="uppercase tracking-wider">Grand Total</td>
+                                <td colspan="4" class="uppercase tracking-wider">Grand Total</td>
                                 <td class="text-center font-mono">{{ $summary['active_invoice_count'] ?? 0 }}</td>
                                 <td class="text-right font-mono">{{ $summary['gross_formatted'] ?? '0.00' }}</td>
                                 <td class="text-right font-mono">{{ $summary['discount_formatted'] ?? '0.00' }}</td>
@@ -431,14 +443,15 @@
                                 <td class="text-right font-mono text-indigo-900">{{ $summary['period_collected_formatted'] ?? '0.00' }}</td>
                                 <td class="text-right font-mono">{{ $summary['collection_rate'] ?? '0.0' }}%</td>
                             @else
-                                <td colspan="7" class="uppercase tracking-wider">Grand Total ({{ $summary['active_invoice_count'] ?? 0 }} Active Invoices / {{ $summary['active_student_count'] ?? 0 }} Students)</td>
-                                <td class="text-center font-mono">—</td>
-                                <td class="text-right font-mono">{{ $summary['gross_formatted'] ?? '0.00' }}</td>
-                                <td class="text-right font-mono">{{ $summary['discount_formatted'] ?? '0.00' }}</td>
-                                <td class="text-right font-mono">{{ $summary['net_receivable_formatted'] ?? '0.00' }}</td>
-                                <td class="text-right font-mono text-emerald-900">{{ $summary['collected_formatted'] ?? '0.00' }}</td>
-                                <td class="text-right font-mono text-rose-900">{{ $summary['due_formatted'] ?? '0.00' }}</td>
-                                <td class="text-right font-mono text-indigo-900">{{ $summary['period_collected_formatted'] ?? '0.00' }}</td>
+                                <td colspan="8" class="uppercase tracking-wider !px-1 !text-[9.5px]">Grand Total ({{ $summary['active_invoice_count'] ?? 0 }} Active Invoices / {{ $summary['active_student_count'] ?? 0 }} Students)</td>
+                                <td class="text-center font-mono !px-1 !text-[9.5px]">—</td>
+                                <td class="text-right font-mono !px-1 !text-[9.5px]">{{ $summary['gross_formatted'] ?? '0.00' }}</td>
+                                <td class="text-right font-mono !px-1 !text-[9.5px]">{{ $summary['discount_formatted'] ?? '0.00' }}</td>
+                                <td class="text-right font-mono !px-1 !text-[9.5px]">{{ $summary['net_receivable_formatted'] ?? '0.00' }}</td>
+                                <td class="text-right font-mono text-emerald-900 !px-1 !text-[9.5px]">{{ $summary['collected_formatted'] ?? '0.00' }}</td>
+                                <td class="text-right font-mono text-rose-900 !px-1 !text-[9.5px]">{{ $summary['due_formatted'] ?? '0.00' }}</td>
+                                <td class="text-right font-mono text-indigo-900 !px-1 !text-[9.5px]">{{ $summary['period_collected_formatted'] ?? '0.00' }}</td>
+                                <td class="text-center font-mono !px-1 !text-[9.5px]">—</td>
                             @endif
                         </tr>
                     </tfoot>

@@ -13,6 +13,7 @@
 <div class="w-full min-w-0 max-w-full min-h-screen"
      x-data="admissionReportConsole({
          initialReport: @js($reportData),
+         initialDailySummary: @js($dailySummary ?? null),
          schemaReady: @js((bool) $schemaReady),
          schemaWarning: @js($schemaWarning ?? ''),
          dataUrl: @js(route('fees.admission.reports.data')),
@@ -94,6 +95,9 @@
             </div>
         </div>
     @endif
+
+    <!-- Today's Live Financial Summary (Asia/Dhaka, Reactive to Branch Filter) -->
+    @include('pages.accounts.partials._daily_financial_summary', ['dailySummary' => $dailySummary ?? null, 'reactive' => true])
 
     <!-- Mode Switcher Tabs -->
     <div class="mb-6 bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.06] rounded-3xl p-2 shadow-sm flex flex-wrap items-center gap-2">
@@ -508,7 +512,8 @@
                 <table class="w-full text-left border-collapse table [&>thead>tr>th]:!bg-transparent [&>thead>tr>th:first-child]:!bg-white dark:[&>thead>tr>th:first-child]:!bg-themeNavy [&>thead>tr>th]:!py-2 [&>thead>tr>th]:!px-1 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th:first-child]:!pr-2 [&>thead>tr>th]:!text-[9.5px] [&>thead>tr>th]:!tracking-[0.04em] [&>thead>tr>th]:!leading-tight [&>thead>tr>th]:!text-gray-400 dark:[&>thead>tr>th]:!text-gray-500 [&>thead>tr>th.is-tuition]:!text-themeBlue [&>thead>tr>th.col-gross]:!text-gray-600 dark:[&>thead>tr>th.col-gross]:!text-gray-300 [&>thead>tr>th.col-disc]:!text-amber-600 dark:[&>thead>tr>th.col-disc]:!text-amber-400 [&>thead>tr>th.col-net]:!text-themeBlue [&>thead>tr>th.col-coll]:!text-themeGreen [&>thead>tr>th.col-due]:!text-rose-500 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>tbody>tr>td]:!py-1.5 [&>tbody>tr>td]:!px-1 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td:first-child]:!pr-2 [&>tbody>tr>td]:!text-[11px] [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr>td.cell-zero]:!text-gray-300 dark:[&>tbody>tr>td.cell-zero]:!text-gray-600 [&>tbody>tr>td.cell-active]:!text-gray-900 dark:[&>tbody>tr>td.cell-active]:!text-gray-100 [&>tbody>tr>td.col-count]:!text-gray-600 dark:[&>tbody>tr>td.col-count]:!text-gray-300 [&>tbody>tr>td.col-disc]:!text-amber-600 dark:[&>tbody>tr>td.col-disc]:!text-amber-400 [&>tbody>tr>td.col-net]:!text-themeBlue [&>tbody>tr>td.col-coll]:!text-themeGreen [&>tbody>tr>td.col-due]:!text-rose-600 dark:[&>tbody>tr>td.col-due]:!text-rose-400 [&>tbody>tr:hover>td]:!bg-gray-50/70 dark:[&>tbody>tr:hover>td]:!bg-themeDark/40 [&>tbody>tr>td:first-child]:!bg-white dark:[&>tbody>tr>td:first-child]:!bg-themeNavy [&>tbody>tr:hover>td:first-child]:!bg-gray-50 dark:[&>tbody>tr:hover>td:first-child]:!bg-themeDark [&>tfoot>tr>td]:!py-2 [&>tfoot>tr>td]:!px-1 [&>tfoot>tr>td:first-child]:!pl-0.5 [&>tfoot>tr>td:first-child]:!pr-2 [&>tfoot>tr>td]:!text-[11px] [&>tfoot>tr>td]:!bg-gray-50/90 dark:[&>tfoot>tr>td]:!bg-themeDark/70 [&>tfoot>tr>td:first-child]:!bg-gray-50 dark:[&>tfoot>tr>td:first-child]:!bg-themeDark [&>tfoot>tr>td]:!border-t-2 [&>tfoot>tr>td]:!border-b-0 [&>tfoot>tr>td]:!border-gray-200 dark:[&>tfoot>tr>td]:!border-white/[0.12] [&>tfoot>tr>td.col-disc]:!text-amber-600 dark:[&>tfoot>tr>td.col-disc]:!text-amber-400 [&>tfoot>tr>td.col-net]:!text-themeBlue [&>tfoot>tr>td.col-coll]:!text-themeGreen [&>tfoot>tr>td.col-due]:!text-rose-600 dark:[&>tfoot>tr>td.col-due]:!text-rose-400">
                     <thead>
                         <tr class="!bg-transparent">
-                            <th class="!bg-transparent sticky left-0 z-10 border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 font-black uppercase text-left whitespace-nowrap">Class</th>
+                            <th class="!bg-transparent sticky left-0 z-10 border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 font-black uppercase text-center whitespace-nowrap w-10">SL</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 font-black uppercase text-left whitespace-nowrap">Class</th>
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 font-black uppercase text-center whitespace-nowrap">Inv</th>
                             <th class="!bg-transparent border-b border-r border-gray-100 dark:border-white/[0.06] !py-0 !px-0 font-black uppercase text-center whitespace-nowrap">Std</th>
 
@@ -531,7 +536,7 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-white/[0.06]">
                         <template x-if="!report.class_matrix?.rows || report.class_matrix.rows.length === 0">
                             <tr>
-                                <td colspan="24" class="text-center">
+                                <td colspan="25" class="text-center">
                                     <div class="py-8">
                                         <p class="text-sm font-bold text-gray-500 dark:text-gray-400"
                                            x-text="!schemaReady ? 'No admission report records available while schema migrations are pending.' : 'No admission fee records matched the selected filters.'"></p>
@@ -540,9 +545,11 @@
                             </tr>
                         </template>
 
-                        <template x-for="mRow in (report.class_matrix?.rows || [])" :key="'mr-' + mRow.class_id">
+                        <template x-for="(mRow, mIdx) in (report.class_matrix?.rows || [])" :key="'mr-' + mRow.class_id">
                             <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
-                                <td class="py-0 px-0 sticky left-0 z-10 font-bold whitespace-nowrap"
+                                <td class="py-0 px-0 sticky left-0 z-10 text-center font-mono font-bold text-gray-500 dark:text-gray-400 whitespace-nowrap"
+                                    x-text="mIdx + 1"></td>
+                                <td class="py-0 px-0 font-bold whitespace-nowrap"
                                     :class="mRow.invoice_count > 0 ? 'cell-active' : 'col-count'"
                                     x-text="mRow.class_name"></td>
                                 <td class="py-0 px-0 col-count text-center font-mono font-bold" x-text="mRow.invoice_count"></td>
@@ -575,7 +582,7 @@
 
                     <tfoot x-show="report.class_matrix?.rows && report.class_matrix.rows.length > 0" x-cloak>
                         <tr>
-                            <td class="sticky left-0 z-10 font-black uppercase tracking-wider whitespace-nowrap">Grand Total</td>
+                            <td colspan="2" class="sticky left-0 z-10 font-black uppercase tracking-wider whitespace-nowrap">Grand Total</td>
                             <td class="text-center font-mono font-black" x-text="report.summary?.active_invoice_count ?? 0"></td>
                             <td class="border-r border-gray-200/80 dark:border-white/[0.08] text-center font-mono font-black" x-text="report.summary?.active_student_count ?? 0"></td>
 
@@ -599,6 +606,7 @@
             <table class="w-full text-left border-collapse table [&>thead>tr>th]:!bg-transparent [&>thead>tr>th]:!py-2.5 [&>thead>tr>th]:!px-3 [&>thead>tr>th:first-child]:!pl-0.5 [&>thead>tr>th]:!border-b [&>thead>tr>th]:!border-gray-200 dark:[&>thead>tr>th]:!border-white/[0.08] [&>thead>tr>th]:!text-gray-400 dark:[&>thead>tr>th]:!text-gray-500 [&>thead>tr>th.col-net]:!text-themeBlue [&>thead>tr>th.col-coll]:!text-themeGreen [&>thead>tr>th.col-due]:!text-rose-500 [&>thead>tr>th.col-period]:!text-indigo-500 [&>tbody>tr>td]:!py-2.5 [&>tbody>tr>td]:!px-3 [&>tbody>tr>td:first-child]:!pl-0.5 [&>tbody>tr>td]:!border-b [&>tbody>tr>td]:!border-gray-100 dark:[&>tbody>tr>td]:!border-white/[0.06] [&>tbody>tr:hover>td]:!bg-gray-50/60 dark:[&>tbody>tr:hover>td]:!bg-themeNavy/25 [&>tfoot>tr>td]:!py-2.5 [&>tfoot>tr>td]:!px-3 [&>tfoot>tr>td:first-child]:!pl-0.5 [&>tfoot>tr>td]:!bg-gray-50/80 dark:[&>tfoot>tr>td]:!bg-themeDark/60 [&>tfoot>tr>td]:!border-t-2 [&>tfoot>tr>td]:!border-b-0 [&>tfoot>tr>td]:!border-gray-200 dark:[&>tfoot>tr>td]:!border-white/[0.12]">
                 <thead>
                     <tr class="!bg-transparent">
+                        <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-center whitespace-nowrap w-12">SL No.</th>
                         <template x-if="report.mode === 'branch'">
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em]">Branch</th>
                         </template>
@@ -635,7 +643,10 @@
                             <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-right">Rate</th>
                         </template>
                         <template x-if="report.mode === 'student'">
-                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-550 uppercase tracking-[0.2em] text-right">Heads / POS</th>
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] text-right">Heads / POS</th>
+                        </template>
+                        <template x-if="report.mode === 'student'">
+                            <th class="!bg-transparent border-b border-gray-200 dark:border-white/[0.08] !py-0 !px-0 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.2em] whitespace-nowrap">Collected By</th>
                         </template>
                     </tr>
                 </thead>
@@ -644,6 +655,7 @@
                 <tbody x-show="isLoading" x-cloak class="divide-y divide-gray-100 dark:divide-white/[0.06]">
                     @for($s = 0; $s < 5; $s++)
                         <tr class="animate-pulse">
+                            <td><div class="h-4 w-6 bg-gray-200 dark:bg-gray-700/60 rounded-md mx-auto"></div></td>
                             <td><div class="h-4 w-36 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                             <td><div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                             <td x-show="report.mode !== 'head'"><div class="h-4 w-16 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
@@ -654,6 +666,7 @@
                             <td><div class="h-4 w-20 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
                             <td><div class="h-4 w-20 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
                             <td><div class="h-4 w-14 bg-gray-200 dark:bg-gray-700/60 rounded-md ml-auto"></div></td>
+                            <td x-show="report.mode === 'student'"><div class="h-4 w-24 bg-gray-200 dark:bg-gray-700/60 rounded-md"></div></td>
                         </tr>
                     @endfor
                 </tbody>
@@ -662,7 +675,7 @@
                 <tbody x-show="!isLoading" class="divide-y divide-gray-100 dark:divide-white/[0.06]">
                     <template x-if="!report.rows || report.rows.length === 0">
                         <tr>
-                            <td colspan="12" class="text-center">
+                            <td colspan="13" class="text-center">
                                 <div class="py-10">
                                     <p class="text-sm font-bold text-gray-500 dark:text-gray-400"
                                        x-text="!schemaReady ? 'No admission report records available while schema migrations are pending.' : 'No admission fee records matched the selected filters.'"></p>
@@ -673,6 +686,10 @@
 
                     <template x-for="(row, idx) in report.rows" :key="rowKey(row, idx)">
                         <tr class="hover:bg-gray-50/60 dark:hover:bg-themeNavy/25 transition-colors">
+                            <!-- Serial Number Column -->
+                            <td class="py-0 px-0 text-center font-mono font-black text-gray-500 dark:text-gray-400 text-sm whitespace-nowrap"
+                                x-text="(report.meta?.from || 1) + idx"></td>
+
                             <!-- Branch Column -->
                             <template x-if="report.mode === 'branch'">
                                 <td class="py-0 px-0 text-sm font-bold text-gray-900 dark:text-gray-100" x-text="row.branch_name"></td>
@@ -763,14 +780,40 @@
                                             </svg>
                                         </a>
                                     </div>
-                                    <div x-show="expandedInvoiceId === row.invoice_id" x-cloak class="mt-2 p-2.5 rounded-xl bg-gray-50 dark:bg-themeDark text-left border border-gray-150 dark:border-white/[0.08] space-y-1">
+                                    <div x-show="expandedInvoiceId === row.invoice_id" x-cloak class="mt-2 p-2.5 rounded-xl bg-gray-50 dark:bg-themeDark text-left border border-gray-200 dark:border-white/[0.08] space-y-1.5 min-w-[270px]">
                                         <template x-for="h in row.heads" :key="h.invoice_head_id">
-                                            <div class="flex items-center justify-between gap-3 text-[11px]">
-                                                <span class="font-bold text-gray-700 dark:text-gray-200" x-text="h.head_name"></span>
-                                                <span class="font-mono text-gray-600 dark:text-gray-300" x-text="'Net: ৳' + h.net_formatted + ' | Paid: ৳' + h.collected_formatted + ' | Due: ৳' + h.due_formatted"></span>
+                                            <div class="border-b border-gray-100 dark:border-white/[0.06] last:border-b-0 pb-1 last:pb-0 text-[11px]">
+                                                <div class="font-bold text-gray-800 dark:text-gray-100" x-text="h.head_name"></div>
+                                                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] tabular-nums text-gray-600 dark:text-gray-300">
+                                                    <span x-text="'Gross: ৳' + (h.gross_formatted ?? h.amount ?? '0.00')"></span>
+                                                    <span class="font-bold text-amber-600 dark:text-amber-400" x-text="'Disc: ৳' + (h.discount_formatted ?? h.discount ?? '0.00')"></span>
+                                                    <span class="font-bold text-themeBlue" x-text="'Net: ৳' + (h.net_formatted ?? h.net_amount ?? '0.00')"></span>
+                                                    <span class="font-bold text-themeGreen" x-text="'Paid: ৳' + (h.collected_formatted ?? h.paid_amount ?? '0.00')"></span>
+                                                    <span class="font-bold text-rose-600 dark:text-rose-400" x-text="'Due: ৳' + (h.due_formatted ?? h.due_amount ?? '0.00')"></span>
+                                                </div>
                                             </div>
                                         </template>
                                     </div>
+                                </td>
+                            </template>
+
+                            <!-- Collected By Column (Student Mode) -->
+                            <template x-if="report.mode === 'student'">
+                                <td class="py-0 px-0 whitespace-nowrap">
+                                    <template x-if="row.collector_names_list && row.collector_names_list.length > 0">
+                                        <div class="flex items-center gap-1.5" :title="row.collector_names">
+                                            <span class="text-xs font-bold text-gray-700 dark:text-gray-200 max-w-[140px] truncate"
+                                                  x-text="row.collector_names_list[0]"></span>
+                                            <template x-if="row.collector_names_list.length > 1">
+                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-themeBlue/15 border border-sky-200 dark:border-themeBlue/30 text-[9px] font-black text-themeBlue cursor-help"
+                                                      :title="row.collector_names"
+                                                      x-text="'+' + (row.collector_names_list.length - 1)"></span>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <template x-if="!row.collector_names_list || row.collector_names_list.length === 0">
+                                        <span class="text-xs font-mono font-bold text-gray-400 dark:text-gray-500">—</span>
+                                    </template>
                                 </td>
                             </template>
                         </tr>
@@ -780,7 +823,7 @@
                 <!-- Grand Total Row -->
                 <tfoot x-show="!isLoading && report.rows && report.rows.length > 0" x-cloak>
                     <tr class="bg-gray-50/80 dark:bg-themeDark/60 border-t-2 border-gray-200 dark:border-white/[0.12]">
-                        <td class="text-xs font-black uppercase tracking-widest text-gray-900 dark:text-white">Grand Total</td>
+                        <td colspan="2" class="text-xs font-black uppercase tracking-widest text-gray-900 dark:text-white">Grand Total</td>
                         <template x-if="report.mode === 'student'">
                             <td colspan="2" class="text-xs font-bold text-gray-500 dark:text-gray-400" x-text="(report.summary?.active_invoice_count ?? 0) + ' active invoices · ' + (report.summary?.active_student_count ?? 0) + ' students'"></td>
                         </template>
@@ -800,7 +843,7 @@
                             <td class="text-right font-mono font-black text-xs text-gray-900 dark:text-white" x-text="(report.summary?.collection_rate || '0.0') + '%'"></td>
                         </template>
                         <template x-if="report.mode === 'student'">
-                            <td></td>
+                            <td colspan="2"></td>
                         </template>
                     </tr>
                 </tfoot>
@@ -868,6 +911,7 @@
             schemaReady: Boolean(config.schemaReady),
             schemaWarning: config.schemaWarning || '',
             report: config.initialReport || { rows: [], summary: {}, cancelled_audit: { count: 0, invoices: [] }, reconciliation: { is_reconciled: true }, class_matrix: { metric: 'net_receivable', metric_label: 'Net Receivable', head_columns: [], rows: [], column_totals: {}, is_reconciled: true } },
+            dailySummary: config.initialDailySummary || config.initialReport?.daily_summary || null,
             options: config.options,
             activeDropdown: null,
             expandedInvoiceId: null,
@@ -991,6 +1035,9 @@
                         headers: { 'Accept': 'application/json' }
                     });
                     this.report = response.data;
+                    if (response.data && response.data.daily_summary) {
+                        this.dailySummary = response.data.daily_summary;
+                    }
                 } catch (err) {
                     const msg = err?.response?.data?.message || 'Unable to load admission fee report data.';
                     this.errorMessage = msg;
