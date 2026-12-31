@@ -341,6 +341,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/staff-attendance', [StaffAttendanceController::class, 'index'])->name('staff-attendance.index');
         Route::get('/staff-attendance/print', [StaffAttendanceController::class, 'print'])->name('staff-attendance.print');
         Route::get('/staff-attendance/export', [StaffAttendanceController::class, 'export'])->name('staff-attendance.export');
+        Route::get('/ajax/staff-attendance/daily-data', [StaffAttendanceController::class, 'dailyData'])->name('staff-attendance.daily-data');
     });
     Route::middleware('macs.permission:staff_attendance.sync')->group(function () {
         Route::post('/ajax/staff-attendance/sync', [StaffAttendanceController::class, 'sync'])->name('staff-attendance.sync');

@@ -212,7 +212,7 @@ class StaffAttendanceReportService
                 if ($row['missing_out']) {
                     $kpi['missing_out_count']++;
                 }
-                if ($row['late_minutes'] > 0) {
+                if ($row['status'] === 'Late' && $row['late_minutes'] > 0) {
                     $lateDeltas[] = $row['late_minutes'];
                 }
             } else {
@@ -778,14 +778,14 @@ class StaffAttendanceReportService
         $checkInCarbon = $checkInRaw ? Carbon::parse("{$date} {$checkInRaw}", self::TIMEZONE) : null;
         $checkOutCarbon = $checkOutRaw ? Carbon::parse("{$date} {$checkOutRaw}", self::TIMEZONE) : null;
 
-        // Calculate late minutes past resolved schedule `in_time` (on-time deadline)
+        // Calculate late minutes past resolved schedule `in_time` using canonical strict 1-minute rule
         $lateMinutes = 0;
+        $lateLabel = '';
         $schedInNorm = $this->timingResolver->normalizeTime($schedule['in_time'] ?? null);
-        if ($checkInCarbon && $schedInNorm) {
-            $schedInCarbon = Carbon::parse("{$date} {$schedInNorm}", self::TIMEZONE);
-            if ($checkInCarbon->greaterThan($schedInCarbon)) {
-                $lateMinutes = (int) $schedInCarbon->diffInMinutes($checkInCarbon);
-            }
+        if ($checkInCarbon && $schedInNorm && strcasecmp($status, 'Absent') !== 0) {
+            $lateEval = $this->timingResolver->evaluateCheckInStatus($checkInCarbon, $schedInNorm, $date);
+            $lateMinutes = $lateEval['late_minutes'];
+            $lateLabel = $lateEval['late_label'];
         }
 
         // Calculate early-out delta vs resolved schedule `out_time`
@@ -829,7 +829,7 @@ class StaffAttendanceReportService
             'check_out'         => $checkOutRaw,
             'check_out_display' => $checkOutCarbon ? $checkOutCarbon->format('h:i A') : '—',
             'late_minutes'      => $lateMinutes,
-            'late_label'        => $lateMinutes > 0 ? "+{$lateMinutes}m late" : '',
+            'late_label'        => $lateLabel,
             'early_out'         => $earlyOut,
             'early_out_minutes' => $earlyOutMinutes,
             'early_out_label'   => $earlyOut && $earlyOutMinutes > 0 ? "Early Out (-{$earlyOutMinutes}m)" : '',

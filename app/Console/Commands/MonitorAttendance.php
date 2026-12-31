@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Exceptions\ZktecoBusyException;
 use App\Models\Student;
 use App\Services\StudentBiometricAttendanceProcessor;
 use App\Services\ZktecoService;
@@ -54,6 +55,8 @@ class MonitorAttendance extends Command
 
             try {
                 $this->processPollingCycle($zkService, $today);
+            } catch (ZktecoBusyException $e) {
+                $this->warn("[" . Carbon::now('Asia/Dhaka')->format('H:i:s') . "] Device Busy (skipped cycle): " . $e->getMessage());
             } catch (\Exception $e) {
                 $this->error("[" . Carbon::now('Asia/Dhaka')->format('H:i:s') . "] Connection/Read Error: " . $e->getMessage());
             }
@@ -75,9 +78,20 @@ class MonitorAttendance extends Command
             ? Carbon::parse($date, 'Asia/Dhaka')->toDateString()
             : Carbon::today('Asia/Dhaka')->toDateString();
 
-        // Get raw device punches for target date (read-only)
+        // Get raw device punches for target date (single read-only device fetch guarded by shared lock)
         $cardSwipes = $zkService->getRawLogsByCard($targetDate);
+        $rawLogs = $zkService->consumeLastRawLogsForDate($targetDate);
         $nowTime = Carbon::now('Asia/Dhaka')->format('H:i:s');
+
+        // Piggyback throttled Staff Attendance sync (every 30s) using the exact same raw log buffer
+        if (is_array($rawLogs) && $zkService->shouldRunThrottledStaffSync()) {
+            try {
+                $staffSynced = $zkService->syncStaffFromRawLogs($rawLogs, $targetDate);
+                $this->logInfo("[{$nowTime}] Staff sync (single-pull, throttled): upserted {$staffSynced} staff row(s) for {$targetDate}.");
+            } catch (\Throwable $e) {
+                $this->logInfo("[{$nowTime}] Staff sync error (student flow unaffected): " . $e->getMessage());
+            }
+        }
 
         $this->logInfo("[{$nowTime}] Checked device: found " . count($cardSwipes) . " active user logs for today ({$targetDate}).");
         if (count($cardSwipes) > 0) {

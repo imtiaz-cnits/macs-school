@@ -348,8 +348,11 @@ class StaffOptionalUserAndInOutTest extends TestCase
 
         $shift1 = $resolver->resolveEffectiveShift($defaultStaff);
         $this->assertSame('Present', $zk->evaluateStaffPunches(['08:25:00', '12:05:00'], $shift1, $date)['status']);
+        $this->assertSame('Present', $zk->evaluateStaffPunches(['08:30:59', '12:05:00'], $shift1, $date)['status']);
+        $this->assertSame('Late', $zk->evaluateStaffPunches(['08:31:00', '12:05:00'], $shift1, $date)['status']);
         $this->assertSame('Late', $zk->evaluateStaffPunches(['08:45:00', '12:05:00'], $shift1, $date)['status']);
-        $this->assertSame('Absent', $zk->evaluateStaffPunches(['09:05:00', '12:05:00'], $shift1, $date)['status']);
+        // D2=A: strict 1-minute late rule — punched staff are NEVER auto-marked Absent for arriving late
+        $this->assertSame('Late', $zk->evaluateStaffPunches(['09:05:00', '12:05:00'], $shift1, $date)['status']);
 
         // Case 2: Assigned Day Staff shift (12:00 – 16:00, late 12:30, absent 12:31)
         $shiftStaff = Teacher::create([
@@ -372,7 +375,8 @@ class StaffOptionalUserAndInOutTest extends TestCase
         $shift2 = $resolver->resolveEffectiveShift($shiftStaff);
         $this->assertSame('Present', $zk->evaluateStaffPunches(['11:55:00', '16:10:00'], $shift2, $date)['status']);
         $this->assertSame('Late', $zk->evaluateStaffPunches(['12:15:00', '16:10:00'], $shift2, $date)['status']);
-        $this->assertSame('Absent', $zk->evaluateStaffPunches(['12:35:00', '16:10:00'], $shift2, $date)['status']);
+        // D2=A: punched staff stay Late rather than Absent past legacy grace cutoff
+        $this->assertSame('Late', $zk->evaluateStaffPunches(['12:35:00', '16:10:00'], $shift2, $date)['status']);
 
         // Case 3: Custom timing overrides shift_id, blank custom_late_time_end defaults to +30 min
         $customAutoGrace = Teacher::create([
@@ -402,7 +406,8 @@ class StaffOptionalUserAndInOutTest extends TestCase
         $this->assertSame('09:31:00', $shift3->absent_time);
         $this->assertSame('Present', $zk->evaluateStaffPunches(['08:55:00', '17:05:00'], $shift3, $date)['status']);
         $this->assertSame('Late', $zk->evaluateStaffPunches(['09:20:00', '17:05:00'], $shift3, $date)['status']);
-        $this->assertSame('Absent', $zk->evaluateStaffPunches(['09:35:00', '17:05:00'], $shift3, $date)['status']);
+        // D2=A: punched staff stay Late rather than Absent past +30m
+        $this->assertSame('Late', $zk->evaluateStaffPunches(['09:35:00', '17:05:00'], $shift3, $date)['status']);
 
         // Case 4: Custom timing with explicit late_time_end
         $customExplicit = Teacher::create([
@@ -425,7 +430,8 @@ class StaffOptionalUserAndInOutTest extends TestCase
         $this->assertSame('06:46:00', $shift4->absent_time);
         $this->assertSame('Present', $zk->evaluateStaffPunches(['06:25:00', '14:05:00'], $shift4, $date)['status']);
         $this->assertSame('Late', $zk->evaluateStaffPunches(['06:40:00', '14:05:00'], $shift4, $date)['status']);
-        $this->assertSame('Absent', $zk->evaluateStaffPunches(['06:50:00', '14:05:00'], $shift4, $date)['status']);
+        // D2=A: strict 1-minute rule applies uniformly across explicit custom schedules
+        $this->assertSame('Late', $zk->evaluateStaffPunches(['06:50:00', '14:05:00'], $shift4, $date)['status']);
         // Early checkout before custom_out_time is held back (null check_out)
         $this->assertNull($zk->evaluateStaffPunches(['06:40:00', '13:30:00'], $shift4, $date)['check_out']);
     }

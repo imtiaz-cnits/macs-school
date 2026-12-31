@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ZktecoBusyException;
 use App\Services\StaffAttendanceReportService;
 use App\Services\ZktecoService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Shuchkin\SimpleXLSXGen;
@@ -58,6 +60,8 @@ class StaffAttendanceController extends Controller
             && $this->zktecoService->getMode() === 'simulation'
             && $canSync;
 
+        $lastSynced = $this->zktecoService->getLastStaffSyncedAt();
+
         return view('pages.staff_attendance.index', [
             'report'        => $report,
             'filters'       => $filters,
@@ -66,11 +70,39 @@ class StaffAttendanceController extends Controller
             'connection'    => $connection,
             'canSync'       => $canSync,
             'canSimulate'   => $canSimulate,
+            'lastSyncedAt'  => $lastSynced?->format('h:i:s A'),
+            'lastSyncedIso' => $lastSynced?->toIso8601String(),
             'today'         => Carbon::today('Asia/Dhaka')->toDateString(),
             'thisMonthFrom' => Carbon::today('Asia/Dhaka')->startOfMonth()->toDateString(),
             'thisMonthTo'   => Carbon::today('Asia/Dhaka')->toDateString(),
             'lastMonthFrom' => Carbon::today('Asia/Dhaka')->subMonthNoOverflow()->startOfMonth()->toDateString(),
             'lastMonthTo'   => Carbon::today('Asia/Dhaka')->subMonthNoOverflow()->endOfMonth()->toDateString(),
+        ]);
+    }
+
+    /**
+     * Read-only JSON endpoint for non-blocking Daily Logs auto-refresh on `/staff-attendance`.
+     * NEVER opens a ZKTeco device socket — reads only local database rows and cached last-sync timestamp.
+     */
+    public function dailyData(Request $request): JsonResponse
+    {
+        $dailyRequest = $request->duplicate(array_merge($request->query(), ['mode' => 'daily']));
+        $filters = $this->reportService->resolveFilters($dailyRequest);
+        $filters['mode'] = 'daily';
+        $filters['view'] = 'daily';
+
+        $report = $this->reportService->buildReport($filters);
+        $lastSynced = $this->zktecoService->getLastStaffSyncedAt();
+
+        return response()->json([
+            'success'         => true,
+            'date'            => $filters['date'],
+            'period_label'    => $report['period_label'],
+            'kpi'             => $report['kpi'],
+            'rows'            => $report['rows'],
+            'last_synced_at'  => $lastSynced?->format('h:i:s A'),
+            'last_synced_iso' => $lastSynced?->toIso8601String(),
+            'refreshed_at'    => Carbon::now('Asia/Dhaka')->format('h:i:s A'),
         ]);
     }
 
@@ -145,18 +177,40 @@ class StaffAttendanceController extends Controller
     }
 
     /**
-     * AJAX action to sync staff attendance logs from the biometric device.
+     * AJAX action to force-sync staff attendance logs from the biometric device (bypasses 30s cooldown,
+     * still guarded by shared `Cache::lock('zkteco_device_io')`).
      */
     public function sync(Request $request): JsonResponse
     {
+        $validator = Validator::make($request->all(), [
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first('date') ?: 'Invalid date format. Expected YYYY-MM-DD.',
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
         try {
-            $date = $request->input('date', Carbon::today('Asia/Dhaka')->toDateString());
+            $date = $validator->validated()['date'] ?? Carbon::today('Asia/Dhaka')->toDateString();
             $count = $this->zktecoService->syncLogs($date);
+            $lastSynced = $this->zktecoService->getLastStaffSyncedAt();
 
             return response()->json([
-                'success' => true,
-                'message' => "Synced {$count} staff attendance logs.",
+                'success'         => true,
+                'message'         => "Synced {$count} staff attendance logs.",
+                'last_synced_at'  => $lastSynced?->format('h:i:s A'),
+                'last_synced_iso' => $lastSynced?->toIso8601String(),
             ]);
+        } catch (ZktecoBusyException $e) {
+            return response()->json([
+                'success' => false,
+                'busy'    => true,
+                'message' => $e->getMessage(),
+            ], 409);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,

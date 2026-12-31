@@ -16,3 +16,4 @@ Schedule::command('fees:apply-late-fines')
     ->timezone('Asia/Dhaka')
     ->withoutOverlapping();
 Schedule::command('sms:dispatch-scheduled')->everyMinute()->withoutOverlapping();
+Schedule::command('staff-attendance:sync')->everyMinute()->withoutOverlapping();

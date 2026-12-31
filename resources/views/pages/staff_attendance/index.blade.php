@@ -38,10 +38,13 @@
         exportUrl: @js(route('staff-attendance.export')),
         syncUrl: @js(route('staff-attendance.sync')),
         simulateUrl: @js(route('staff-attendance.simulate')),
+        dailyDataUrl: @js(route('staff-attendance.daily-data')),
         deviceStatusUrl: @js(route('attendance.device-status')),
         csrfToken: @js(csrf_token()),
         filters: @js($filters),
         initialConnection: @js($connection),
+        initialLastSyncedAt: @js($lastSyncedAt ?? null),
+        initialKpi: @js($kpi),
         today: @js($today),
         thisMonthFrom: @js($thisMonthFrom),
         thisMonthTo: @js($thisMonthTo),
@@ -156,7 +159,22 @@
             </button>
         </div>
 
-        <div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] shadow-sm w-fit max-w-full">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <!-- Last Synced Indicator (Daily Logs auto-refresh) -->
+            <div x-show="form.mode === 'daily'" x-cloak
+                 class="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] shadow-sm w-fit max-w-full">
+                <span class="relative flex h-2 w-2 shrink-0">
+                    <span x-show="refreshingDaily" x-cloak class="animate-ping absolute inline-flex h-full w-full rounded-full bg-themeBlue opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2 w-2"
+                          :class="lastSyncedAt ? 'bg-themeBlue' : 'bg-gray-400 dark:bg-gray-600'"></span>
+                </span>
+                <div class="text-[11px] font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                    <span x-text="lastSyncedAt ? ('Last synced ' + lastSyncedAt) : 'Not synced yet'"></span>
+                    <span x-show="form.date === today" class="text-gray-400 dark:text-gray-500"> • Auto 30s</span>
+                </div>
+            </div>
+
+            <div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] shadow-sm w-fit max-w-full">
             <span class="relative flex h-2.5 w-2.5 shrink-0">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
                       :class="device.connected ? 'bg-emerald-400' : (device.error ? 'bg-amber-400' : 'bg-rose-400')"></span>
@@ -184,6 +202,7 @@
                 </svg>
             </button>
         </div>
+        </div>
     </div>
 
     @if(!empty($rangeError))
@@ -197,34 +216,34 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 no-print">
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm">
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Present</div>
-            <div class="mt-2 text-3xl font-black text-themeGreen dark:text-emerald-400 tabular-nums leading-none">{{ $kpi['present_count'] ?? 0 }}</div>
+            <div class="mt-2 text-3xl font-black text-themeGreen dark:text-emerald-400 tabular-nums leading-none" x-text="dailyKpi.present_count ?? 0">{{ $kpi['present_count'] ?? 0 }}</div>
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">
-                {{ $kpi['logged_count'] ?? 0 }} / {{ $kpi['total_staff'] ?? 0 }} logged
+                <span x-text="(dailyKpi.logged_count ?? 0) + ' / ' + (dailyKpi.total_staff ?? 0) + ' logged'">{{ $kpi['logged_count'] ?? 0 }} / {{ $kpi['total_staff'] ?? 0 }} logged</span>
             </div>
         </div>
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm">
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Late</div>
-            <div class="mt-2 text-3xl font-black text-amber-500 tabular-nums leading-none">{{ $kpi['late_count'] ?? 0 }}</div>
+            <div class="mt-2 text-3xl font-black text-amber-500 tabular-nums leading-none" x-text="dailyKpi.late_count ?? 0">{{ $kpi['late_count'] ?? 0 }}</div>
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">
-                @if(($kpi['avg_late_minutes'] ?? 0) > 0) Avg +{{ $kpi['avg_late_minutes'] }}m late @else On-time pace @endif
+                <span x-text="(dailyKpi.avg_late_minutes ?? 0) > 0 ? ('Avg +' + dailyKpi.avg_late_minutes + 'm late') : 'On-time pace'">@if(($kpi['avg_late_minutes'] ?? 0) > 0) Avg +{{ $kpi['avg_late_minutes'] }}m late @else On-time pace @endif</span>
             </div>
         </div>
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm">
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Absent</div>
-            <div class="mt-2 text-3xl font-black text-rose-500 tabular-nums leading-none">{{ $kpi['absent_count'] ?? 0 }}</div>
+            <div class="mt-2 text-3xl font-black text-rose-500 tabular-nums leading-none" x-text="dailyKpi.absent_count ?? 0">{{ $kpi['absent_count'] ?? 0 }}</div>
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">Marked absent</div>
         </div>
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm">
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Pending / Missing Out</div>
             <div class="mt-2 text-3xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums leading-none">
-                {{ $kpi['pending_count'] ?? 0 }}
-                <span class="text-lg text-sky-600 dark:text-sky-400">/ {{ $kpi['missing_out_count'] ?? 0 }}</span>
+                <span x-text="dailyKpi.pending_count ?? 0">{{ $kpi['pending_count'] ?? 0 }}</span>
+                <span class="text-lg text-sky-600 dark:text-sky-400" x-text="'/ ' + (dailyKpi.missing_out_count ?? 0)">/ {{ $kpi['missing_out_count'] ?? 0 }}</span>
             </div>
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">Pending status / open punch</div>
         </div>
         <div class="bg-white dark:bg-themeNavy border border-gray-100 dark:border-white/[0.08] rounded-3xl p-5 shadow-sm">
             <div class="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-widest">Not Punched</div>
-            <div class="mt-2 text-3xl font-black text-gray-700 dark:text-gray-200 tabular-nums leading-none">{{ $kpi['not_punched_count'] ?? 0 }}</div>
+            <div class="mt-2 text-3xl font-black text-gray-700 dark:text-gray-200 tabular-nums leading-none" x-text="dailyKpi.not_punched_count ?? 0">{{ $kpi['not_punched_count'] ?? 0 }}</div>
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-2">No biometric log yet</div>
         </div>
     </div>
@@ -621,7 +640,7 @@
                         <th class="py-3.5 px-4 text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em] text-right">Remarks</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                <tbody x-show="!hasLiveDailyData" class="divide-y divide-gray-100 dark:divide-white/[0.05]">
                     @forelse($report['rows'] as $idx => $row)
                     @php
                         $statusClasses = match ($row['status']) {
@@ -697,6 +716,59 @@
                         </td>
                     </tr>
                     @endforelse
+                </tbody>
+                <tbody x-show="hasLiveDailyData" x-cloak class="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                    <template x-for="(row, idx) in liveRows" :key="row.teacher_id">
+                        <tr class="hover:bg-gray-50/70 dark:hover:bg-themeDark/40 transition-colors">
+                            <td class="py-3.5 px-4 text-center font-mono font-bold text-xs text-gray-500 dark:text-gray-400" x-text="idx + 1"></td>
+                            <td class="py-3.5 px-4">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-10 h-10 rounded-xl overflow-hidden bg-sky-50 dark:bg-themeBlue/20 border border-gray-100 dark:border-white/[0.08] flex items-center justify-center shrink-0">
+                                        <img x-show="row.photo" :src="row.photo ? ('/storage/' + String(row.photo).replace(/^\/+/, '')) : ''" :alt="row.display_name || ''" class="w-full h-full object-cover">
+                                        <span x-show="!row.photo" class="text-xs font-black text-themeBlue dark:text-sky-300" x-text="row.initials || 'ST'"></span>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="text-sm font-bold text-gray-900 dark:text-white truncate" x-text="row.display_name"></span>
+                                            <span x-show="!row.has_login" class="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.08] text-gray-500 dark:text-gray-300 text-[9px] font-black uppercase tracking-wider">No Login</span>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5">
+                                            <span class="font-mono" x-text="'ID: ' + (row.employee_id || 'N/A')"></span>
+                                            <span x-show="row.designation" x-text="'• ' + row.designation"></span>
+                                            <span x-show="row.department" x-text="'• ' + row.department"></span>
+                                            <span x-show="row.biometric_id" class="font-mono text-themeBlue dark:text-sky-400" x-text="'• Bio: ' + row.biometric_id"></span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                                <div class="text-xs font-mono font-bold text-gray-800 dark:text-gray-100" x-text="row.schedule ? row.schedule.display_range : 'Not Set'"></div>
+                                <span class="mt-1 inline-block px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider"
+                                      :class="scheduleBadgeClass(row.schedule ? row.schedule.source : 'default')"
+                                      x-text="row.schedule ? row.schedule.source_label : 'Default'"></span>
+                            </td>
+                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                                <div class="text-xs font-mono font-bold text-gray-900 dark:text-white" x-text="row.check_in_display || '—'"></div>
+                                <span x-show="row.late_label" class="mt-1 inline-block px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black" x-text="row.late_label"></span>
+                            </td>
+                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                                <div class="text-xs font-mono font-bold text-gray-900 dark:text-white" x-text="row.check_out_display || '—'"></div>
+                                <span x-show="row.missing_out" class="mt-1 inline-block px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[9px] font-black">Missing Out</span>
+                                <span x-show="!row.missing_out && row.early_out_label" class="mt-1 inline-block px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black" x-text="row.early_out_label"></span>
+                            </td>
+                            <td class="py-3.5 px-4 text-center font-mono text-xs font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap" x-text="row.duration_display || '—'"></td>
+                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
+                                <span class="px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider"
+                                      :class="statusBadgeClass(row.status)"
+                                      x-text="row.status"></span>
+                            </td>
+                            <td class="py-3.5 px-4 text-right text-xs font-semibold text-gray-500 dark:text-gray-400" x-text="row.remarks || '—'"></td>
+                        </tr>
+                    </template>
+                    <tr x-show="liveRows.length === 0">
+                        <td colspan="8" class="py-12 text-center text-sm font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest"
+                            x-text="'No staff attendance records match the current filters for ' + (livePeriodLabel || 'today') + '.'"></td>
+                    </tr>
                 </tbody>
             </table>
             @elseif($view === 'summary')
@@ -870,6 +942,7 @@ function staffAttendancePage(config) {
         exportUrl: config.exportUrl,
         syncUrl: config.syncUrl,
         simulateUrl: config.simulateUrl,
+        dailyDataUrl: config.dailyDataUrl,
         deviceStatusUrl: config.deviceStatusUrl,
         csrfToken: config.csrfToken,
         today: config.today,
@@ -882,6 +955,14 @@ function staffAttendancePage(config) {
         staffList: Array.isArray(config.staffList) ? config.staffList : [],
 
         device: config.initialConnection || { label: 'Biometric Device', status: 'Checking', connected: false, ip: 'Status Unavailable', checked_at: '' },
+        lastSyncedAt: config.initialLastSyncedAt || '',
+        dailyKpi: config.initialKpi || {},
+        liveRows: [],
+        livePeriodLabel: '',
+        hasLiveDailyData: false,
+        refreshingDaily: false,
+        dailyPollTimer: null,
+        visibilityHandler: null,
         refreshingDevice: false,
         syncing: false,
         simulating: false,
@@ -954,6 +1035,97 @@ function staffAttendancePage(config) {
 
         init() {
             this.buildCalendar();
+            this.startDailyAutoRefresh();
+        },
+
+        destroy() {
+            if (this.dailyPollTimer) {
+                clearInterval(this.dailyPollTimer);
+                this.dailyPollTimer = null;
+            }
+            if (this.visibilityHandler) {
+                document.removeEventListener('visibilitychange', this.visibilityHandler);
+                this.visibilityHandler = null;
+            }
+        },
+
+        startDailyAutoRefresh() {
+            if (this.form.mode !== 'daily' || this.form.date !== this.today || !this.dailyDataUrl) {
+                return;
+            }
+
+            if (this.dailyPollTimer) {
+                clearInterval(this.dailyPollTimer);
+            }
+
+            this.dailyPollTimer = setInterval(() => {
+                if (!document.hidden && this.form.mode === 'daily' && this.form.date === this.today) {
+                    this.fetchDailyData();
+                }
+            }, 30000);
+
+            this.visibilityHandler = () => {
+                if (!document.hidden && this.form.mode === 'daily' && this.form.date === this.today) {
+                    this.fetchDailyData();
+                }
+            };
+            document.addEventListener('visibilitychange', this.visibilityHandler);
+        },
+
+        statusBadgeClass(status) {
+            if (status === 'Present') {
+                return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+            }
+            if (status === 'Late') {
+                return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
+            }
+            if (status === 'Absent') {
+                return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+            }
+            if (status === 'Pending') {
+                return 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30';
+            }
+            return 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:border-white/[0.1]';
+        },
+
+        scheduleBadgeClass(source) {
+            if (source === 'custom') {
+                return 'bg-sky-50 text-themeBlue border-themeBlue/25 dark:bg-themeBlue/15 dark:text-sky-300';
+            }
+            if (source === 'shift') {
+                return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+            }
+            return 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:border-white/[0.1]';
+        },
+
+        async fetchDailyData() {
+            if (this.refreshingDaily || this.form.mode !== 'daily') {
+                return;
+            }
+            this.refreshingDaily = true;
+            try {
+                const res = await fetch(this.buildUrl(this.dailyDataUrl, { mode: 'daily', date: this.form.date }), {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                });
+                if (!res.ok) {
+                    return;
+                }
+                const payload = await res.json();
+                if (payload && payload.success) {
+                    this.dailyKpi = payload.kpi || {};
+                    this.liveRows = Array.isArray(payload.rows) ? payload.rows : [];
+                    this.livePeriodLabel = payload.period_label || '';
+                    if (payload.last_synced_at) {
+                        this.lastSyncedAt = payload.last_synced_at;
+                    }
+                    this.hasLiveDailyData = true;
+                }
+            } catch (e) {
+                // Silent failure on passive background poll; next interval retries cleanly
+            } finally {
+                this.refreshingDaily = false;
+            }
         },
 
         parseYmd(val) {
@@ -1177,11 +1349,22 @@ function staffAttendancePage(config) {
                     body: JSON.stringify({ date: this.form.date || this.today }),
                 });
                 const payload = await res.json();
+                if (res.status === 409 && payload && payload.busy) {
+                    showAlert(payload.message || 'Biometric device is busy. Please retry in a few seconds.', 'Device Busy');
+                    return;
+                }
                 if (!res.ok || !payload.success) {
                     throw new Error(payload.message || 'Failed to sync biometric device.');
                 }
+                if (payload.last_synced_at) {
+                    this.lastSyncedAt = payload.last_synced_at;
+                }
                 await showSuccess(payload.message || 'Attendance logs synced successfully.');
-                window.location.reload();
+                if (this.form.mode === 'daily') {
+                    await this.fetchDailyData();
+                } else {
+                    window.location.reload();
+                }
             } catch (err) {
                 showAlert(err.message || 'Failed to establish biometric socket handshake.', 'Biometric Machine Offline');
             } finally {

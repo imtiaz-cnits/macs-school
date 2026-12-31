@@ -2,20 +2,41 @@
 
 namespace App\Services;
 
+use App\Exceptions\ZktecoBusyException;
 use App\Models\Teacher;
 use App\Models\StaffAttendance;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class ZktecoService
 {
     public const TIMEZONE = 'Asia/Dhaka';
     public const STAFF_DEBOUNCE_MINUTES = 10;
     public const STAFF_MIN_CHECKOUT_GAP_MINUTES = 15;
+    public const IO_LOCK_KEY = 'zkteco_device_io';
+    public const IO_LOCK_TTL_SECONDS = 25;
+    public const IO_LOCK_WAIT_SECONDS = 3;
+    public const LAST_STAFF_SYNC_CACHE_KEY = 'staff_attendance_last_sync_ts';
+    public const STAFF_SYNC_THROTTLE_SECONDS = 30;
+    public const STAFF_CRON_SKIP_WINDOW_SECONDS = 25;
+
+    private const MISSING_OUT_TAG = '[Missing Out Punch]';
+    private const LEGACY_MISSING_OUT_TAG = '[Resolve: Missing Out Punch]';
 
     protected $ip;
     protected $port;
     protected $timeout;
     protected $mode;
+
+    /**
+     * In-memory snapshot captured during the immediately preceding `getRawLogsByCard()` / `fetchRawAttendanceSnapshot()`
+     * call so `MonitorAttendance::processPollingCycle()` can sync staff from the exact same single device pull.
+     *
+     * @var array{date: string, logs: array<int, array<string, mixed>>}|null
+     */
+    protected ?array $lastRawSnapshot = null;
 
     public function __construct()
     {
@@ -96,6 +117,125 @@ class ZktecoService
     public function getMode() { return $this->mode; }
 
     /**
+     * Timestamp (Asia/Dhaka) of the most recent completed live staff attendance sync, if recorded.
+     */
+    public function getLastStaffSyncedAt(): ?Carbon
+    {
+        $ts = Cache::get(self::LAST_STAFF_SYNC_CACHE_KEY);
+        if (!is_numeric($ts) || (int) $ts <= 0) {
+            return null;
+        }
+
+        return Carbon::createFromTimestamp((int) $ts, self::TIMEZONE);
+    }
+
+    /**
+     * Determine whether enough time has elapsed since the previous staff sync to run a throttled sync.
+     */
+    public function shouldRunThrottledStaffSync(int $throttleSeconds = self::STAFF_SYNC_THROTTLE_SECONDS): bool
+    {
+        $lastTs = (int) Cache::get(self::LAST_STAFF_SYNC_CACHE_KEY, 0);
+        if ($lastTs <= 0) {
+            return true;
+        }
+
+        return (time() - $lastTs) >= max(0, $throttleSeconds);
+    }
+
+    /**
+     * Check whether staff attendance was synced recently enough for the cron fallback to skip device I/O.
+     */
+    public function wasStaffSyncedWithin(int $seconds = self::STAFF_CRON_SKIP_WINDOW_SECONDS): bool
+    {
+        $lastTs = (int) Cache::get(self::LAST_STAFF_SYNC_CACHE_KEY, 0);
+        if ($lastTs <= 0) {
+            return false;
+        }
+
+        return (time() - $lastTs) < max(0, $seconds);
+    }
+
+    /**
+     * Consume raw logs captured for `$targetDate` by the immediately preceding `getRawLogsByCard()` call.
+     * Returns null when no fresh snapshot matches (e.g. PHPUnit mocks overriding `getRawLogsByCard()`).
+     *
+     * @return array<int, array<string, mixed>>|null
+     */
+    public function consumeLastRawLogsForDate(string $targetDate): ?array
+    {
+        if ($this->lastRawSnapshot === null || $this->lastRawSnapshot['date'] !== $targetDate) {
+            return null;
+        }
+
+        $logs = $this->lastRawSnapshot['logs'];
+        $this->lastRawSnapshot = null;
+
+        return $logs;
+    }
+
+    /**
+     * Record that a live staff sync completed for today (used for daemon throttling & cron fallback skip).
+     */
+    public function markStaffSyncedNow(?int $timestamp = null): void
+    {
+        $ts = $timestamp ?? time();
+        Cache::put(self::LAST_STAFF_SYNC_CACHE_KEY, $ts, Carbon::now(self::TIMEZONE)->addDay());
+    }
+
+    /**
+     * Execute a ZKTeco device I/O callback under the shared mutex lock (`zkteco_device_io`).
+     *
+     * @template T
+     * @param  callable(): T  $callback
+     * @return T
+     *
+     * @throws ZktecoBusyException
+     */
+    protected function withDeviceLock(callable $callback): mixed
+    {
+        try {
+            return Cache::lock(self::IO_LOCK_KEY, self::IO_LOCK_TTL_SECONDS)
+                ->block(self::IO_LOCK_WAIT_SECONDS, $callback);
+        } catch (LockTimeoutException $e) {
+            throw new ZktecoBusyException(
+                'Biometric device is currently busy with another sync. Please retry in a few seconds.',
+                0,
+                $e
+            );
+        }
+    }
+
+    /**
+     * Tighten ZKTeco UDP receive timeout from vendor default (60.5s) to stay safely inside the IO lock TTL.
+     */
+    protected function applySocketTimeout(object $zk): void
+    {
+        if (
+            $zk instanceof \Jmrashed\Zkteco\Lib\ZKTeco
+            && isset($zk->_zkclient)
+            && ($zk->_zkclient instanceof \Socket || is_resource($zk->_zkclient))
+            && function_exists('socket_set_option')
+        ) {
+            $sec = max(5, min(20, (int) $this->timeout));
+            @socket_set_option($zk->_zkclient, SOL_SOCKET, SO_RCVTIMEO, ['sec' => $sec, 'usec' => 500000]);
+        }
+    }
+
+    /**
+     * Resolve the ZKTeco client instance (honoring test container bindings).
+     */
+    protected function makeClient(): object
+    {
+        $zk = app()->bound(\Jmrashed\Zkteco\Lib\ZKTeco::class)
+            ? app(\Jmrashed\Zkteco\Lib\ZKTeco::class)
+            : new \Jmrashed\Zkteco\Lib\ZKTeco($this->ip, $this->port);
+
+        $this->applySocketTimeout($zk);
+
+        return $zk;
+    }
+
+    /**
      * Ping the actual socket
      */
     public function ping()
@@ -113,58 +253,93 @@ class ZktecoService
     }
 
     /**
-     * Synchronize attendance logs for a specific date
+     * Synchronize staff attendance logs for a specific date (protected by shared device lock & try/finally).
+     *
+     * @throws ZktecoBusyException
      */
     public function syncLogs($dateString = null)
     {
-        $date = $dateString ? Carbon::parse($dateString, 'Asia/Dhaka') : Carbon::today('Asia/Dhaka');
+        $date = $dateString ? Carbon::parse($dateString, self::TIMEZONE) : Carbon::today(self::TIMEZONE);
+        $targetDateStr = $date->format('Y-m-d');
 
         if ($this->mode === 'simulation') {
             if (app()->isProduction()) {
-                \Illuminate\Support\Facades\Log::error('ZKTeco syncLogs: Simulation mode is blocked in production to prevent fake attendance creation.');
+                Log::error('ZKTeco syncLogs: Simulation mode is blocked in production to prevent fake attendance creation.');
                 return 0;
             }
 
-            return $this->generateSimulationLogs($date);
+            $synced = $this->generateSimulationLogs($date);
+            if ($targetDateStr === Carbon::today(self::TIMEZONE)->toDateString()) {
+                $this->markStaffSyncedNow();
+            }
+
+            return $synced;
         }
 
-        // Live connection logic using ZKTeco library
-        try {
-            $zk = app()->bound(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                ? app(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                : new \Jmrashed\Zkteco\Lib\ZKTeco($this->ip, $this->port);
-            
-            if (!$zk->connect()) {
-                throw new \Exception("Unable to establish connection with Biometric Device at {$this->ip}:{$this->port}");
+        // Live connection logic using ZKTeco library guarded by shared Cache::lock & try/finally
+        return $this->withDeviceLock(function () use ($targetDateStr): int {
+            $zk = null;
+            $connected = false;
+            $disabled = false;
+
+            try {
+                $zk = $this->makeClient();
+
+                if (!$zk->connect()) {
+                    throw new \Exception("Unable to establish connection with Biometric Device at {$this->ip}:{$this->port}");
+                }
+                $connected = true;
+
+                // Disable device to prevent mutations while downloading log
+                $zk->disableDevice();
+                $disabled = true;
+
+                $allLogs = $zk->getAttendance();
+            } catch (ZktecoBusyException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new \Exception('Biometric sync failed: ' . $e->getMessage(), 0, $e);
+            } finally {
+                if ($connected && $zk !== null) {
+                    if ($disabled && method_exists($zk, 'enableDevice')) {
+                        try {
+                            $zk->enableDevice();
+                        } catch (\Throwable) {
+                            // Ensure disconnect still runs even if enableDevice throws
+                        }
+                    }
+                    if (method_exists($zk, 'disconnect')) {
+                        try {
+                            $zk->disconnect();
+                        } catch (\Throwable) {
+                            // Ignore disconnect cleanup error
+                        }
+                    }
+                }
             }
-            
-            // Disable device to prevent changes while downloading log
-            $zk->disableDevice();
-            
-            $allLogs = $zk->getAttendance();
-            
-            // Re-enable device immediately
-            $zk->enableDevice();
-            $zk->disconnect();
-            
+
             if (!is_array($allLogs)) {
                 return 0;
             }
-            
-            $targetDateStr = $date->format('Y-m-d');
-            $filteredLogs = [];
-            
-            // Filter logs matching target date
-            foreach ($allLogs as $log) {
-                // Log contains keys: 'id', 'state', 'timestamp', 'type'
-                if (isset($log['timestamp']) && str_starts_with($log['timestamp'], $targetDateStr)) {
-                    $filteredLogs[] = $log;
-                }
-            }
-            
-            // Group by biometric user ID
-            $groupedLogs = [];
-            foreach ($filteredLogs as $log) {
+
+            return $this->syncStaffFromRawLogs($allLogs, $targetDateStr);
+        });
+    }
+
+    /**
+     * Upsert staff attendance rows from an already-fetched raw `getAttendance()` log array.
+     * Shared by both `syncLogs()` and `MonitorAttendance::processPollingCycle()` (single device pull).
+     *
+     * @param  array<int, array<string, mixed>>  $allLogs
+     */
+    public function syncStaffFromRawLogs(
+        array $allLogs,
+        string $targetDateStr,
+        string $remarksBase = 'Biometric Swipe (Live)'
+    ): int {
+        $groupedLogs = [];
+        foreach ($allLogs as $log) {
+            if (isset($log['timestamp']) && str_starts_with((string) $log['timestamp'], $targetDateStr)) {
                 $uid = $log['id'];
                 $time = Carbon::parse($log['timestamp'], self::TIMEZONE)->format('H:i:s');
                 if (!isset($groupedLogs[$uid])) {
@@ -172,69 +347,104 @@ class ZktecoService
                 }
                 $groupedLogs[$uid][] = $time;
             }
-            
-            $synced = 0;
-            $registryService = app(\App\Services\BiometricRegistryService::class);
-            $deviceId = config('services.zkteco.device_id', 'k60_main');
-            
-            foreach ($groupedLogs as $biometricId => $times) {
-                $pin = (string) $biometricId;
-                $res = $registryService->resolvePersonByPin($deviceId, $pin);
-                $teacher = null;
-
-                if ($res->isActive()) {
-                    if ($res->personType() === 'teacher') {
-                        $teacher = $res->person();
-                    } else {
-                        // Belongs to active student or other non-staff profile; do not create staff attendance
-                        continue;
-                    }
-                } elseif ($res->canUseLegacyFallback()) {
-                    // Legacy Fallback: Only permitted when registry has NO record for this PIN (STATUS_MISSING)
-                    $teacher = Teacher::where('biometric_id', $biometricId)->first();
-                    if (!$teacher && (int)$biometricId > 10000) {
-                        $teacherId = (int)$biometricId - 10000;
-                        $teacher = Teacher::find($teacherId);
-                    }
-                } else {
-                    // Known non-active mapping: UNRESOLVED, RESERVED, RETIRED, INACTIVE, AMBIGUOUS
-                    // Legacy fallback is strictly prohibited to prevent false attendance assignment.
-                    \Illuminate\Support\Facades\Log::info("Staff attendance sync skipped for terminal PIN '{$pin}': " . $res->reason());
-                    continue;
-                }
-                
-                if (!$teacher) {
-                    continue; // Skip logs for unregistered device IDs
-                }
-                
-                $shift = app(\App\Services\StaffTimingResolver::class)->resolveEffectiveShift($teacher);
-
-                $evaluated = $this->evaluateStaffPunches($times, $shift, $targetDateStr);
-                if ($evaluated['check_in'] === null) {
-                    continue;
-                }
-
-                StaffAttendance::updateOrCreate(
-                    [
-                        'teacher_id' => $teacher->id,
-                        'date' => $targetDateStr
-                    ],
-                    [
-                        'check_in' => $evaluated['check_in'],
-                        'check_out' => $evaluated['check_out'],
-                        'status' => $evaluated['status'],
-                        'remarks' => 'Biometric Swipe (Live)'
-                    ]
-                );
-                
-                $synced++;
-            }
-            
-            return $synced;
-            
-        } catch (\Exception $e) {
-            throw new \Exception("Biometric sync failed: " . $e->getMessage());
         }
+
+        $synced = 0;
+        $registryService = app(\App\Services\BiometricRegistryService::class);
+        $timingResolver = app(\App\Services\StaffTimingResolver::class);
+        $defaultShift = $timingResolver->getDefaultStaffShift();
+        $deviceId = config('services.zkteco.device_id', 'k60_main');
+
+        foreach ($groupedLogs as $biometricId => $times) {
+            $pin = (string) $biometricId;
+            $res = $registryService->resolvePersonByPin($deviceId, $pin);
+            $teacher = null;
+
+            if ($res->isActive()) {
+                if ($res->personType() === 'teacher') {
+                    $teacher = $res->person();
+                } else {
+                    // Belongs to active student or other non-staff profile; do not create staff attendance
+                    continue;
+                }
+            } elseif ($res->canUseLegacyFallback()) {
+                // Legacy Fallback: Only permitted when registry has NO record for this PIN (STATUS_MISSING)
+                $teacher = Teacher::where('biometric_id', $biometricId)->first();
+                if (!$teacher && (int) $biometricId > 10000) {
+                    $teacherId = (int) $biometricId - 10000;
+                    $teacher = Teacher::find($teacherId);
+                }
+            } else {
+                // Known non-active mapping: UNRESOLVED, RESERVED, RETIRED, INACTIVE, AMBIGUOUS
+                Log::info("Staff attendance sync skipped for terminal PIN '{$pin}': " . $res->reason());
+                continue;
+            }
+
+            if (!$teacher) {
+                continue; // Skip logs for unregistered device IDs
+            }
+
+            $shift = $timingResolver->resolveEffectiveShift($teacher, $defaultShift);
+            $evaluated = $this->evaluateStaffPunches($times, $shift, $targetDateStr);
+            if ($evaluated['check_in'] === null) {
+                continue;
+            }
+
+            $existing = StaffAttendance::where('teacher_id', $teacher->id)
+                ->where('date', $targetDateStr)
+                ->first();
+
+            $remarks = $this->preserveMissingOutTag(
+                $existing?->remarks,
+                $remarksBase,
+                $evaluated['check_out'] !== null
+            );
+
+            StaffAttendance::updateOrCreate(
+                [
+                    'teacher_id' => $teacher->id,
+                    'date'       => $targetDateStr,
+                ],
+                [
+                    'check_in'  => $evaluated['check_in'],
+                    'check_out' => $evaluated['check_out'],
+                    'status'    => $evaluated['status'],
+                    'remarks'   => $remarks,
+                ]
+            );
+
+            $synced++;
+        }
+
+        if ($targetDateStr === Carbon::today(self::TIMEZONE)->toDateString()) {
+            $this->markStaffSyncedNow();
+        }
+
+        return $synced;
+    }
+
+    /**
+     * Preserve existing `[Missing Out Punch]` or `[Resolve: Missing Out Punch]` tag on re-sync
+     * whenever `check_out` is still missing. Drops the tag cleanly once a valid `check_out` arrives.
+     */
+    public function preserveMissingOutTag(?string $existingRemarks, string $baseRemarks, bool $hasCheckOut): string
+    {
+        if ($hasCheckOut || $existingRemarks === null || trim($existingRemarks) === '') {
+            return $baseRemarks;
+        }
+
+        $tag = null;
+        if (str_contains($existingRemarks, self::MISSING_OUT_TAG)) {
+            $tag = self::MISSING_OUT_TAG;
+        } elseif (str_contains($existingRemarks, self::LEGACY_MISSING_OUT_TAG)) {
+            $tag = self::LEGACY_MISSING_OUT_TAG;
+        }
+
+        if ($tag === null || str_contains($baseRemarks, $tag)) {
+            return $baseRemarks;
+        }
+
+        return $baseRemarks . ' | ' . $tag;
     }
 
     /**
@@ -307,8 +517,14 @@ class ZktecoService
             }
         }
 
-        $attendanceService = app(\App\Services\AttendanceService::class);
-        $status = $shift ? $attendanceService->calculateStatus($checkInCarbon, $shift) : 'Present';
+        $status = 'Present';
+        if ($shift) {
+            $schedInTime = $shift->in_time_end ?: $shift->in_time_start;
+            if (!empty($schedInTime)) {
+                $status = app(\App\Services\StaffTimingResolver::class)
+                    ->evaluateCheckInStatus($checkInCarbon, (string) $schedInTime, $targetDateStr)['status'];
+            }
+        }
 
         return [
             'check_in'  => $checkInCarbon->format('H:i:s'),
@@ -351,12 +567,15 @@ class ZktecoService
             }
             $checkOutTime = Carbon::create($date->year, $date->month, $date->day, $checkOutHour, $checkOutMin, 0);
 
-            $attendanceService = app(\App\Services\AttendanceService::class);
             $shift = app(\App\Services\StaffTimingResolver::class)->resolveEffectiveShift($teacher);
 
             $status = 'Present';
             if ($shift) {
-                $status = $attendanceService->calculateStatus($checkInTime, $shift);
+                $schedInTime = $shift->in_time_end ?: $shift->in_time_start;
+                if (!empty($schedInTime)) {
+                    $status = app(\App\Services\StaffTimingResolver::class)
+                        ->evaluateCheckInStatus($checkInTime, (string) $schedInTime, $date->format('Y-m-d'))['status'];
+                }
             }
 
             // Randomly simulate an absent staff (5% chance)
@@ -395,15 +614,20 @@ class ZktecoService
     }
 
     /**
-     * Get raw attendance logs grouped by card number
+     * Get raw student attendance logs grouped by card number (and cache raw log buffer on this instance
+     * so `MonitorAttendance::processPollingCycle()` can sync staff from the exact same single pull).
+     *
+     * @throws ZktecoBusyException
      */
     public function getRawLogsByCard($dateString = null)
     {
-        $date = $dateString ? Carbon::parse($dateString, 'Asia/Dhaka') : Carbon::today('Asia/Dhaka');
+        $date = $dateString ? Carbon::parse($dateString, self::TIMEZONE) : Carbon::today(self::TIMEZONE);
+        $targetDateStr = $date->format('Y-m-d');
+        $this->lastRawSnapshot = null;
 
         if ($this->mode === 'simulation') {
             if (app()->isProduction()) {
-                \Illuminate\Support\Facades\Log::error('ZKTeco getRawLogsByCard: Simulation mode is blocked in production to prevent synthetic attendance creation.');
+                Log::error('ZKTeco getRawLogsByCard: Simulation mode is blocked in production to prevent synthetic attendance creation.');
                 return [];
             }
 
@@ -427,42 +651,77 @@ class ZktecoService
             return $cards;
         }
 
-        try {
-            $zk = app()->bound(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                ? app(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                : new \Jmrashed\Zkteco\Lib\ZKTeco($this->ip, $this->port);
-            
-            if (!$zk->connect()) {
-                throw new \Exception("Unable to establish connection with Biometric Device at {$this->ip}:{$this->port}");
+        return $this->withDeviceLock(function () use ($targetDateStr): array {
+            $zk = null;
+            $connected = false;
+            $disabled = false;
+
+            try {
+                $zk = $this->makeClient();
+
+                if (!$zk->connect()) {
+                    throw new \Exception("Unable to establish connection with Biometric Device at {$this->ip}:{$this->port}");
+                }
+                $connected = true;
+
+                $zk->disableDevice();
+                $disabled = true;
+
+                $allLogs = $zk->getAttendance();
+                $users = $zk->getUser();
+            } catch (ZktecoBusyException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new \Exception('Biometric sync failed: ' . $e->getMessage(), 0, $e);
+            } finally {
+                if ($connected && $zk !== null) {
+                    if ($disabled && method_exists($zk, 'enableDevice')) {
+                        try {
+                            $zk->enableDevice();
+                        } catch (\Throwable) {
+                            // Ensure disconnect still runs even if enableDevice throws
+                        }
+                    }
+                    if (method_exists($zk, 'disconnect')) {
+                        try {
+                            $zk->disconnect();
+                        } catch (\Throwable) {
+                            // Ignore disconnect cleanup error
+                        }
+                    }
+                }
             }
-            
-            $zk->disableDevice();
-            $allLogs = $zk->getAttendance();
-            $users = $zk->getUser();
-            $zk->enableDevice();
-            $zk->disconnect();
-            
-            if (!is_array($allLogs) || !is_array($users)) {
+
+            if (!is_array($allLogs)) {
                 return [];
             }
-            
+
+            // Retain raw logs for single-pull reuse inside MonitorAttendance::processPollingCycle()
+            $this->lastRawSnapshot = [
+                'date' => $targetDateStr,
+                'logs' => $allLogs,
+            ];
+
+            if (!is_array($users)) {
+                return [];
+            }
+
             $userCardMap = [];
             foreach ($users as $user) {
                 if (isset($user['userid']) && !empty($user['cardno'])) {
                     $userCardMap[$user['userid']] = trim($user['cardno']);
                 }
             }
-            
-            $targetDateStr = $date->format('Y-m-d');
+
             $cards = [];
             $registryService = app(\App\Services\BiometricRegistryService::class);
             $deviceId = config('services.zkteco.device_id', 'k60_main');
-            
+
             foreach ($allLogs as $log) {
                 if (isset($log['timestamp']) && str_starts_with($log['timestamp'], $targetDateStr)) {
                     $uid = (string) $log['id'];
                     $time = Carbon::parse($log['timestamp'], self::TIMEZONE)->format('H:i:s');
-                    
+
                     // 1. PIN Resolution via Centralized Biometric Registry
                     $pinRes = $registryService->resolvePersonByPin($deviceId, $uid);
                     if ($pinRes->isActive()) {
@@ -473,14 +732,14 @@ class ZktecoService
                         // Active staff PINs (e.g. 569, 10006) are intentionally excluded from student cards
                     } elseif ($pinRes->canUseLegacyFallback()) {
                         // Legacy fallback for student ID punch ONLY if completely missing from registry and NOT staff 569
-                        if ((int)$uid !== 569) {
+                        if ((int) $uid !== 569) {
                             $cards["id:{$uid}"][] = $time;
                         }
                     } else {
                         // Unresolved (PIN 21), retired (217, 218), inactive, or reserved PINs are strictly suppressed
-                        \Illuminate\Support\Facades\Log::info("Student log skipped for terminal PIN '{$uid}': " . $pinRes->reason());
+                        Log::info("Student log skipped for terminal PIN '{$uid}': " . $pinRes->reason());
                     }
-                    
+
                     // 2. RFID Card Resolution via Centralized Biometric Registry
                     if (isset($userCardMap[$uid]) && trim($userCardMap[$uid]) !== '' && trim($userCardMap[$uid]) !== '0') {
                         $cardNo = trim($userCardMap[$uid]);
@@ -498,17 +757,14 @@ class ZktecoService
                             $cards["card:{$cardNo}"][] = $time;
                             $cards[$cardNo][] = $time;
                         } else {
-                            \Illuminate\Support\Facades\Log::info("Student card punch skipped for Card '{$cardNo}': " . $cardRes->reason());
+                            Log::info("Student card punch skipped for Card '{$cardNo}': " . $cardRes->reason());
                         }
                     }
                 }
             }
-            
+
             return $cards;
-            
-        } catch (\Exception $e) {
-            throw new \Exception("Biometric sync failed: " . $e->getMessage());
-        }
+        });
     }
 
     /**
@@ -557,68 +813,74 @@ class ZktecoService
             ]);
         }
 
-        $zk = null;
-        $connected = false;
-
         try {
-            $zk = app()->bound(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                ? app(\Jmrashed\Zkteco\Lib\ZKTeco::class)
-                : new \Jmrashed\Zkteco\Lib\ZKTeco($this->ip, $this->port);
+            return $this->withDeviceLock(function () use ($base): array {
+                $zk = null;
+                $connected = false;
 
-            if (!$zk->connect()) {
-                return array_merge($base, [
-                    'error' => "Unable to establish connection with ZKTeco device at {$this->ip}:{$this->port}.",
-                ]);
-            }
-
-            $connected = true;
-            $clockSupported = method_exists($zk, 'getTime');
-            $rawDeviceTime = $clockSupported ? $zk->getTime() : false;
-            $serverCarbon = Carbon::now('Asia/Dhaka');
-
-            if (!$clockSupported) {
-                return array_merge($base, [
-                    'reachable'       => true,
-                    'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
-                    'clock_supported' => false,
-                    'error'           => 'ZKTeco SDK does not expose read-only getTime().',
-                ]);
-            }
-
-            if (!is_string($rawDeviceTime) || trim($rawDeviceTime) === '') {
-                return array_merge($base, [
-                    'reachable'       => true,
-                    'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
-                    'clock_supported' => true,
-                    'error'           => 'Device connected, but getTime() returned an empty or invalid response.',
-                ]);
-            }
-
-            $deviceCarbon = Carbon::parse(trim($rawDeviceTime), 'Asia/Dhaka');
-            $driftSeconds = (int) abs($deviceCarbon->diffInSeconds($serverCarbon, false));
-
-            return array_merge($base, [
-                'reachable'       => true,
-                'device_time'     => $deviceCarbon->format('Y-m-d H:i:s'),
-                'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
-                'drift_seconds'   => $driftSeconds,
-                'clock_supported' => true,
-            ]);
-        } catch (\Throwable $e) {
-            return array_merge($base, [
-                'reachable'       => $connected,
-                'server_time'     => Carbon::now('Asia/Dhaka')->format('Y-m-d H:i:s'),
-                'clock_supported' => $zk !== null && method_exists($zk, 'getTime'),
-                'error'           => $e->getMessage(),
-            ]);
-        } finally {
-            if ($connected && $zk !== null && method_exists($zk, 'disconnect')) {
                 try {
-                    $zk->disconnect();
-                } catch (\Throwable) {
-                    // Ignore disconnect cleanup error in read-only diagnostic check
+                    $zk = $this->makeClient();
+
+                    if (!$zk->connect()) {
+                        return array_merge($base, [
+                            'error' => "Unable to establish connection with ZKTeco device at {$this->ip}:{$this->port}.",
+                        ]);
+                    }
+
+                    $connected = true;
+                    $clockSupported = method_exists($zk, 'getTime');
+                    $rawDeviceTime = $clockSupported ? $zk->getTime() : false;
+                    $serverCarbon = Carbon::now('Asia/Dhaka');
+
+                    if (!$clockSupported) {
+                        return array_merge($base, [
+                            'reachable'       => true,
+                            'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
+                            'clock_supported' => false,
+                            'error'           => 'ZKTeco SDK does not expose read-only getTime().',
+                        ]);
+                    }
+
+                    if (!is_string($rawDeviceTime) || trim($rawDeviceTime) === '') {
+                        return array_merge($base, [
+                            'reachable'       => true,
+                            'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
+                            'clock_supported' => true,
+                            'error'           => 'Device connected, but getTime() returned an empty or invalid response.',
+                        ]);
+                    }
+
+                    $deviceCarbon = Carbon::parse(trim($rawDeviceTime), 'Asia/Dhaka');
+                    $driftSeconds = (int) abs($deviceCarbon->diffInSeconds($serverCarbon, false));
+
+                    return array_merge($base, [
+                        'reachable'       => true,
+                        'device_time'     => $deviceCarbon->format('Y-m-d H:i:s'),
+                        'server_time'     => $serverCarbon->format('Y-m-d H:i:s'),
+                        'drift_seconds'   => $driftSeconds,
+                        'clock_supported' => true,
+                    ]);
+                } catch (\Throwable $e) {
+                    return array_merge($base, [
+                        'reachable'       => $connected,
+                        'server_time'     => Carbon::now('Asia/Dhaka')->format('Y-m-d H:i:s'),
+                        'clock_supported' => $zk !== null && method_exists($zk, 'getTime'),
+                        'error'           => $e->getMessage(),
+                    ]);
+                } finally {
+                    if ($connected && $zk !== null && method_exists($zk, 'disconnect')) {
+                        try {
+                            $zk->disconnect();
+                        } catch (\Throwable) {
+                            // Ignore disconnect cleanup error in read-only diagnostic check
+                        }
+                    }
                 }
-            }
+            });
+        } catch (ZktecoBusyException $e) {
+            return array_merge($base, [
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 }

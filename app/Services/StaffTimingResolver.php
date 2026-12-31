@@ -7,7 +7,8 @@ use App\Models\Teacher;
 use Carbon\Carbon;
 
 /**
- * Single source of truth for resolving a teacher/staff member's effective check-in/out schedule.
+ * Single source of truth for resolving a teacher/staff member's effective check-in/out schedule
+ * and evaluating check-in punctuality under the strict 1-minute threshold policy (`D2 = A`).
  *
  * Precedence:
  *   1. Profile custom override (`teachers.custom_in_time` + `teachers.custom_out_time`)
@@ -18,6 +19,7 @@ class StaffTimingResolver
 {
     public const TIMEZONE = 'Asia/Dhaka';
     public const DEFAULT_GRACE_MINUTES = 30;
+    public const LATE_THRESHOLD_SECONDS = 60;
 
     public function getDefaultStaffShift(): ?Shift
     {
@@ -187,6 +189,55 @@ class StaffTimingResolver
             $fallback->late_time_end,
             $shiftName
         );
+    }
+
+    /**
+     * Evaluate staff check-in punctuality in Asia/Dhaka using the strict 1-minute threshold:
+     *   - checkIn < scheduledIn + 00:01:00  => status = 'Present', late_minutes = 0, late_label = ''
+     *   - checkIn >= scheduledIn + 00:01:00 => status = 'Late', late_minutes = intdiv(diffSeconds, 60), late_label = "+{m}m late"
+     *
+     * Punched staff are never auto-marked 'Absent' for arriving late (applies uniformly to DEFAULT and CUSTOM schedules).
+     *
+     * Example (scheduledIn = 09:00:00):
+     *   08:59:59 => Present (0m, '')
+     *   09:00:00 => Present (0m, '')
+     *   09:00:59 => Present (0m, '')
+     *   09:01:00 => Late (1m, '+1m late')
+     *   09:01:45 => Late (1m, '+1m late')
+     *   09:17:00 => Late (17m, '+17m late')
+     *
+     * @return array{status: string, late_minutes: int, late_label: string}
+     */
+    public function evaluateCheckInStatus(
+        Carbon $checkIn,
+        string $scheduledInTime,
+        ?string $dateStr = null
+    ): array {
+        $punch = $checkIn->copy()->timezone(self::TIMEZONE);
+        $anchorDate = ($dateStr !== null && trim($dateStr) !== '')
+            ? Carbon::parse(trim($dateStr), self::TIMEZONE)->toDateString()
+            : $punch->toDateString();
+
+        $normIn = $this->normalizeTime($scheduledInTime) ?? '00:00:00';
+        $schedIn = Carbon::createFromFormat('Y-m-d H:i:s', "{$anchorDate} {$normIn}", self::TIMEZONE);
+        $lateStart = $schedIn->copy()->addSeconds(self::LATE_THRESHOLD_SECONDS)->setSecond(0);
+
+        if ($punch->lessThan($lateStart)) {
+            return [
+                'status'       => 'Present',
+                'late_minutes' => 0,
+                'late_label'   => '',
+            ];
+        }
+
+        $diffSeconds = max(0, (int) $schedIn->diffInSeconds($punch, false));
+        $lateMinutes = intdiv($diffSeconds, 60);
+
+        return [
+            'status'       => 'Late',
+            'late_minutes' => $lateMinutes,
+            'late_label'   => "+{$lateMinutes}m late",
+        ];
     }
 
     /**

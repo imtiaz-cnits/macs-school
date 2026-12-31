@@ -757,7 +757,7 @@ function teacherEditForm(config) {
         timeFields: [
             { key: 'custom_in_time', dropdown: 'time_custom_in_time', label: 'Custom In Time', placeholder: 'Select In Time', hint: '', alignRight: false },
             { key: 'custom_out_time', dropdown: 'time_custom_out_time', label: 'Custom Out Time', placeholder: 'Select Out Time', hint: '', alignRight: false },
-            { key: 'custom_late_time_end', dropdown: 'time_custom_late_time_end', label: 'Late Grace End (Optional)', placeholder: 'Auto (+30 min)', hint: 'Leave blank for automatic +30 min grace after In Time.', alignRight: true },
+            { key: 'custom_late_time_end', dropdown: 'time_custom_late_time_end', label: 'Late Grace End (Optional)', placeholder: '1-min rule active', hint: 'Late starts strictly 1 minute after In Time (e.g., 09:01 for 09:00).', alignRight: true },
         ],
 
         loading: true,
