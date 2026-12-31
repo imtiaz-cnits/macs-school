@@ -544,6 +544,13 @@ class FeeCollectionController extends Controller
     {
         $actor = $this->authorizeFeeAdmin($request);
 
+        $rawMethod = $request->input('payment_method');
+        if ($rawMethod !== null && trim((string) $rawMethod) !== '') {
+            $request->merge([
+                'payment_method' => AdmissionCollectionService::normalizePaymentMethod($rawMethod),
+            ]);
+        }
+
         $validator = Validator::make($request->all(), [
             'invoice_id' => 'required|exists:fee_invoices,id',
             'pay_amount' => 'nullable|numeric|min:0',
@@ -551,8 +558,9 @@ class FeeCollectionController extends Controller
             'head_allocations.*' => 'nullable|numeric|min:0',
             'include_tuition_in_auto_split' => 'nullable|boolean',
             'direct_discount_amount' => 'nullable|numeric|min:0',
+            'discount_amount' => 'nullable|numeric|min:0',
             'discount_reason' => 'nullable|string|max:255',
-            'payment_method' => 'nullable|string|max:100',
+            'payment_method' => 'nullable|string|in:' . implode(',', AdmissionCollectionService::CANONICAL_PAYMENT_METHODS),
             'payment_date' => 'nullable|date',
             'transaction_id' => 'nullable|string|max:100',
             'note' => 'nullable|string|max:500',
@@ -573,9 +581,14 @@ class FeeCollectionController extends Controller
             $directDiscountStr = $request->filled('direct_discount_amount')
                 ? $this->normalizeControllerDecimal($request->input('direct_discount_amount'), 'direct_discount_amount')
                 : '0.00';
+            $legacyDiscountStr = $request->filled('discount_amount')
+                ? $this->normalizeControllerDecimal($request->input('discount_amount'), 'discount_amount')
+                : '0.00';
             $hasDirectDiscount = bccomp($directDiscountStr, '0.00', 2) > 0;
+            $hasLegacyDiscount = bccomp($legacyDiscountStr, '0.00', 2) > 0;
+            $hasAnyDiscount = $hasDirectDiscount || $hasLegacyDiscount;
 
-            if (!$hasDirectDiscount && trim((string) $request->input('payment_method', '')) === '') {
+            if (!$hasAnyDiscount && trim((string) $request->input('payment_method', '')) === '') {
                 return $this->respondValidationFailure(
                     $request,
                     ['payment_method' => ['The payment method field is required.']],
@@ -583,11 +596,12 @@ class FeeCollectionController extends Controller
                 );
             }
 
-            $result = $runner->runWithDeadlockRetry(function () use ($request, $actor, $collectionService, $directDiscountStr, $hasDirectDiscount): array {
+            $result = $runner->runWithDeadlockRetry(function () use ($request, $actor, $collectionService, $directDiscountStr, $legacyDiscountStr, $hasDirectDiscount, $hasLegacyDiscount): array {
                 $invoiceLookup = FeeInvoice::select('id', 'student_id', 'admission_fee_structure_id')
                     ->findOrFail((int) $request->invoice_id);
 
                 if ($invoiceLookup->isAdmissionInvoice()) {
+                    $effectiveAdmDisc = $hasDirectDiscount ? $directDiscountStr : $legacyDiscountStr;
                     $payload = [
                         'payment_method' => (string) $request->input('payment_method', ''),
                         'payment_date' => $request->input('payment_date'),
@@ -597,8 +611,8 @@ class FeeCollectionController extends Controller
                         'discount_reason' => $request->input('discount_reason'),
                     ];
 
-                    if ($hasDirectDiscount) {
-                        $payload['direct_discount_amount'] = $directDiscountStr;
+                    if (bccomp($effectiveAdmDisc, '0.00', 2) > 0) {
+                        $payload['direct_discount_amount'] = $effectiveAdmDisc;
                     }
 
                     if ($request->filled('pay_amount')) {
@@ -629,13 +643,7 @@ class FeeCollectionController extends Controller
 
                 if ($hasDirectDiscount) {
                     throw ValidationException::withMessages([
-                        'direct_discount_amount' => ['Direct collection discount in this modal is supported only for Admission Fee invoices. Please use Adjust Fee for monthly or legacy invoices.'],
-                    ]);
-                }
-
-                if (trim((string) $request->input('payment_method', '')) === '') {
-                    throw ValidationException::withMessages([
-                        'payment_method' => ['The payment method field is required.'],
+                        'direct_discount_amount' => ['Direct collection discount in this modal is supported only for Admission Fee invoices. Please use Adjust Fee or discount_amount for monthly or legacy invoices.'],
                     ]);
                 }
 
@@ -645,15 +653,28 @@ class FeeCollectionController extends Controller
                     ]);
                 }
 
-                $payAmount = $this->normalizePositiveControllerDecimal($request->input('pay_amount'), 'pay_amount');
+                $legacyPayload = [
+                    'payment_method' => (string) $request->input('payment_method', ''),
+                    'payment_date' => $request->input('payment_date'),
+                    'transaction_id' => $request->input('transaction_id'),
+                    'note' => $request->input('note'),
+                    'idempotency_key' => $request->input('idempotency_key'),
+                    'discount_amount' => $hasLegacyDiscount ? $legacyDiscountStr : '0.00',
+                    'discount_reason' => $request->input('discount_reason'),
+                ];
 
-                return $this->collectLegacySingleWithinTransaction(
+                if ($request->filled('pay_amount')) {
+                    $legacyPayload['pay_amount'] = $hasLegacyDiscount
+                        ? $this->normalizeControllerDecimal($request->input('pay_amount'), 'pay_amount')
+                        : $this->normalizePositiveControllerDecimal($request->input('pay_amount'), 'pay_amount');
+                } elseif (!$hasLegacyDiscount) {
+                    $legacyPayload['pay_amount'] = $this->normalizePositiveControllerDecimal($request->input('pay_amount'), 'pay_amount');
+                }
+
+                return $collectionService->collectLegacySingleWithinTransaction(
                     (int) $invoiceLookup->id,
-                    (int) $invoiceLookup->student_id,
-                    $payAmount,
-                    $request,
-                    (int) $actor->id,
-                    $collectionService
+                    $legacyPayload,
+                    (int) $actor->id
                 );
             });
 
@@ -665,18 +686,23 @@ class FeeCollectionController extends Controller
 
             if ($receiptNo !== null) {
                 $message = bccomp((string) $discountApplied, '0.00', 2) > 0
-                    ? "Direct discount (৳{$discountApplied}) applied & payment collected! Receipt No: {$receiptNo}"
+                    ? "Discount (৳{$discountApplied}) applied & payment collected! Receipt No: {$receiptNo}"
                     : "Payment collected successfully! Receipt No: {$receiptNo}";
             } else {
-                $message = "Direct discount of ৳{$discountApplied} applied successfully to {$invoice->invoice_no}.";
+                $message = "Discount of ৳{$discountApplied} applied successfully to {$invoice->invoice_no}.";
             }
 
             if ($request->expectsJson()) {
+                $receiptUrl = $receiptNo !== null
+                    ? route('fees.receipt.pos_print', $receiptNo)
+                    : route('fees.invoice.pos_print', $invoice->id);
+
                 return response()->json([
                     'success' => true,
                     'message' => $message,
                     'discount_applied' => $discountApplied,
                     'receipt_no' => $receiptNo,
+                    'receipt_url' => $receiptUrl,
                     'paid_amount' => $result['paid_amount'],
                     'payment' => $result['payment'],
                     'invoice' => $invoice,
@@ -684,9 +710,16 @@ class FeeCollectionController extends Controller
                 ], 200);
             }
 
-            return redirect()->route('fees.collection.index', ['student_identity' => $studentIdentity])
-                             ->with('success', $message)
-                             ->with('print_invoice_id', $invoice->id);
+            $redirect = redirect()->route('fees.collection.index', ['student_identity' => $studentIdentity])
+                ->with('success', $message);
+
+            if ($receiptNo !== null) {
+                $redirect->with('print_receipt_no', $receiptNo);
+            } else {
+                $redirect->with('print_invoice_id', $invoice->id);
+            }
+
+            return $redirect;
         } catch (AuthorizationException $e) {
             return $this->respondForbiddenFailure($request, $e->getMessage());
         } catch (ValidationException $e) {
@@ -708,12 +741,27 @@ class FeeCollectionController extends Controller
     {
         $actor = $this->authorizeFeeAdmin($request);
 
+        $rawMethod = $request->input('payment_method');
+        if ($rawMethod !== null && trim((string) $rawMethod) !== '') {
+            $request->merge([
+                'payment_method' => AdmissionCollectionService::normalizePaymentMethod($rawMethod),
+            ]);
+        }
+
         $validator = Validator::make($request->all(), [
             'invoice_ids' => 'required|array|min:1',
             'invoice_ids.*' => 'exists:fee_invoices,id',
             'paying_amounts' => 'nullable|array',
-            'paying_amounts.*' => 'nullable|numeric|min:0.01',
-            'payment_method' => 'required|string|max:100',
+            'paying_amounts.*' => 'nullable|numeric|min:0',
+            'discount_amounts' => 'nullable|array',
+            'discount_amounts.*' => 'nullable|numeric|min:0',
+            'direct_discount_amounts' => 'nullable|array',
+            'direct_discount_amounts.*' => 'nullable|numeric|min:0',
+            'discount_reasons' => 'nullable|array',
+            'discount_reasons.*' => 'nullable|string|max:255',
+            'head_allocations' => 'nullable|array',
+            'include_tuition_in_auto_split' => 'nullable|array',
+            'payment_method' => 'nullable|string|in:' . implode(',', AdmissionCollectionService::CANONICAL_PAYMENT_METHODS),
             'payment_date' => 'nullable|date',
             'transaction_id' => 'nullable|string|max:100',
             'note' => 'nullable|string|max:500',
@@ -730,52 +778,116 @@ class FeeCollectionController extends Controller
 
         try {
             $payingMap = $request->input('paying_amounts');
+            $discountMap = $request->input('discount_amounts', []);
+            $directDiscountMap = $request->input('direct_discount_amounts', []);
+            $reasonMap = $request->input('discount_reasons', []);
+            $headAllocMap = $request->input('head_allocations', []);
+            $tuitionToggleMap = $request->input('include_tuition_in_auto_split', []);
             $items = [];
 
             foreach (collect($request->input('invoice_ids', []))->map(fn ($id): int => (int) $id)->unique()->sort()->values() as $invId) {
-                if (is_array($payingMap) && array_key_exists($invId, $payingMap) && $payingMap[$invId] !== null && $payingMap[$invId] !== '') {
-                    $items[] = [
-                        'invoice_id' => $invId,
-                        'pay_amount' => $this->normalizePositiveControllerDecimal($payingMap[$invId], "paying_amounts.{$invId}"),
-                        'pay_full' => false,
-                    ];
+                $entry = ['invoice_id' => $invId];
+
+                $hasExplicitPay = is_array($payingMap)
+                    && array_key_exists($invId, $payingMap)
+                    && $payingMap[$invId] !== null
+                    && $payingMap[$invId] !== '';
+
+                $hasExplicitHeads = is_array($headAllocMap)
+                    && array_key_exists($invId, $headAllocMap)
+                    && is_array($headAllocMap[$invId])
+                    && count($headAllocMap[$invId]) > 0;
+
+                if ($hasExplicitHeads) {
+                    $normalizedHeads = [];
+                    foreach ($headAllocMap[$invId] as $headId => $headAmount) {
+                        $normalizedHeads[$headId] = $this->normalizeControllerDecimal(
+                            $headAmount === null || $headAmount === '' ? '0.00' : $headAmount,
+                            "head_allocations.{$invId}.{$headId}"
+                        );
+                    }
+                    $entry['head_allocations'] = $normalizedHeads;
+                    $entry['pay_full'] = false;
+                    if ($hasExplicitPay) {
+                        $entry['pay_amount'] = $this->normalizeControllerDecimal($payingMap[$invId], "paying_amounts.{$invId}");
+                    }
+                } elseif ($hasExplicitPay) {
+                    $entry['pay_amount'] = $this->normalizeControllerDecimal($payingMap[$invId], "paying_amounts.{$invId}");
+                    $entry['pay_full'] = false;
                 } else {
-                    $items[] = [
-                        'invoice_id' => $invId,
-                        'pay_full' => true,
-                    ];
+                    $entry['pay_full'] = true;
                 }
+
+                if (is_array($discountMap) && array_key_exists($invId, $discountMap) && $discountMap[$invId] !== null && $discountMap[$invId] !== '') {
+                    $entry['discount_amount'] = $this->normalizeControllerDecimal($discountMap[$invId], "discount_amounts.{$invId}");
+                }
+
+                if (is_array($directDiscountMap) && array_key_exists($invId, $directDiscountMap) && $directDiscountMap[$invId] !== null && $directDiscountMap[$invId] !== '') {
+                    $entry['direct_discount_amount'] = $this->normalizeControllerDecimal($directDiscountMap[$invId], "direct_discount_amounts.{$invId}");
+                }
+
+                if (is_array($reasonMap) && array_key_exists($invId, $reasonMap) && $reasonMap[$invId] !== null) {
+                    $entry['discount_reason'] = (string) $reasonMap[$invId];
+                }
+
+                if (is_array($tuitionToggleMap) && array_key_exists($invId, $tuitionToggleMap)) {
+                    $entry['include_tuition_in_auto_split'] = filter_var($tuitionToggleMap[$invId], FILTER_VALIDATE_BOOLEAN);
+                }
+
+                $items[] = $entry;
             }
 
             $result = $collectionService->collectBulkPayments($items, [
                 'receipt_prefix' => 'REC',
-                'payment_method' => (string) $request->payment_method,
+                'payment_method' => (string) $request->input('payment_method', ''),
                 'payment_date' => $request->input('payment_date'),
                 'transaction_id' => $request->input('transaction_id'),
                 'note' => $request->input('note'),
                 'idempotency_key' => $request->input('idempotency_key'),
+                'idempotency_operation' => 'collect_bulk',
                 'allow_skip_unpayable' => false,
             ], (int) $actor->id);
 
             $studentInfo = Student::find($result['primary_student_id']);
             $masterReceiptNo = $result['master_receipt_no'];
             $totalPaid = $result['total_collected'];
+            $discountTotal = $result['discount_applied_total'] ?? '0.00';
+
+            if ($masterReceiptNo !== null) {
+                $msg = bccomp((string) $discountTotal, '0.00', 2) > 0
+                    ? "Discounts (৳{$discountTotal}) applied & bulk payment of ৳{$totalPaid} collected! Receipt No: {$masterReceiptNo}"
+                    : "Bulk Payment of ৳{$totalPaid} collected! Receipt No: {$masterReceiptNo}";
+            } else {
+                $msg = "Discounts totaling ৳{$discountTotal} applied successfully.";
+            }
 
             if ($request->expectsJson()) {
+                $receiptUrl = $masterReceiptNo !== null
+                    ? route('fees.receipt.pos_print', $masterReceiptNo)
+                    : null;
+
                 return response()->json([
                     'success' => true,
-                    'message' => "Bulk Payment of ৳{$totalPaid} collected! Receipt No: {$masterReceiptNo}",
+                    'message' => $msg,
                     'master_receipt_no' => $masterReceiptNo,
+                    'receipt_no' => $masterReceiptNo,
+                    'receipt_url' => $receiptUrl,
                     'total_collected' => $totalPaid,
+                    'discount_applied_total' => $discountTotal,
                     'collected_count' => $result['collected_count'],
                     'payments' => $result['payments'],
                     'invoices' => $result['invoices'],
                 ], 200);
             }
 
-            return redirect()->route('fees.collection.index', ['student_identity' => $studentInfo?->student_identity])
-                             ->with('success', "Bulk Payment of ৳{$totalPaid} collected! Receipt No: " . $masterReceiptNo)
-                             ->with('print_receipt_no', $masterReceiptNo);
+            $redirect = redirect()->route('fees.collection.index', ['student_identity' => $studentInfo?->student_identity])
+                ->with('success', $msg);
+
+            if ($masterReceiptNo !== null) {
+                $redirect->with('print_receipt_no', $masterReceiptNo);
+            }
+
+            return $redirect;
         } catch (AuthorizationException $e) {
             return $this->respondForbiddenFailure($request, $e->getMessage());
         } catch (ValidationException $e) {
@@ -792,7 +904,7 @@ class FeeCollectionController extends Controller
         }
     }
 
-    // ৪. Master POS (Thermal) রিসিট প্রিন্ট (একাধিক বিল একসাথে)
+    // ৪. Canonical Unified A5 Receipt Print (একক বা একাধিক ইনভয়েস / মাল্টি-স্টুডেন্ট হলে প্রতি শিক্ষার্থীর জন্য ১ পেজ)
     public function printBulkPos($receipt_no)
     {
         /** @var FeeReceiptService $receiptService */
@@ -804,26 +916,15 @@ class FeeCollectionController extends Controller
             abort(404, 'Receipt not found');
         }
 
-        $masterReceipt = $receiptService->buildMasterReceiptData($rawPayments, (string) $receipt_no);
+        $canonicalReceipt = $receiptService->buildCanonicalReceiptData($rawPayments, (string) $receipt_no);
 
-        $payments = $masterReceipt['sorted_payments'];
-        $student = $masterReceipt['student'];
-        $collector = $masterReceipt['collector'];
-        $date = $masterReceipt['date'];
-        $isMultipleStudents = $masterReceipt['is_multiple_students'];
-
-        return view('pages.fees.pos_bulk_receipt', compact(
-            'payments',
-            'receipt_no',
-            'student',
-            'collector',
-            'date',
-            'isMultipleStudents',
-            'masterReceipt'
-        ));
+        return view('pages.fees.unified_receipt', [
+            'canonicalReceipt' => $canonicalReceipt,
+            'receipt_no' => (string) $receipt_no,
+        ]);
     }
 
-    // ৫. একসাথে একাধিক স্টুডেন্টের ফি কালেকশন নেওয়ার লজিক (ইন্ডিভিজুয়াল রিসিট একসাথে প্রিন্ট)
+    // ৫. Legacy individual print route — routes cleanly to the single canonical A5 receipt view (zero 404s)
     public function printBulkIndividualPos($receipt_no)
     {
         /** @var FeeReceiptService $receiptService */
@@ -835,16 +936,12 @@ class FeeCollectionController extends Controller
             abort(404, 'Receipt not found');
         }
 
-        $individualReceiptData = $receiptService->buildBulkIndividualReceiptData($payments, (string) $receipt_no, false);
-        $invoices = $individualReceiptData['invoices'];
-        $slipCards = $individualReceiptData['slip_cards'];
+        $canonicalReceipt = $receiptService->buildCanonicalReceiptData($payments, (string) $receipt_no);
 
-        return view('pages.fees.pos_invoice_individual_bulk', compact(
-            'invoices',
-            'receipt_no',
-            'slipCards',
-            'individualReceiptData'
-        ));
+        return view('pages.fees.unified_receipt', [
+            'canonicalReceipt' => $canonicalReceipt,
+            'receipt_no' => (string) $receipt_no,
+        ]);
     }
 
     // ৫.১. সকল রশিদ/পেমেন্টের তালিকা দেখানোর লজিক
@@ -928,9 +1025,10 @@ class FeeCollectionController extends Controller
             $query->whereDate('payment_date', '<=', $request->date_to);
         }
 
-        // Apply Payment Method filter
+        // Apply Payment Method filter (case-safe across MySQL and SQLite)
         if ($request->filled('payment_method')) {
-            $query->where('payment_method', $request->payment_method);
+            $normalizedMethodFilter = AdmissionCollectionService::normalizePaymentMethod($request->payment_method);
+            $query->whereRaw('LOWER(payment_method) = ?', [strtolower($normalizedMethodFilter)]);
         }
 
         // Apply General Search Query
@@ -1058,7 +1156,7 @@ class FeeCollectionController extends Controller
         ));
     }
 
-    // ৫.২. একাধিক নির্দিষ্ট রশিদ একসাথে প্রিন্ট করার লজিক
+    // ৫.২. একাধিক নির্দিষ্ট রশিদ একসাথে প্রিন্ট করার লজিক (Unified A5 — 1 page per student)
     public function printSelectedIndividualPos(Request $request)
     {
         $paymentIds = $request->input('payment_ids', []);
@@ -1076,28 +1174,31 @@ class FeeCollectionController extends Controller
         }
 
         $receipt_no = 'SELECTED-' . date('Ymd') . '-' . rand(10, 99);
-        $individualReceiptData = $receiptService->buildBulkIndividualReceiptData($payments, $receipt_no, true);
-        $invoices = $individualReceiptData['invoices'];
-        $slipCards = $individualReceiptData['slip_cards'];
+        $canonicalReceipt = $receiptService->buildCanonicalReceiptData($payments, $receipt_no);
 
-        return view('pages.fees.pos_invoice_individual_bulk', compact(
-            'invoices',
-            'receipt_no',
-            'slipCards',
-            'individualReceiptData'
-        ));
+        return view('pages.fees.unified_receipt', [
+            'canonicalReceipt' => $canonicalReceipt,
+            'receipt_no' => $receipt_no,
+        ]);
     }
 
-    // ৫. একসাথে একাধিক স্টুডেন্টের ফি কালেকশন নেওয়ার লজিক (Bulk Collection)
+    // ৫. একসাথে একাধিক স্টুডেন্টের ফি কালেকশন নেওয়ার লজিক (Bulk Collection — Single Unified Engine)
     public function bulkStudentsStore(Request $request)
     {
         $actor = $this->authorizeFeeAdmin($request);
+
+        $rawMethod = $request->input('payment_method');
+        if ($rawMethod !== null && trim((string) $rawMethod) !== '') {
+            $request->merge([
+                'payment_method' => AdmissionCollectionService::normalizePaymentMethod($rawMethod),
+            ]);
+        }
 
         $validator = Validator::make($request->all(), [
             'invoice_ids' => 'required|array|min:1',
             'invoice_ids.*' => 'exists:fee_invoices,id',
             'paying_amounts' => 'required|array',
-            'payment_method' => 'required|string|max:100',
+            'payment_method' => 'required|string|in:' . implode(',', AdmissionCollectionService::CANONICAL_PAYMENT_METHODS),
             'payment_date' => 'nullable|date',
             'transaction_id' => 'nullable|string|max:100',
             'note' => 'nullable|string|max:500',
@@ -1109,8 +1210,6 @@ class FeeCollectionController extends Controller
             return $this->respondValidationFailure($request, $validator->errors()->toArray(), $firstMessage);
         }
 
-        /** @var FinancialTransactionRunner $runner */
-        $runner = app(FinancialTransactionRunner::class);
         /** @var AdmissionCollectionService $collectionService */
         $collectionService = app(AdmissionCollectionService::class);
 
@@ -1123,7 +1222,7 @@ class FeeCollectionController extends Controller
                 ->values();
 
             $rawAmounts = $request->input('paying_amounts', []);
-            $payableAmountsByInvoice = [];
+            $items = [];
 
             foreach ($rawInvoiceIds as $invId) {
                 if (!array_key_exists($invId, $rawAmounts) || $rawAmounts[$invId] === null || trim((string) $rawAmounts[$invId]) === '') {
@@ -1135,184 +1234,51 @@ class FeeCollectionController extends Controller
                     continue;
                 }
 
-                $payableAmountsByInvoice[$invId] = $normalized;
+                $items[] = [
+                    'invoice_id' => $invId,
+                    'pay_amount' => $normalized,
+                    'pay_full' => false,
+                ];
             }
 
-            if (empty($payableAmountsByInvoice)) {
+            if (empty($items)) {
                 throw ValidationException::withMessages([
                     'paying_amounts' => ['No positive payment amounts were specified for the selected invoices.'],
                 ]);
             }
 
-            ksort($payableAmountsByInvoice, SORT_NUMERIC);
-            $sortedPayableIds = array_keys($payableAmountsByInvoice);
-            $paymentDate = $request->filled('payment_date')
-                ? Carbon::parse((string) $request->payment_date)->toDateString()
-                : date('Y-m-d');
-            $paymentYmd = Carbon::parse($paymentDate)->format('Ymd');
-            $hasPaymentBranchCol = Schema::hasColumn('fee_payments', 'branch_id');
-            $hasPaymentFineCol = Schema::hasColumn('fee_payments', 'fine_amount');
+            $result = $collectionService->collectBulkPayments($items, [
+                'receipt_prefix' => 'REC-BULK',
+                'payment_method' => (string) $request->payment_method,
+                'payment_date' => $request->input('payment_date'),
+                'transaction_id' => $request->input('transaction_id'),
+                'note' => $request->input('note'),
+                'idempotency_key' => $request->input('idempotency_key'),
+                'idempotency_operation' => 'collect_bulk_students',
+                'allow_skip_unpayable' => false,
+            ], (int) $actor->id);
 
-            $result = $runner->runWithDeadlockRetry(function () use (
-                $sortedPayableIds,
-                $payableAmountsByInvoice,
-                $request,
-                $actor,
-                $paymentDate,
-                $paymentYmd,
-                $hasPaymentBranchCol,
-                $hasPaymentFineCol,
-                $collectionService
-            ): array {
-                $lockContext = $collectionService->acquireGlobalLocksForInvoices($sortedPayableIds);
-
-                if ($request->filled('idempotency_key')) {
-                    $collectionService->claimDatabaseIdempotencyKey(
-                        'collect_bulk_students',
-                        (string) $request->input('idempotency_key'),
-                        (int) $actor->id,
-                        implode(',', $sortedPayableIds)
-                    );
-                }
-
-                $masterReceiptNo = $collectionService->allocateNextDatedSequence('receipt_no', 'REC-BULK', $paymentYmd, true);
-                $totalCollected = '0.00';
-                $count = 0;
-
-                foreach ($sortedPayableIds as $invId) {
-                    /** @var FeeInvoice|null $invoice */
-                    $invoice = $lockContext['invoices']->get($invId);
-                    /** @var Student|null $student */
-                    $student = $invoice ? $lockContext['students']->get((int) $invoice->student_id) : null;
-
-                    if (!$invoice || !$student) {
-                        throw ValidationException::withMessages([
-                            'invoice_ids' => ["Invoice ID {$invId} or its associated student record could not be found."],
-                        ]);
-                    }
-
-                    if ($invoice->isCancelled()) {
-                        throw ValidationException::withMessages([
-                            'invoice_ids' => ["Cannot collect payment for a cancelled invoice ({$invoice->invoice_no})."],
-                        ]);
-                    }
-
-                    $payAmount = $payableAmountsByInvoice[$invId];
-                    $receiptNo = $masterReceiptNo . '-' . $invoice->id;
-
-                    if ($invoice->isAdmissionInvoice()) {
-                        // Admission Invoices MUST NEVER mutate StudentCustomFee or overwrite invoice discount/net.
-                        $admissionResult = $collectionService->collectSinglePaymentWithinTransaction(
-                            $invId,
-                            [
-                                'pay_amount' => $payAmount,
-                                'payment_method' => (string) $request->payment_method,
-                                'payment_date' => $paymentDate,
-                                'transaction_id' => $request->input('transaction_id'),
-                                'note' => $request->input('note'),
-                                'receipt_no' => $receiptNo,
-                            ],
-                            (int) $actor->id,
-                            $lockContext
-                        );
-
-                        $totalCollected = bcadd($totalCollected, $admissionResult['paid_amount'], 2);
-                        $count++;
-                        continue;
-                    }
-
-                    if ($invoice->isZeroPayableWaived() || bccomp($collectionService->toDecimalString($invoice->due_amount), '0.00', 2) <= 0) {
-                        throw ValidationException::withMessages([
-                            'invoice_ids' => ["Invoice ({$invoice->invoice_no}) has no payable balance due."],
-                        ]);
-                    }
-
-                    // Legacy Bulk Students Collection: record clean partial/full settlement ONLY.
-                    // MUST NEVER mutate StudentCustomFee or overwrite invoice gross/discount/net_amount.
-                    $lockedPayments = $lockContext['payments_by_invoice']->get($invId, collect());
-                    $activePaid = $lockedPayments->isNotEmpty()
-                        ? $collectionService->sumActivePayments($lockedPayments)
-                        : $collectionService->toDecimalString($invoice->paid_amount);
-
-                    $netDecimal = $collectionService->toDecimalString($invoice->net_amount);
-                    $fineDecimal = $invoice->fineAmountDecimal();
-                    $totalPayable = bcadd($netDecimal, $fineDecimal, 2);
-                    $recalcDue = bcsub($totalPayable, $activePaid, 2);
-                    $dueDecimal = bccomp($recalcDue, '0.00', 2) > 0 ? $recalcDue : '0.00';
-
-                    if (bccomp($dueDecimal, '0.00', 2) <= 0) {
-                        throw ValidationException::withMessages([
-                            'invoice_ids' => ["Invoice ({$invoice->invoice_no}) has no payable balance due."],
-                        ]);
-                    }
-
-                    if (bccomp($payAmount, $dueDecimal, 2) > 0) {
-                        throw ValidationException::withMessages([
-                            "paying_amounts.{$invId}" => [
-                                "Paying amount for student {$student->student_name} cannot be greater than the Due amount (৳{$dueDecimal})!",
-                            ],
-                        ]);
-                    }
-
-                    $finePaidNow = FeePayment::computeFinePortionForPayment(
-                        $netDecimal,
-                        $fineDecimal,
-                        $activePaid,
-                        $payAmount
-                    );
-
-                    $paymentData = [
-                        'receipt_no' => $receiptNo,
-                        'fee_invoice_id' => $invoice->id,
-                        'student_id' => $invoice->student_id,
-                        'paid_amount' => $payAmount,
-                        'payment_date' => $paymentDate,
-                        'payment_method' => $request->payment_method,
-                        'transaction_id' => $request->transaction_id,
-                        'note' => $request->note,
-                        'collected_by' => $actor->id,
-                    ];
-                    if ($hasPaymentBranchCol && !empty($invoice->branch_id)) {
-                        $paymentData['branch_id'] = $invoice->branch_id;
-                    }
-                    if ($hasPaymentFineCol) {
-                        $paymentData['fine_amount'] = $finePaidNow;
-                    }
-                    FeePayment::create($paymentData);
-
-                    $newPaid = bcadd($activePaid, $payAmount, 2);
-                    $newDue = bcsub($totalPayable, $newPaid, 2);
-                    $invoice->paid_amount = $newPaid;
-                    $invoice->due_amount = bccomp($newDue, '0.00', 2) > 0 ? $newDue : '0.00';
-                    $invoice->status = bccomp($invoice->due_amount, '0.00', 2) <= 0 ? 'Paid' : 'Partial';
-                    $invoice->save();
-
-                    $totalCollected = bcadd($totalCollected, $payAmount, 2);
-                    $count++;
-                }
-
-                return [
-                    'master_receipt_no' => $masterReceiptNo,
-                    'total_collected' => $totalCollected,
-                    'count' => $count,
-                ];
-            });
-
-            $count = $result['count'];
+            $count = $result['collected_count'];
             $totalCollected = $result['total_collected'];
             $masterReceiptNo = $result['master_receipt_no'];
 
             if ($request->expectsJson()) {
+                $receiptUrl = $masterReceiptNo !== null
+                    ? route('fees.receipt.pos_print', $masterReceiptNo)
+                    : null;
+
                 return response()->json([
                     'success' => true,
                     'message' => "Successfully collected payments for {$count} student(s)! Total: ৳" . number_format((float) $totalCollected, 2),
                     'master_receipt_no' => $masterReceiptNo,
+                    'receipt_no' => $masterReceiptNo,
+                    'receipt_url' => $receiptUrl,
                     'total_collected' => $totalCollected,
                     'collected_count' => $count,
                 ], 200);
             }
 
-            return redirect()->route('fees.collection.index', [
+            $redirect = redirect()->route('fees.collection.index', [
                 'mode' => 'bulk',
                 'branch_id' => $request->branch_id,
                 'session_year_id' => $request->session_year_id,
@@ -1320,8 +1286,13 @@ class FeeCollectionController extends Controller
                 'section_id' => $request->section_id,
                 'fee_category_id' => $request->fee_category_id,
                 'fee_month' => $request->fee_month,
-            ])->with('success', "Successfully collected payments for {$count} student(s)! Total: ৳" . number_format((float) $totalCollected, 2))
-              ->with('print_receipt_no', $masterReceiptNo);
+            ])->with('success', "Successfully collected payments for {$count} student(s)! Total: ৳" . number_format((float) $totalCollected, 2));
+
+            if ($masterReceiptNo !== null) {
+                $redirect->with('print_receipt_no', $masterReceiptNo);
+            }
+
+            return $redirect;
         } catch (AuthorizationException $e) {
             return $this->respondForbiddenFailure($request, $e->getMessage());
         } catch (ValidationException $e) {
@@ -1533,6 +1504,11 @@ class FeeCollectionController extends Controller
                 $updatedInvoicesData = [];
 
                 foreach ($affectedInvoices as $inv) {
+                    $prevAmount = bcadd((string) $inv->amount, '0.00', 2);
+                    $prevDiscount = bcadd((string) $inv->discount, '0.00', 2);
+                    $prevNet = bcadd((string) $inv->net_amount, '0.00', 2);
+                    $prevDue = bcadd((string) $inv->due_amount, '0.00', 2);
+
                     $setupAmount = bcadd((string) $inv->feeSetup->amount, '0.00', 2);
                     $invPaid = bcadd((string) $inv->paid_amount, '0.00', 2);
                     $invFine = $inv->fineAmountDecimal();
@@ -1550,6 +1526,37 @@ class FeeCollectionController extends Controller
                         ? 'Paid'
                         : (bccomp($invPaid, '0.00', 2) > 0 ? 'Partial' : 'Unpaid');
                     $inv->save();
+
+                    if (
+                        bccomp($prevAmount, $setupAmount, 2) !== 0
+                        || bccomp($prevDiscount, $invDiscount, 2) !== 0
+                        || bccomp($prevNet, $newAmountStr, 2) !== 0
+                        || bccomp($prevDue, $invDue, 2) !== 0
+                    ) {
+                        $deltaRaw = bcsub($newAmountStr, $prevNet, 2);
+                        $deltaAbs = bccomp($deltaRaw, '0.00', 2) < 0 ? bcmul($deltaRaw, '-1', 2) : $deltaRaw;
+
+                        FeeAdjustmentLog::create([
+                            'fee_invoice_id' => $inv->id,
+                            'student_id' => $studentId,
+                            'user_id' => (int) Auth::id(),
+                            'invoice_no' => $inv->invoice_no,
+                            'student_identity' => $student->student_identity ?? null,
+                            'mode' => 'set_amount',
+                            'scope' => 'continuous',
+                            'adjustment_amount' => $deltaAbs,
+                            'previous_amount' => $prevAmount,
+                            'previous_discount' => $prevDiscount,
+                            'previous_net_amount' => $prevNet,
+                            'previous_due_amount' => $prevDue,
+                            'new_amount' => $inv->amount,
+                            'new_discount' => $inv->discount,
+                            'new_net_amount' => $inv->net_amount,
+                            'new_due_amount' => $inv->due_amount,
+                            'paid_amount' => $invPaid,
+                            'reason' => 'Inline custom fee update',
+                        ]);
+                    }
 
                     $updatedInvoicesData[] = [
                         'id' => $inv->id,
@@ -2091,123 +2098,6 @@ class FeeCollectionController extends Controller
     }
 
     /**
-     * Execute single legacy invoice payment collection inside an active transaction
-     * obeying Tier 1 (Student) -> Tier 2 (FeeInvoice) -> Tier 3 (FeePayment ASC).
-     *
-     * @return array{receipt_no: string, paid_amount: string, payment: FeePayment, invoice: FeeInvoice}
-     */
-    private function collectLegacySingleWithinTransaction(
-        int $invoiceId,
-        int $studentId,
-        string $payAmount,
-        Request $request,
-        int $actorUserId,
-        AdmissionCollectionService $collectionService
-    ): array {
-        // Tier 1: Student -> Tier 2: FeeInvoice -> Tier 3: FeePayments ASC
-        $lockedStudent = Student::where('id', $studentId)->lockForUpdate()->firstOrFail();
-        $lockedInvoice = FeeInvoice::where('id', $invoiceId)->orderBy('id', 'asc')->lockForUpdate()->firstOrFail();
-
-        if ((int) $lockedInvoice->student_id !== (int) $lockedStudent->id) {
-            throw ValidationException::withMessages([
-                'invoice_id' => ['Invoice does not belong to the expected student record.'],
-            ]);
-        }
-
-        $lockedPayments = FeePayment::where('fee_invoice_id', $lockedInvoice->id)
-            ->orderBy('id', 'asc')
-            ->lockForUpdate()
-            ->get();
-
-        if ($request->filled('idempotency_key')) {
-            $collectionService->claimDatabaseIdempotencyKey(
-                'collect_legacy_single',
-                (string) $request->input('idempotency_key'),
-                $actorUserId,
-                (string) $lockedInvoice->id
-            );
-        }
-
-        if ($lockedInvoice->isCancelled()) {
-            throw ValidationException::withMessages([
-                'invoice_id' => ["Error: Cannot collect payment for a cancelled invoice ({$lockedInvoice->invoice_no})!"],
-            ]);
-        }
-
-        $activePaid = $lockedPayments->isNotEmpty()
-            ? $collectionService->sumActivePayments($lockedPayments)
-            : $collectionService->toDecimalString($lockedInvoice->paid_amount);
-
-        $netDecimal = $collectionService->toDecimalString($lockedInvoice->net_amount);
-        $fineDecimal = $lockedInvoice->fineAmountDecimal();
-        $totalPayable = bcadd($netDecimal, $fineDecimal, 2);
-        $currentDue = bcsub($totalPayable, $activePaid, 2);
-
-        if ($lockedInvoice->isZeroPayableWaived() || bccomp($currentDue, '0.00', 2) <= 0) {
-            throw ValidationException::withMessages([
-                'invoice_id' => ["Error: Invoice ({$lockedInvoice->invoice_no}) has no payable balance due!"],
-            ]);
-        }
-
-        if (bccomp($payAmount, $currentDue, 2) > 0) {
-            throw ValidationException::withMessages([
-                'pay_amount' => ['Error: Paying amount cannot be greater than the Due amount!'],
-            ]);
-        }
-
-        $paymentDate = $request->filled('payment_date')
-            ? Carbon::parse((string) $request->payment_date)->toDateString()
-            : date('Y-m-d');
-        $receiptNo = $collectionService->allocateNextDatedSequence(
-            'receipt_no',
-            'REC',
-            Carbon::parse($paymentDate)->format('Ymd'),
-            true
-        );
-
-        $finePaidNow = FeePayment::computeFinePortionForPayment(
-            $netDecimal,
-            $fineDecimal,
-            $activePaid,
-            $payAmount
-        );
-
-        $paymentData = [
-            'receipt_no' => $receiptNo,
-            'fee_invoice_id' => $lockedInvoice->id,
-            'student_id' => $lockedInvoice->student_id,
-            'paid_amount' => $payAmount,
-            'payment_date' => $paymentDate,
-            'payment_method' => $request->payment_method,
-            'transaction_id' => $request->transaction_id,
-            'note' => $request->note,
-            'collected_by' => $actorUserId,
-        ];
-        if (Schema::hasColumn('fee_payments', 'branch_id') && !empty($lockedInvoice->branch_id)) {
-            $paymentData['branch_id'] = $lockedInvoice->branch_id;
-        }
-        if (Schema::hasColumn('fee_payments', 'fine_amount')) {
-            $paymentData['fine_amount'] = $finePaidNow;
-        }
-
-        $payment = FeePayment::create($paymentData);
-
-        $newPaid = bcadd($activePaid, $payAmount, 2);
-        $newDue = bcsub($totalPayable, $newPaid, 2);
-        $lockedInvoice->paid_amount = $newPaid;
-        $lockedInvoice->due_amount = bccomp($newDue, '0.00', 2) > 0 ? $newDue : '0.00';
-        $lockedInvoice->status = bccomp($lockedInvoice->due_amount, '0.00', 2) <= 0 ? 'Paid' : 'Partial';
-        $lockedInvoice->save();
-
-        return [
-            'receipt_no' => $receiptNo,
-            'paid_amount' => $payAmount,
-            'payment' => $payment,
-            'invoice' => $lockedInvoice->fresh('student'),
-        ];
-    }
-
-    /**
      * Metadata-only schema readiness check for admission multi-head collection/payments views.
      */
     private function collectionAdmissionSchemaReady(FeeReceiptService $receiptService): bool
@@ -2397,6 +2287,7 @@ class FeeCollectionController extends Controller
         $invoiceRelations = ['feeSetup.category', 'feeSetup.sessionYear', 'sessionYear'];
         $paymentRelations = ['invoice.feeSetup.category', 'invoice.sessionYear', 'collector'];
         if ($hasAdmissionSchema) {
+            $invoiceRelations[] = 'activePayments';
             $invoiceRelations[] = 'admissionFeeStructure';
             $invoiceRelations[] = 'admissionHeadAllocations';
             $paymentRelations[] = 'reversedBy';

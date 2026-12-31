@@ -96,7 +96,7 @@ class FeeInvoiceController extends Controller
         }
     }
 
-    // POS (Thermal) মেশিনে ইনভয়েস প্রিন্ট করার জন্য
+    // Canonical Unified A5 Receipt print for an invoice (uses active payments when present, else invoice-only card)
     public function printPos($id)
     {
         /** @var FeeReceiptService $receiptService */
@@ -105,9 +105,23 @@ class FeeInvoiceController extends Controller
         $invoice = FeeInvoice::with($receiptService->invoiceReceiptRelations())
             ->findOrFail($id);
 
-        $receiptData = $receiptService->buildSingleInvoiceReceiptData($invoice);
+        $allPayments = $invoice->payments->values();
+        if ($allPayments->isNotEmpty()) {
+            $paymentIds = $allPayments->pluck('id')->all();
+            $paymentsWithFullRelations = $receiptService->fetchPaymentsByIds($paymentIds);
+            $activeOnly = $paymentsWithFullRelations->filter(fn (FeePayment $p): bool => !$p->isReversed())->values();
+            $targetPayments = $activeOnly->isNotEmpty() ? $activeOnly : $paymentsWithFullRelations;
+            $labelRef = $activeOnly->count() === 1 ? (string) $activeOnly->first()->receipt_no : (string) $invoice->invoice_no;
+            $canonicalReceipt = $receiptService->buildCanonicalReceiptData($targetPayments, $labelRef, $invoice, true);
+        } else {
+            $canonicalReceipt = $receiptService->buildCanonicalReceiptData(collect(), (string) $invoice->invoice_no, $invoice, true);
+        }
 
-        return view('pages.fees.pos_invoice', compact('invoice', 'receiptData'));
+        return view('pages.fees.unified_receipt', [
+            'canonicalReceipt' => $canonicalReceipt,
+            'receipt_no' => $canonicalReceipt['receipt_no'],
+            'invoice' => $invoice,
+        ]);
     }
 
     /**

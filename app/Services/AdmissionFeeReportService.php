@@ -1390,7 +1390,9 @@ class AdmissionFeeReportService
             'display_status' => $displayStatus,
             'head_count' => count($formattedHeads),
             'receipt_nos' => $activeReceiptNos,
-            'pos_print_url' => route('fees.invoice.pos_print', $invoice->id),
+            'pos_print_url' => count($activeReceiptNos) === 1
+                ? route('fees.receipt.pos_print', $activeReceiptNos[0])
+                : route('fees.invoice.pos_print', $invoice->id),
             'gross' => $headSummary['gross'],
             'discount' => $headSummary['discount'],
             'net_receivable' => $headSummary['net'],

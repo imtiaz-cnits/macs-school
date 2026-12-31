@@ -1240,7 +1240,13 @@ class StudentController extends Controller
                 $inv->setAttribute('resolved_session_year_id', $resolvedSid);
                 $inv->setAttribute('resolved_session_name', $resolvedSName);
                 $inv->setAttribute('display_status', $isWaived ? 'Waived' : (string) $inv->status);
-                $inv->setAttribute('pos_print_url', route('fees.invoice.pos_print', $inv->id));
+                $activeRelPayments = $inv->relationLoaded('activePayments')
+                    ? $inv->activePayments
+                    : ($inv->relationLoaded('payments') ? $inv->payments->filter(fn ($p) => ($p->status ?? 'Active') === 'Active') : collect());
+                $printUrl = $activeRelPayments->count() === 1
+                    ? route('fees.receipt.pos_print', $activeRelPayments->first()->receipt_no)
+                    : route('fees.invoice.pos_print', $inv->id);
+                $inv->setAttribute('pos_print_url', $printUrl);
                 if ($isAdm) {
                     $admStruct = $inv->admissionFeeStructure;
                     $pkgLabel = $admStruct?->displayPackageLabel() ?? 'Admission Fee Package';

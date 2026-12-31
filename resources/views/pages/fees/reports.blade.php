@@ -1137,7 +1137,7 @@
                                         <td class="py-0 px-0 text-center font-mono font-black text-sm whitespace-nowrap col-sl">{{ $index + 1 }}</td>
                                         <td class="py-0 px-0 col-receipt whitespace-nowrap">
                                             <div class="flex items-center gap-1.5 flex-nowrap">
-                                                <a href="{{ route('fees.receipt.pos_print', $col->receipt_no) }}" target="_blank" class="font-mono font-black text-themeBlue hover:underline text-xs whitespace-nowrap" title="Print POS Receipt">{{ $col->receipt_no }}</a>
+                                                <a href="{{ route('fees.receipt.pos_print', $col->receipt_no) }}" target="_blank" class="font-mono font-black text-themeBlue hover:underline text-xs whitespace-nowrap" title="Print Receipt">{{ $col->receipt_no }}</a>
                                                 @if($col->items_count > 1)
                                                  <span class="no-print inline-flex items-center px-1.5 py-0.5 bg-sky-50 dark:bg-themeBlue/15 border border-sky-200/70 dark:border-themeBlue/30 text-themeBlue dark:text-blue-300 text-[9px] font-black rounded-md whitespace-nowrap">{{ $col->items_count }} Fees</span>
                                                 @endif

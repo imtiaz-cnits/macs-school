@@ -544,7 +544,9 @@ class AdmissionFeeUiAndRbacTest extends TestCase
         ]));
         $colRes->assertOk();
         $colRes->assertSee('Collect Heads');
-        $colRes->assertSee('admissionPaymentModal');
+        $colRes->assertSee('unifiedCollectionModal');
+        $colRes->assertDontSee('admissionPaymentModal');
+        $colRes->assertDontSee('paymentModal');
         $colRes->assertSee('Collect Admission Fee');
 
         // 1. Per-Head collection via JSON endpoint
@@ -1291,7 +1293,7 @@ class AdmissionFeeUiAndRbacTest extends TestCase
             'student_identity' => $stu1->student_identity,
         ]));
         $uiRes->assertOk();
-        $uiRes->assertSee('id="includeTuitionInAutoSplitCheckbox"', false);
+        $uiRes->assertSee('includeTuitionInAutoSplitCheckbox', false);
         $uiRes->assertSee('Include Monthly Tuition Fee');
         $uiRes->assertSee('onTuitionAutoSplitToggle', false);
         $uiRes->assertSee('include_tuition_in_auto_split', false);

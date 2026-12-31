@@ -25,9 +25,69 @@ use LogicException;
  */
 class AdmissionCollectionService
 {
+    public const CANONICAL_PAYMENT_METHODS = ['Cash', 'bKash', 'Nagad', 'Bank', 'Rocket'];
+
     public function __construct(
         protected FinancialTransactionRunner $transactionRunner
     ) {
+    }
+
+    public static function normalizePaymentMethod(mixed $rawMethod): string
+    {
+        $trimmed = trim((string) ($rawMethod ?? ''));
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $map = [
+            'cash'   => 'Cash',
+            'bkash'  => 'bKash',
+            'nagad'  => 'Nagad',
+            'bank'   => 'Bank',
+            'rocket' => 'Rocket',
+        ];
+
+        $lower = strtolower($trimmed);
+
+        return $map[$lower] ?? $trimmed;
+    }
+
+    public function snapshotColumnsReady(): bool
+    {
+        return Schema::hasColumns('fee_payments', [
+            'invoice_gross_snapshot',
+            'invoice_discount_snapshot',
+            'invoice_fine_snapshot',
+            'invoice_net_snapshot',
+            'prev_paid_snapshot',
+            'remaining_due_snapshot',
+        ]);
+    }
+
+    /**
+     * Build immutable payment-time invoice balance snapshot columns when migrated.
+     *
+     * @return array<string, string>
+     */
+    public function buildBalanceSnapshotAttributes(
+        FeeInvoice $invoice,
+        string $prevPaid,
+        string $remainingDue
+    ): array {
+        if (!$this->snapshotColumnsReady()) {
+            return [];
+        }
+
+        $normalizedDue = $this->toDecimalString($remainingDue);
+
+        return [
+            'invoice_gross_snapshot' => $this->toDecimalString($invoice->amount),
+            'invoice_discount_snapshot' => $this->toDecimalString($invoice->discount),
+            'invoice_fine_snapshot' => $invoice->isAdmissionInvoice() ? '0.00' : $invoice->fineAmountDecimal(),
+            'invoice_net_snapshot' => $this->toDecimalString($invoice->net_amount),
+            'prev_paid_snapshot' => $this->toDecimalString($prevPaid),
+            'remaining_due_snapshot' => bccomp($normalizedDue, '0.00', 2) > 0 ? $normalizedDue : '0.00',
+        ];
     }
 
     /**
@@ -86,11 +146,16 @@ class AdmissionCollectionService
         $hasDirectDiscount = bccomp($directDiscountAmount, '0.00', 2) > 0;
         $hasCashPayment = $this->payloadHasPositiveCashIntent($payload);
 
-        $paymentMethod = trim((string) ($payload['payment_method'] ?? ''));
+        $paymentMethod = self::normalizePaymentMethod($payload['payment_method'] ?? '');
         if ($hasCashPayment || !$hasDirectDiscount) {
             if ($paymentMethod === '' || mb_strlen($paymentMethod) > 100) {
                 throw ValidationException::withMessages([
                     'payment_method' => ['Payment method is required and must not exceed 100 characters.'],
+                ]);
+            }
+            if (!in_array($paymentMethod, self::CANONICAL_PAYMENT_METHODS, true)) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Payment method must be one of: Cash, bKash, Nagad, Bank, Rocket.'],
                 ]);
             }
         } elseif ($paymentMethod !== '' && mb_strlen($paymentMethod) > 100) {
@@ -217,7 +282,15 @@ class AdmissionCollectionService
             ? trim((string) $payload['receipt_no'])
             : $this->allocateNextDatedSequence('receipt_no', 'REC', Carbon::parse($paymentDate)->format('Ymd'), true);
 
-        $payment = FeePayment::create([
+        $invoiceNet = $this->toDecimalString($lockedInvoice->net_amount);
+        $newInvoicePaid = bcadd($verifiedActivePaid, $totalPayAmount, 2);
+        $newInvoiceDue = bcsub($invoiceNet, $newInvoicePaid, 2);
+
+        if (bccomp($newInvoiceDue, '0.00', 2) < 0) {
+            throw new LogicException("Invariant Violation: Invoice {$lockedInvoice->invoice_no} total paid exceeded net amount.");
+        }
+
+        $paymentAttrs = array_merge([
             'receipt_no' => $receiptNo,
             'fee_invoice_id' => $lockedInvoice->id,
             'student_id' => $lockedStudent->id,
@@ -228,7 +301,9 @@ class AdmissionCollectionService
             'transaction_id' => isset($payload['transaction_id']) ? trim((string) $payload['transaction_id']) ?: null : null,
             'note' => isset($payload['note']) ? trim((string) $payload['note']) ?: null : null,
             'collected_by' => $actor->id,
-        ]);
+        ], $this->buildBalanceSnapshotAttributes($lockedInvoice, $verifiedActivePaid, $newInvoiceDue));
+
+        $payment = FeePayment::create($paymentAttrs);
 
         $createdPaymentHeads = collect();
         $allocatedSum = '0.00';
@@ -274,14 +349,6 @@ class AdmissionCollectionService
             );
         }
 
-        $invoiceNet = $this->toDecimalString($lockedInvoice->net_amount);
-        $newInvoicePaid = bcadd($verifiedActivePaid, $totalPayAmount, 2);
-        $newInvoiceDue = bcsub($invoiceNet, $newInvoicePaid, 2);
-
-        if (bccomp($newInvoiceDue, '0.00', 2) < 0) {
-            throw new LogicException("Invariant Violation: Invoice {$lockedInvoice->invoice_no} total paid exceeded net amount.");
-        }
-
         $lockedInvoice->paid_amount = $newInvoicePaid;
         $lockedInvoice->due_amount = $newInvoiceDue;
         $lockedInvoice->status = bccomp($newInvoiceDue, '0.00', 2) === 0 ? 'Paid' : 'Partial';
@@ -304,15 +371,275 @@ class AdmissionCollectionService
     }
 
     /**
+     * Collect a single legacy invoice payment (with optional single-row discount + FeeAdjustmentLog)
+     * inside an active transaction obeying the Tier 1 -> Tier 2 -> Tier 3 lock order.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>|null  $preLockedContext
+     * @return array{
+     *     success: bool,
+     *     discount_applied: string,
+     *     receipt_no: ?string,
+     *     paid_amount: string,
+     *     payment: ?FeePayment,
+     *     invoice: FeeInvoice,
+     *     head_allocations: Collection<int, mixed>,
+     *     payment_allocations: Collection<int, mixed>
+     * }
+     *
+     * @throws AuthorizationException|ValidationException
+     */
+    public function collectLegacySingleWithinTransaction(
+        int $invoiceId,
+        array $payload,
+        int $actorUserId,
+        ?array $preLockedContext = null,
+        string $amountErrorKey = 'pay_amount'
+    ): array {
+        $this->transactionRunner->assertInTransaction('AdmissionCollectionService::collectLegacySingleWithinTransaction');
+        $actor = $this->resolveAndAuthorizeAdminActor($actorUserId);
+
+        $rawDiscount = $payload['discount_amount'] ?? ($payload['direct_discount_amount'] ?? '0.00');
+        $discountAmount = ($rawDiscount !== null && $rawDiscount !== '')
+            ? $this->validateNonNegativeDecimal($rawDiscount, 'discount_amount')
+            : '0.00';
+        $hasDiscount = bccomp($discountAmount, '0.00', 2) > 0;
+
+        $hasCashPayment = false;
+        if (array_key_exists('pay_amount', $payload) && $payload['pay_amount'] !== null && $payload['pay_amount'] !== '') {
+            $parsedPay = $this->validateNonNegativeDecimal($payload['pay_amount'], $amountErrorKey);
+            $hasCashPayment = bccomp($parsedPay, '0.00', 2) > 0;
+        }
+
+        $paymentMethod = self::normalizePaymentMethod($payload['payment_method'] ?? '');
+        if ($hasCashPayment || !$hasDiscount) {
+            if ($paymentMethod === '' || mb_strlen($paymentMethod) > 100) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Payment method is required and must not exceed 100 characters.'],
+                ]);
+            }
+            if (!in_array($paymentMethod, self::CANONICAL_PAYMENT_METHODS, true)) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Payment method must be one of: Cash, bKash, Nagad, Bank, Rocket.'],
+                ]);
+            }
+        }
+
+        $paymentDate = $this->normalizePaymentDate($payload['payment_date'] ?? null);
+
+        if ($preLockedContext !== null) {
+            /** @var FeeInvoice $lockedInvoice */
+            $lockedInvoice = $preLockedContext['invoices']->get($invoiceId)
+                ?? throw ValidationException::withMessages(['invoice_id' => ['Target invoice could not be locked.']]);
+            /** @var Student $lockedStudent */
+            $lockedStudent = $preLockedContext['students']->get((int) $lockedInvoice->student_id)
+                ?? throw ValidationException::withMessages(['student_id' => ['Associated student record could not be locked.']]);
+            /** @var Collection<int, FeePayment> $lockedPayments */
+            $lockedPayments = $preLockedContext['payments_by_invoice']->get($invoiceId, collect());
+        } else {
+            $invoiceLookup = FeeInvoice::select('id', 'student_id')->findOrFail($invoiceId);
+
+            // Tier 1: Student -> Tier 2: FeeInvoice -> Tier 3: FeePayments ASC
+            $lockedStudent = Student::where('id', $invoiceLookup->student_id)->lockForUpdate()->firstOrFail();
+            $lockedInvoice = FeeInvoice::where('id', $invoiceId)->orderBy('id', 'asc')->lockForUpdate()->firstOrFail();
+
+            if ((int) $lockedInvoice->student_id !== (int) $lockedStudent->id) {
+                throw ValidationException::withMessages([
+                    'invoice_id' => ['Invoice does not belong to the expected student record.'],
+                ]);
+            }
+
+            $lockedPayments = FeePayment::where('fee_invoice_id', $lockedInvoice->id)
+                ->orderBy('id', 'asc')
+                ->lockForUpdate()
+                ->get();
+        }
+
+        if (!empty($payload['idempotency_key'])) {
+            $this->claimDatabaseIdempotencyKey(
+                'collect_legacy_single',
+                (string) $payload['idempotency_key'],
+                $actor->id,
+                (string) $lockedInvoice->id
+            );
+        }
+
+        if ($lockedInvoice->isAdmissionInvoice()) {
+            throw ValidationException::withMessages([
+                'invoice_id' => ["Invoice ({$lockedInvoice->invoice_no}) is an Admission/Session package invoice and must use the package collector."],
+            ]);
+        }
+
+        if ($lockedInvoice->isCancelled()) {
+            throw ValidationException::withMessages([
+                'invoice_id' => ["Error: Cannot collect payment for a cancelled invoice ({$lockedInvoice->invoice_no})!"],
+            ]);
+        }
+
+        $activePaid = $lockedPayments->isNotEmpty()
+            ? $this->sumActivePayments($lockedPayments)
+            : $this->toDecimalString($lockedInvoice->paid_amount);
+
+        if ($hasDiscount) {
+            $canAdjust = method_exists($actor, 'hasAccess')
+                ? $actor->hasAccess('fees.invoice.adjust')
+                : AdmissionInvoiceService::userCanGrantDiscount($actor);
+            if (!$canAdjust) {
+                throw new AuthorizationException(
+                    'Unauthorized. You do not hold permission to apply invoice discounts.'
+                );
+            }
+
+            $prevGross = $this->toDecimalString($lockedInvoice->amount);
+            $prevDiscount = $this->toDecimalString($lockedInvoice->discount);
+            $prevNet = $this->toDecimalString($lockedInvoice->net_amount);
+            $currentFine = $lockedInvoice->fineAmountDecimal();
+            $prevPayable = bcadd($prevNet, $currentFine, 2);
+            $prevDueRaw = bcsub($prevPayable, $activePaid, 2);
+            $prevDue = bccomp($prevDueRaw, '0.00', 2) > 0 ? $prevDueRaw : '0.00';
+
+            $maxAllowableReduction = bccomp($prevNet, $prevDue, 2) <= 0 ? $prevNet : $prevDue;
+            if (bccomp($discountAmount, $maxAllowableReduction, 2) > 0) {
+                throw ValidationException::withMessages([
+                    'discount_amount' => [
+                        "Discount (৳{$discountAmount}) for invoice {$lockedInvoice->invoice_no} exceeds maximum allowable reduction (৳{$maxAllowableReduction}).",
+                    ],
+                ]);
+            }
+
+            $newDiscount = bcadd($prevDiscount, $discountAmount, 2);
+            $newNet = bcsub($prevGross, $newDiscount, 2);
+            $newDueRaw = bcsub(bcadd($newNet, $currentFine, 2), $activePaid, 2);
+            $newDue = bccomp($newDueRaw, '0.00', 2) > 0 ? $newDueRaw : '0.00';
+
+            $lockedInvoice->discount = $newDiscount;
+            $lockedInvoice->net_amount = $newNet;
+            $lockedInvoice->due_amount = $newDue;
+            $lockedInvoice->status = bccomp($newDue, '0.00', 2) <= 0
+                ? 'Paid'
+                : (bccomp($activePaid, '0.00', 2) > 0 ? 'Partial' : 'Unpaid');
+            $lockedInvoice->save();
+
+            $reason = trim((string) ($payload['discount_reason'] ?? $payload['note'] ?? ''));
+            FeeAdjustmentLog::create([
+                'fee_invoice_id' => $lockedInvoice->id,
+                'student_id' => $lockedStudent->id,
+                'user_id' => $actor->id,
+                'invoice_no' => $lockedInvoice->invoice_no,
+                'student_identity' => $lockedStudent->student_identity ?? null,
+                'mode' => 'decrease',
+                'scope' => 'single',
+                'adjustment_amount' => $discountAmount,
+                'previous_amount' => $prevGross,
+                'previous_discount' => $prevDiscount,
+                'previous_net_amount' => $prevNet,
+                'previous_due_amount' => $prevDue,
+                'new_amount' => $prevGross,
+                'new_discount' => $newDiscount,
+                'new_net_amount' => $newNet,
+                'new_due_amount' => $newDue,
+                'paid_amount' => $activePaid,
+                'reason' => mb_substr($reason !== '' ? $reason : 'Discount applied during collection', 0, 255),
+            ]);
+        }
+
+        if ($hasDiscount && !$hasCashPayment) {
+            return [
+                'success' => true,
+                'discount_applied' => $discountAmount,
+                'receipt_no' => null,
+                'paid_amount' => '0.00',
+                'payment' => null,
+                'invoice' => $lockedInvoice->fresh('student'),
+                'head_allocations' => collect(),
+                'payment_allocations' => collect(),
+            ];
+        }
+
+        $payAmount = $this->validatePositivePaymentAmount($payload['pay_amount'] ?? null, $amountErrorKey);
+        $netDecimal = $this->toDecimalString($lockedInvoice->net_amount);
+        $fineDecimal = $lockedInvoice->fineAmountDecimal();
+        $totalPayable = bcadd($netDecimal, $fineDecimal, 2);
+        $currentDue = bcsub($totalPayable, $activePaid, 2);
+
+        if ($lockedInvoice->isZeroPayableWaived() || bccomp($currentDue, '0.00', 2) <= 0) {
+            throw ValidationException::withMessages([
+                'invoice_id' => ["Error: Invoice ({$lockedInvoice->invoice_no}) has no payable balance due!"],
+            ]);
+        }
+
+        if (bccomp($payAmount, $currentDue, 2) > 0) {
+            throw ValidationException::withMessages([
+                $amountErrorKey => [
+                    "Paying amount for {$lockedStudent->student_name} (৳{$payAmount}) cannot be greater than the Due amount (৳{$currentDue})!",
+                ],
+            ]);
+        }
+
+        $receiptNo = !empty($payload['receipt_no'])
+            ? trim((string) $payload['receipt_no'])
+            : $this->allocateNextDatedSequence('receipt_no', 'REC', Carbon::parse($paymentDate)->format('Ymd'), true);
+
+        $finePaidNow = FeePayment::computeFinePortionForPayment(
+            $netDecimal,
+            $fineDecimal,
+            $activePaid,
+            $payAmount
+        );
+
+        $newPaid = bcadd($activePaid, $payAmount, 2);
+        $newDueRaw = bcsub($totalPayable, $newPaid, 2);
+        $newDue = bccomp($newDueRaw, '0.00', 2) > 0 ? $newDueRaw : '0.00';
+
+        $paymentData = array_merge([
+            'receipt_no' => $receiptNo,
+            'fee_invoice_id' => $lockedInvoice->id,
+            'student_id' => $lockedInvoice->student_id,
+            'paid_amount' => $payAmount,
+            'payment_date' => $paymentDate,
+            'payment_method' => $paymentMethod,
+            'transaction_id' => isset($payload['transaction_id']) ? trim((string) $payload['transaction_id']) ?: null : null,
+            'note' => isset($payload['note']) ? trim((string) $payload['note']) ?: null : null,
+            'collected_by' => $actor->id,
+        ], $this->buildBalanceSnapshotAttributes($lockedInvoice, $activePaid, $newDue));
+
+        if (Schema::hasColumn('fee_payments', 'branch_id') && !empty($lockedInvoice->branch_id)) {
+            $paymentData['branch_id'] = $lockedInvoice->branch_id;
+        }
+        if (Schema::hasColumn('fee_payments', 'fine_amount')) {
+            $paymentData['fine_amount'] = $finePaidNow;
+        }
+
+        $payment = FeePayment::create($paymentData);
+
+        $lockedInvoice->paid_amount = $newPaid;
+        $lockedInvoice->due_amount = $newDue;
+        $lockedInvoice->status = bccomp($newDue, '0.00', 2) <= 0 ? 'Paid' : 'Partial';
+        $lockedInvoice->save();
+
+        return [
+            'success' => true,
+            'discount_applied' => $discountAmount,
+            'receipt_no' => $receiptNo,
+            'paid_amount' => $payAmount,
+            'payment' => $payment,
+            'invoice' => $lockedInvoice->fresh('student'),
+            'head_allocations' => collect(),
+            'payment_allocations' => collect(),
+        ];
+    }
+
+    /**
      * Collect payments for a list of invoices (Admission, Legacy, or Mixed) inside a deterministic
      * V8 5-tier locked outer transaction.
      *
-     * @param  array<int, array{invoice_id: int, pay_amount?: ?string, pay_full?: bool, head_allocations?: array<int|string, mixed>}>  $items
-     * @param  array{receipt_prefix?: string, payment_method: string, payment_date?: ?string, transaction_id?: ?string, note?: ?string, idempotency_key?: ?string, allow_skip_unpayable?: bool, master_receipt_no?: ?string}  $meta
+     * @param  array<int, array{invoice_id: int, pay_amount?: ?string, pay_full?: bool, discount_amount?: ?string, direct_discount_amount?: ?string, discount_reason?: ?string, head_allocations?: array<int|string, mixed>, include_tuition_in_auto_split?: bool}>  $items
+     * @param  array{receipt_prefix?: string, payment_method?: string, payment_date?: ?string, transaction_id?: ?string, note?: ?string, idempotency_key?: ?string, allow_skip_unpayable?: bool, master_receipt_no?: ?string}  $meta
      * @return array{
      *     success: bool,
-     *     master_receipt_no: string,
+     *     master_receipt_no: ?string,
      *     total_collected: string,
+     *     discount_applied_total: string,
      *     collected_count: int,
      *     primary_student_id: int,
      *     payments: Collection<int, FeePayment>,
@@ -332,7 +659,7 @@ class AdmissionCollectionService
      * Execute bulk (single-student or multi-student, mixed Admission + Legacy) payment collection
      * inside an already-open outer transaction following strict sorted ASC 5-tier lock hierarchy.
      *
-     * @param  array<int, array{invoice_id: int, pay_amount?: ?string, pay_full?: bool, head_allocations?: array<int|string, mixed>}>  $items
+     * @param  array<int, array{invoice_id: int, pay_amount?: ?string, pay_full?: bool, discount_amount?: ?string, direct_discount_amount?: ?string, discount_reason?: ?string, head_allocations?: array<int|string, mixed>, include_tuition_in_auto_split?: bool}>  $items
      * @param  array<string, mixed>  $meta
      * @return array<string, mixed>
      *
@@ -349,18 +676,9 @@ class AdmissionCollectionService
             ]);
         }
 
-        $paymentMethod = trim((string) ($meta['payment_method'] ?? ''));
-        if ($paymentMethod === '' || mb_strlen($paymentMethod) > 100) {
-            throw ValidationException::withMessages([
-                'payment_method' => ['Payment method is required and must not exceed 100 characters.'],
-            ]);
-        }
-
-        $paymentDate = $this->normalizePaymentDate($meta['payment_date'] ?? null);
-        $receiptPrefix = trim((string) ($meta['receipt_prefix'] ?? 'REC'));
-        $allowSkipUnpayable = (bool) ($meta['allow_skip_unpayable'] ?? false);
-
         $itemsByInvoiceId = [];
+        $anyPositiveDiscount = false;
+        $anyPositiveCashIntent = false;
         foreach ($items as $entry) {
             $invId = (int) ($entry['invoice_id'] ?? 0);
             if ($invId <= 0) {
@@ -373,8 +691,35 @@ class AdmissionCollectionService
                     'invoice_ids' => ["Duplicate invoice ID {$invId} detected in bulk payment request."],
                 ]);
             }
+
+            $rawDisc = $entry['direct_discount_amount'] ?? ($entry['discount_amount'] ?? '0.00');
+            if ($rawDisc !== null && $rawDisc !== '' && bccomp($this->validateNonNegativeDecimal($rawDisc, "discount_amounts.{$invId}"), '0.00', 2) > 0) {
+                $anyPositiveDiscount = true;
+            }
+            if (!empty($entry['pay_full']) || $this->payloadHasPositiveCashIntent($entry)) {
+                $anyPositiveCashIntent = true;
+            }
+
             $itemsByInvoiceId[$invId] = $entry;
         }
+
+        $paymentMethod = self::normalizePaymentMethod($meta['payment_method'] ?? '');
+        if ($anyPositiveCashIntent || !$anyPositiveDiscount) {
+            if ($paymentMethod === '' || mb_strlen($paymentMethod) > 100) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Payment method is required and must not exceed 100 characters.'],
+                ]);
+            }
+            if (!in_array($paymentMethod, self::CANONICAL_PAYMENT_METHODS, true)) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Payment method must be one of: Cash, bKash, Nagad, Bank, Rocket.'],
+                ]);
+            }
+        }
+
+        $paymentDate = $this->normalizePaymentDate($meta['payment_date'] ?? null);
+        $receiptPrefix = trim((string) ($meta['receipt_prefix'] ?? 'REC'));
+        $allowSkipUnpayable = (bool) ($meta['allow_skip_unpayable'] ?? false);
 
         ksort($itemsByInvoiceId, SORT_NUMERIC);
         $sortedInvoiceIds = array_keys($itemsByInvoiceId);
@@ -382,8 +727,9 @@ class AdmissionCollectionService
         $lockContext = $this->acquireGlobalLocksForInvoices($sortedInvoiceIds);
 
         if (!empty($meta['idempotency_key'])) {
+            $idempScope = trim((string) ($meta['idempotency_operation'] ?? 'collect_bulk'));
             $this->claimDatabaseIdempotencyKey(
-                'collect_bulk',
+                $idempScope !== '' ? $idempScope : 'collect_bulk',
                 (string) $meta['idempotency_key'],
                 $actor->id,
                 implode(',', $sortedInvoiceIds)
@@ -392,12 +738,26 @@ class AdmissionCollectionService
 
         $masterReceiptNo = !empty($meta['master_receipt_no'])
             ? trim((string) $meta['master_receipt_no'])
-            : $this->allocateNextDatedSequence('receipt_no', $receiptPrefix, Carbon::parse($paymentDate)->format('Ymd'), true);
+            : null;
 
         $collectedPayments = collect();
         $updatedInvoices = collect();
         $totalCollected = '0.00';
+        $totalDiscountApplied = '0.00';
         $primaryStudentId = null;
+
+        $ensureMasterReceiptNo = function () use (&$masterReceiptNo, $receiptPrefix, $paymentDate): string {
+            if ($masterReceiptNo === null) {
+                $masterReceiptNo = $this->allocateNextDatedSequence(
+                    'receipt_no',
+                    $receiptPrefix,
+                    Carbon::parse($paymentDate)->format('Ymd'),
+                    true
+                );
+            }
+
+            return $masterReceiptNo;
+        };
 
         foreach ($sortedInvoiceIds as $invId) {
             /** @var FeeInvoice $lockedInvoice */
@@ -430,7 +790,9 @@ class AdmissionCollectionService
 
             /** @var Collection<int, FeePayment> $invPayments */
             $invPayments = $lockContext['payments_by_invoice']->get($invId, collect());
-            $currentActivePaid = $this->sumActivePayments($invPayments);
+            $currentActivePaid = $invPayments->isNotEmpty()
+                ? $this->sumActivePayments($invPayments)
+                : $this->toDecimalString($lockedInvoice->paid_amount);
             $invoiceTotalPayable = $lockedInvoice->isAdmissionInvoice()
                 ? $this->toDecimalString($lockedInvoice->net_amount)
                 : $lockedInvoice->totalPayableAmount();
@@ -446,78 +808,90 @@ class AdmissionCollectionService
                 ]);
             }
 
-            $childReceiptNo = $masterReceiptNo . '-' . $lockedInvoice->id;
-
             if ($lockedInvoice->isAdmissionInvoice()) {
+                $admDiscRaw = $entry['direct_discount_amount'] ?? ($entry['discount_amount'] ?? null);
+                $admDiscStr = ($admDiscRaw !== null && $admDiscRaw !== '')
+                    ? $this->validateNonNegativeDecimal($admDiscRaw, "direct_discount_amounts.{$invId}")
+                    : '0.00';
+
                 $childPayload = [
                     'payment_method' => $paymentMethod,
                     'payment_date' => $paymentDate,
                     'transaction_id' => $meta['transaction_id'] ?? null,
                     'note' => $meta['note'] ?? null,
-                    'receipt_no' => $childReceiptNo,
                 ];
 
-                if (!empty($entry['head_allocations'])) {
+                if (bccomp($admDiscStr, '0.00', 2) > 0) {
+                    $childPayload['direct_discount_amount'] = $admDiscStr;
+                    $childPayload['discount_reason'] = $entry['discount_reason'] ?? ($meta['note'] ?? null);
+                }
+
+                if (array_key_exists('include_tuition_in_auto_split', $entry)) {
+                    $childPayload['include_tuition_in_auto_split'] = (bool) $entry['include_tuition_in_auto_split'];
+                }
+
+                if (!empty($entry['head_allocations']) && is_array($entry['head_allocations'])) {
                     $childPayload['head_allocations'] = $entry['head_allocations'];
-                    if (array_key_exists('pay_amount', $entry) && $entry['pay_amount'] !== null) {
+                    if (array_key_exists('pay_amount', $entry) && $entry['pay_amount'] !== null && $entry['pay_amount'] !== '') {
                         $childPayload['pay_amount'] = $entry['pay_amount'];
                     }
+                } elseif (array_key_exists('pay_amount', $entry) && $entry['pay_amount'] !== null && $entry['pay_amount'] !== '') {
+                    $childPayload['pay_amount'] = $entry['pay_amount'];
                 } else {
-                    $childPayload['pay_amount'] = $payFull ? $currentDue : ($entry['pay_amount'] ?? $currentDue);
+                    $dueAfterDisc = bcsub($currentDue, $admDiscStr, 2);
+                    $childPayload['pay_amount'] = $payFull
+                        ? (bccomp($dueAfterDisc, '0.00', 2) > 0 ? $dueAfterDisc : '0.00')
+                        : $currentDue;
+                }
+
+                if ($this->payloadHasPositiveCashIntent($childPayload)) {
+                    $childPayload['receipt_no'] = $ensureMasterReceiptNo() . '-' . $lockedInvoice->id;
                 }
 
                 $result = $this->collectSinglePaymentWithinTransaction($invId, $childPayload, $actor->id, $lockContext);
                 $payment = $result['payment'];
                 $savedInvoice = $result['invoice'];
                 $paidAmount = $result['paid_amount'];
+                $discountApplied = $result['discount_applied'] ?? '0.00';
             } else {
-                $rawAmount = $payFull ? $currentDue : ($entry['pay_amount'] ?? null);
-                $paidAmount = $this->validatePositivePaymentAmount($rawAmount, "paying_amounts.{$invId}");
+                $legDiscRaw = $entry['discount_amount'] ?? ($entry['direct_discount_amount'] ?? null);
+                $legDiscStr = ($legDiscRaw !== null && $legDiscRaw !== '')
+                    ? $this->validateNonNegativeDecimal($legDiscRaw, "discount_amounts.{$invId}")
+                    : '0.00';
 
-                if (bccomp($paidAmount, $currentDue, 2) > 0) {
-                    throw ValidationException::withMessages([
-                        'pay_amount' => [
-                            "Paying amount (৳{$paidAmount}) for invoice {$lockedInvoice->invoice_no} cannot exceed remaining due (৳{$currentDue}).",
-                        ],
-                    ]);
+                $rawAmount = null;
+                if (array_key_exists('pay_amount', $entry) && $entry['pay_amount'] !== null && $entry['pay_amount'] !== '') {
+                    $rawAmount = $entry['pay_amount'];
+                } elseif ($payFull) {
+                    $dueAfterDisc = bcsub($currentDue, $legDiscStr, 2);
+                    $rawAmount = bccomp($dueAfterDisc, '0.00', 2) > 0 ? $dueAfterDisc : '0.00';
                 }
 
-                $invoiceNet = $this->toDecimalString($lockedInvoice->net_amount);
-                $invoiceFine = $lockedInvoice->fineAmountDecimal();
-                $finePaidNow = FeePayment::computeFinePortionForPayment(
-                    $invoiceNet,
-                    $invoiceFine,
-                    $currentActivePaid,
-                    $paidAmount
-                );
-
-                $paymentAttrs = [
-                    'receipt_no' => $childReceiptNo,
-                    'fee_invoice_id' => $lockedInvoice->id,
-                    'student_id' => $lockedStudent->id,
-                    'branch_id' => $lockedInvoice->branch_id,
-                    'paid_amount' => $paidAmount,
-                    'payment_date' => $paymentDate,
+                $childPayload = [
                     'payment_method' => $paymentMethod,
-                    'transaction_id' => isset($meta['transaction_id']) ? trim((string) $meta['transaction_id']) ?: null : null,
-                    'note' => isset($meta['note']) ? trim((string) $meta['note']) ?: null : null,
-                    'collected_by' => $actor->id,
+                    'payment_date' => $paymentDate,
+                    'transaction_id' => $meta['transaction_id'] ?? null,
+                    'note' => $meta['note'] ?? null,
+                    'discount_amount' => $legDiscStr,
+                    'discount_reason' => $entry['discount_reason'] ?? ($meta['note'] ?? null),
+                    'pay_amount' => $rawAmount,
                 ];
-                if (Schema::hasColumn('fee_payments', 'fine_amount')) {
-                    $paymentAttrs['fine_amount'] = $finePaidNow;
+
+                if ($this->payloadHasPositiveCashIntent($childPayload)) {
+                    $childPayload['receipt_no'] = $ensureMasterReceiptNo() . '-' . $lockedInvoice->id;
                 }
 
-                $payment = FeePayment::create($paymentAttrs);
-
-                $newPaid = bcadd($currentActivePaid, $paidAmount, 2);
-                $newDue = bcsub($invoiceTotalPayable, $newPaid, 2);
-
-                $lockedInvoice->paid_amount = $newPaid;
-                $lockedInvoice->due_amount = $newDue;
-                $lockedInvoice->status = bccomp($newDue, '0.00', 2) === 0 ? 'Paid' : 'Partial';
-                $lockedInvoice->save();
-
-                $savedInvoice = $lockedInvoice->fresh();
+                $result = $this->collectLegacySingleWithinTransaction(
+                    $invId,
+                    $childPayload,
+                    $actor->id,
+                    $lockContext,
+                    "paying_amounts.{$invId}"
+                );
+                $payment = $result['payment'];
+                $savedInvoice = $result['invoice'];
+                $paidAmount = $result['paid_amount'];
+                $discountApplied = $result['discount_applied'] ?? '0.00';
             }
 
             if ($primaryStudentId === null) {
@@ -525,11 +899,14 @@ class AdmissionCollectionService
             }
 
             $totalCollected = bcadd($totalCollected, $paidAmount, 2);
-            $collectedPayments->push($payment);
+            $totalDiscountApplied = bcadd($totalDiscountApplied, $discountApplied, 2);
+            if ($payment !== null) {
+                $collectedPayments->push($payment);
+            }
             $updatedInvoices->push($savedInvoice);
         }
 
-        if ($collectedPayments->isEmpty() || bccomp($totalCollected, '0.00', 2) <= 0) {
+        if ($collectedPayments->isEmpty() && bccomp($totalDiscountApplied, '0.00', 2) <= 0) {
             throw ValidationException::withMessages([
                 'invoice_ids' => ['No payable invoices with remaining balance due were selected for collection.'],
             ]);
@@ -539,6 +916,7 @@ class AdmissionCollectionService
             'success' => true,
             'master_receipt_no' => $masterReceiptNo,
             'total_collected' => $totalCollected,
+            'discount_applied_total' => $totalDiscountApplied,
             'collected_count' => $collectedPayments->count(),
             'primary_student_id' => $primaryStudentId,
             'payments' => $collectedPayments,

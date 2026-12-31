@@ -1144,9 +1144,9 @@
                             actionButtons.push(`
                                 <a href="${esc(inv.pos_print_url)}" target="_blank"
                                     class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider rounded-lg bg-gray-50 hover:bg-themeBlue hover:text-white dark:bg-themeDark/70 dark:hover:bg-themeBlue text-gray-700 dark:text-gray-200 transition-all border border-gray-200 dark:border-white/[0.08] whitespace-nowrap"
-                                    title="Open POS Receipt">
+                                    title="Print Receipt">
                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                                    POS Print
+                                    Receipt
                                 </a>
                             `);
                         }

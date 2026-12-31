@@ -265,10 +265,10 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $singlePos->assertDontSee('>Guardian<', false);
         $singlePos->assertDontSee('Admission Fee Package');
 
-        // 2. Legacy Master Receipt A5
+        // 2. Legacy Canonical Receipt A5 (replaces old Master Receipt split)
         $masterPos = $this->get(route('fees.receipt.pos_print', $masterReceiptNo));
         $masterPos->assertOk();
-        $masterPos->assertSee('Master Receipt');
+        $masterPos->assertSee('Fee Receipt');
         $masterPos->assertSee($masterReceiptNo);
         $masterPos->assertSee('Monthly Fee');
         $masterPos->assertSee('Monthly Exam Fee');
@@ -318,35 +318,36 @@ class AdmissionReceiptIntegrationTest extends TestCase
 
         $this->actingAs($this->adminUser);
 
-        // Master Receipt for Receipt 2 MUST show ONLY Head 1 (600.00) & Head 2 (400.00) -> 1,000.00 (NEVER Head 0's 1,500.00!)
+        // Canonical Receipt for Receipt 2 MUST show ONLY Head 1 (600.00) & Head 2 (400.00) -> 1,000.00 (NEVER Head 0's 1,500.00!)
         $masterR2 = $this->get(route('fees.receipt.pos_print', $r2['receipt_no']));
         $masterR2->assertOk();
         $masterR2->assertSee('Development &amp; Lab Fee', false);
-        $masterR2->assertSee('৳600.00');
+        $masterR2->assertSee('600.00');
         $masterR2->assertSee('January Monthly Tuition');
-        $masterR2->assertSee('৳400.00');
+        $masterR2->assertSee('400.00');
         $masterR2->assertSee('৳1,000.00');
         $masterR2->assertSee('One Thousand Taka Only.');
         $masterR2->assertDontSee('Admission Form &amp; Registration', false);
         $masterR2->assertDontSee('৳2,500.00');
 
-        // Scoped Individual Slip for Receipt 2 MUST show This Receipt Paid = 1,000.00 (Head 0 paid = 0.00 on this receipt), Invoice Paid Total = 2,500.00, Remaining Due = 1,000.00
+        // Scoped Individual Route (now renders canonical receipt) MUST show Paid Now = 1,000.00, Prev. Paid = 1,500.00, Due After Payment = 1,000.00
         $indR2 = $this->get(route('fees.receipt.pos_print_individual', $r2['receipt_no']));
         $indR2->assertOk();
         $indR2->assertSee('Receipt No: <strong>' . $r2['receipt_no'] . '</strong>', false);
-        $indR2->assertSee('This Receipt Paid:');
+        $indR2->assertSee('Prev. Paid:');
+        $indR2->assertSee('৳1,500.00');
+        $indR2->assertSee('Paid Now:');
         $indR2->assertSee('৳1,000.00');
-        $indR2->assertSee('Invoice Paid Total:');
-        $indR2->assertSee('৳2,500.00');
+        $indR2->assertSee('Due After Payment:');
         $indR2->assertSee('Method: BKASH');
         $indR2->assertSee('Trx ID: BK-SECOND-55');
 
         // Invoice-level POS Print shows cumulative totals across R1+R2
         $invPos = $this->get(route('fees.invoice.pos_print', $invoice->id));
         $invPos->assertOk();
-        $invPos->assertSee('Total Paid');
+        $invPos->assertSee('Paid Now:');
         $invPos->assertSee('৳2,500.00');
-        $invPos->assertSee('Remaining Due:');
+        $invPos->assertSee('Due After Payment:');
         $invPos->assertSee('৳1,000.00');
         $invPos->assertSee($r1['receipt_no']);
         $invPos->assertSee($r2['receipt_no']);
@@ -376,10 +377,10 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Monthly Exam Fee');
         $response->assertSee('February');
-        $response->assertSee('৳725.50');
+        $response->assertSee('725.50');
         $response->assertSee('Admission Fee Package — Class One 2026 Admission Pack');
         $response->assertSee('Includes January Tuition');
-        $response->assertSee('৳2,000.25');
+        $response->assertSee('2,000.25');
         $response->assertSee('৳2,725.75');
         $response->assertSee('Two Thousand Seven Hundred Twenty Five Taka and Seventy Five Paisa Only.');
 
@@ -520,7 +521,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $response->assertSee('Wrong student billed by mistake');
         $response->assertSee('[REVERSED]');
         $response->assertSee('line-through');
-        $response->assertSee('ACTIVE COLLECTED TOTAL:');
+        $response->assertSee('Active Paid:');
         $response->assertSee('৳0.00');
         $response->assertSee('Zero Taka Only.');
         $response->assertDontSee('BK-VOID-01');
@@ -556,7 +557,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $resMaster->assertOk();
         $resMaster->assertSee('PARTIAL REVERSAL NOTICE');
         $resMaster->assertSee($rev['reversal_reference']);
-        $resMaster->assertSee('GRAND TOTAL Paid:');
+        $resMaster->assertSee('Paid Now:');
         $resMaster->assertSee('৳750.00');
         $resMaster->assertSee('Seven Hundred Fifty Taka Only.');
         $resMaster->assertDontSee('Two Thousand Two Hundred Fifty');
@@ -589,13 +590,13 @@ class AdmissionReceiptIntegrationTest extends TestCase
 
         $this->actingAs($this->adminUser);
 
-        // 1. Bulk individual slip route for reversed receipt
+        // 1. Bulk individual slip route for reversed receipt (canonical Void Receipt view)
         $resBulkInd = $this->get(route('fees.receipt.pos_print_individual', $collected['receipt_no']));
         $resBulkInd->assertOk();
-        $resBulkInd->assertSee('VOID / REVERSED PAYMENT');
+        $resBulkInd->assertSee('VOID / REVERSED RECEIPT');
         $resBulkInd->assertSee($rev['reversal_reference']);
         $resBulkInd->assertSee('Reversal for individual slip audit');
-        $resBulkInd->assertSee('Active Paid (Slip):');
+        $resBulkInd->assertSee('Active Paid:');
         $resBulkInd->assertSee('৳0.00');
         $resBulkInd->assertDontSee('NG-REV-99');
 
@@ -604,7 +605,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
             'payment_ids' => [$collected['payment']->id],
         ]);
         $resSelected->assertOk();
-        $resSelected->assertSee('VOID / REVERSED PAYMENT');
+        $resSelected->assertSee('VOID / REVERSED RECEIPT');
         $resSelected->assertSee($rev['reversal_reference']);
         $resSelected->assertDontSee('NG-REV-99');
     }
@@ -695,10 +696,10 @@ class AdmissionReceiptIntegrationTest extends TestCase
 
         $this->actingAs($this->adminUser);
 
-        // Before new payment: must NOT leak TRX-OLD-REV-999 or Method: BKASH
+        // Before new payment: must show Void/Reversed receipt with zero active payment & never leak TRX-OLD-REV-999 or Method: BKASH
         $beforeNew = $this->get(route('fees.invoice.pos_print', $invoice->id));
         $beforeNew->assertOk();
-        $beforeNew->assertSee('Payment: No Active Payment');
+        $beforeNew->assertSee('VOID / REVERSED RECEIPT');
         $beforeNew->assertSee($rev['reversal_reference']);
         $beforeNew->assertDontSee('TRX-OLD-REV-999');
         $beforeNew->assertDontSee('Method: BKASH');
@@ -794,17 +795,19 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $masterReceiptNo = $res->json('master_receipt_no');
         $this->assertStringStartsWith('REC-BULK-', $masterReceiptNo);
 
-        // Master Receipt spans both students with Admission head breakdown under Student A
+        // Canonical Multi-Student Receipt renders 1 A5 portrait page per student (per D4=4A)
         $resMaster = $this->get(route('fees.receipt.pos_print', $masterReceiptNo));
         $resMaster->assertOk();
-        $resMaster->assertSee('Multiple Students');
+        $resMaster->assertSee('Print 2 Receipts');
         $resMaster->assertSee($studentA->student_identity);
         $resMaster->assertSee($studentB->student_identity);
         $resMaster->assertSee('Admission Fee Package — Class One 2026 Admission Pack');
-        $resMaster->assertSee('৳2,900.00');
-        $resMaster->assertSee('Two Thousand Nine Hundred Taka Only.');
+        $resMaster->assertSee('৳2,100.00');
+        $resMaster->assertSee('৳800.00');
+        $resMaster->assertSee('Two Thousand One Hundred Taka Only.');
+        $resMaster->assertSee('Eight Hundred Taka Only.');
 
-        // Bulk Individual Slips render 1 single-copy A5 portrait receipt per invoice
+        // Bulk Individual Slips route renders the exact same canonical 1-page-per-student A5 receipt
         $resInd = $this->get(route('fees.receipt.pos_print_individual', $masterReceiptNo));
         $resInd->assertOk();
         $resInd->assertSee('size: A5 portrait');
@@ -812,7 +815,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $resInd->assertDontSee('STUDENT COPY');
         $resInd->assertSee($admInvA->invoice_no);
         $resInd->assertSee($legInvB->invoice_no);
-        $resInd->assertSee('This Receipt Paid:');
+        $resInd->assertSee('Paid Now:');
         $resInd->assertSee('৳2,100.00');
         $resInd->assertSee('৳800.00');
     }
@@ -878,8 +881,8 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $this->actingAs($this->adminUser);
         $this->get(route('fees.receipt.pos_print', $collected['receipt_no']))
             ->assertOk()
-            ->assertSee('৳1,250.00')
-            ->assertSee('৳500.00')
+            ->assertSee('1,250.00')
+            ->assertSee('500.00')
             ->assertSee('৳1,750.00')
             ->assertDontSee('Active head allocation breakdown unavailable');
 
@@ -928,7 +931,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $resMaster->assertSee($rev['reversal_reference']);
         $resMaster->assertSee('৳900.00');
         $resMaster->assertSee('৳500.00');
-        $resMaster->assertSee('ACTIVE COLLECTED TOTAL:');
+        $resMaster->assertSee('Active Paid:');
         $resMaster->assertSee('৳0.00');
         $resMaster->assertSee('Zero Taka Only.');
         $resMaster->assertDontSee('[ORIG ALLOCATION — REVERSAL STATUS MISSING]');
@@ -985,15 +988,12 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $masterRes->assertDontSee('৳1,000.00');
         $masterRes->assertDontSee('৳500.00');
 
-        // Scoped Individual POS MUST display 0.00 per head (NEVER substituting Reversed allocations or invoice totals)
+        // Scoped Individual POS (canonical view) displays allocation mismatch notice cleanly without substituting Reversed rows
         $indRes = $this->get(route('fees.receipt.pos_print_individual', $collected['receipt_no']));
         $indRes->assertOk();
-        $indRes->assertSee('Active head allocation breakdown unavailable (no Active head allocations matched for this receipt).');
-        $indData = $indRes->viewData('individualReceiptData')['slip_cards']->first();
-        foreach ($indData['head_rows'] as $row) {
-            $this->assertEquals('0.00', $row['paid']);
-            $this->assertEquals('0.00', $row['reversed_paid']);
-        }
+        $indRes->assertSee('Active head allocation breakdown unavailable (no Active head allocations matched).');
+        $indCard = $indRes->viewData('canonicalReceipt')['cards'][0];
+        $this->assertEmpty($indCard['active_items'][0]['head_lines']);
 
         // Collection History MUST NOT display reversed head chips under this Active payment
         $colRes = $this->get(route('fees.collection.index', ['student_identity' => $student->student_identity]));
@@ -1045,20 +1045,19 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $masterA->assertSee('VOID / REVERSED RECEIPT');
         $masterA->assertSee('REV-UNSYNC-101');
         $masterA->assertSee('[ORIG ALLOCATION — REVERSAL STATUS MISSING]');
-        $masterA->assertSee('ACTIVE COLLECTED TOTAL:');
+        $masterA->assertSee('Active Paid:');
         $masterA->assertSee('৳0.00');
         $masterA->assertSee('Zero Taka Only.');
 
         $indA = $this->get(route('fees.receipt.pos_print_individual', $colA['receipt_no']));
         $indA->assertOk();
-        $indA->assertSee('VOID / REVERSED PAYMENT');
-        $indA->assertSee('[ORIG UNSYNCED]');
-        $indA->assertSee('Active Paid (Slip):');
+        $indA->assertSee('VOID / REVERSED RECEIPT');
+        $indA->assertSee('[ORIG ALLOCATION — REVERSAL STATUS MISSING]');
+        $indA->assertSee('Active Paid:');
         $indA->assertSee('৳0.00');
-        $cardA = $indA->viewData('individualReceiptData')['slip_cards']->first();
-        foreach ($cardA['head_rows'] as $row) {
-            $this->assertEquals('0.00', $row['paid']);
-        }
+        $cardA = $indA->viewData('canonicalReceipt')['cards'][0];
+        $this->assertTrue($cardA['is_fully_reversed']);
+        $this->assertEquals('0.00', $cardA['paid_now_total']);
 
         $colIndexA = $this->get(route('fees.collection.index', ['student_identity' => $studentA->student_identity]));
         $colIndexA->assertOk();
@@ -1092,7 +1091,7 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $masterB->assertSee('VOID / REVERSED RECEIPT');
         $masterB->assertSee('REV-ABSENT-202');
         $masterB->assertSee('Reversed head allocation rows missing from ledger (active collected: ৳0.00).');
-        $masterB->assertSee('ACTIVE COLLECTED TOTAL:');
+        $masterB->assertSee('Active Paid:');
         $masterB->assertSee('৳0.00');
         $masterB->assertSee('Zero Taka Only.');
 
@@ -1145,29 +1144,23 @@ class AdmissionReceiptIntegrationTest extends TestCase
 
         $this->actingAs($this->adminUser);
 
-        // Selecting BOTH P1 (Reversed) and P2 (Active) in printSelectedIndividualPos renders 2 distinct cards with exact status & head isolation
+        // Selecting BOTH P1 (Reversed) and P2 (Active) in printSelectedIndividualPos renders 1 canonical card for this student with strict Active vs Reversed isolation
         $selRes = $this->post(route('fees.payments.print_selected'), [
             'payment_ids' => [$p1['payment']->id, $p2['payment']->id],
         ]);
         $selRes->assertOk();
 
-        $cards = $selRes->viewData('individualReceiptData')['slip_cards'];
-        $this->assertCount(2, $cards);
-
-        $cardRev = $cards[0];
-        $this->assertTrue($cardRev['scoped_is_reversed']);
-        $this->assertEquals('0.00', $cardRev['scoped_paid_total']);
-        $this->assertEquals('1500.00', $cardRev['scoped_reversed_total']);
-        $this->assertEquals('1500.00', $cardRev['head_rows'][0]['reversed_paid']);
-        $this->assertEquals('0.00', $cardRev['head_rows'][0]['paid']);
-        $this->assertEquals('0.00', $cardRev['head_rows'][1]['reversed_paid']);
-
-        $cardAct = $cards[1];
-        $this->assertFalse($cardAct['scoped_is_reversed']);
-        $this->assertEquals('1200.00', $cardAct['scoped_paid_total']);
-        $this->assertEquals('0.00', $cardAct['head_rows'][0]['paid']);
-        $this->assertEquals('700.00', $cardAct['head_rows'][1]['paid']);
-        $this->assertEquals('500.00', $cardAct['head_rows'][2]['paid']);
+        $cards = $selRes->viewData('canonicalReceipt')['cards'];
+        $this->assertCount(1, $cards);
+        $card = $cards[0];
+        $this->assertTrue($card['has_partial_reversals']);
+        $this->assertEquals('1200.00', $card['paid_now_total']);
+        $this->assertEquals('1500.00', $card['reversed_grand_total']);
+        $this->assertCount(1, $card['active_items']);
+        $this->assertCount(1, $card['reversed_items']);
+        $this->assertEquals('1500.00', $card['reversed_items'][0]['head_lines'][0]['allocated_paid']);
+        $this->assertEquals('700.00', $card['active_items'][0]['head_lines'][0]['allocated_paid']);
+        $this->assertEquals('500.00', $card['active_items'][0]['head_lines'][1]['allocated_paid']);
 
         // Active Master Receipt for P2 never sees P1's 1,500.00 or REV reference
         $masterAct = $this->get(route('fees.receipt.pos_print', $p2['receipt_no']));
@@ -1233,14 +1226,14 @@ class AdmissionReceiptIntegrationTest extends TestCase
         $this->assertEquals($masterHeadSum, $slipHeadSum);
         $this->assertEquals('1825.75', $masterHeadSum);
 
-        // Verify HTTP outputs match identically
+        // Verify HTTP outputs match identically on canonical receipt routes
         $this->actingAs($this->adminUser);
         $this->get(route('fees.receipt.pos_print', $collected['receipt_no']))
             ->assertOk()
             ->assertSee('৳1,825.75')
-            ->assertSee('৳725.25')
-            ->assertSee('৳600.00')
-            ->assertSee('৳500.50');
+            ->assertSee('725.25')
+            ->assertSee('600.00')
+            ->assertSee('500.50');
 
         $this->get(route('fees.receipt.pos_print_individual', $collected['receipt_no']))
             ->assertOk()

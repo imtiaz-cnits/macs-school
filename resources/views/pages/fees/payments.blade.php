@@ -2,10 +2,6 @@
 
 @section('title', 'Payment Receipts')
 
-@push('styles')
-<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-@endpush
-
 @section('content')
 <div id="paymentsIndexRoot" class="w-full min-w-0 min-h-screen" x-data="{ loading: false }" @trigger-loader.window="loading = true">
     
@@ -44,13 +40,14 @@
         $selectedClassName = $selectedClass ? $selectedClass->class_name : 'All Classes';
 
         $methods = [
-            'CASH' => 'Cash',
-            'BANK' => 'Bank',
-            'BKASH' => 'bKash',
-            'NAGAD' => 'Nagad',
-            'ROCKET' => 'Rocket'
+            'Cash' => 'Cash',
+            'Bank' => 'Bank',
+            'bKash' => 'bKash',
+            'Nagad' => 'Nagad',
+            'Rocket' => 'Rocket'
         ];
-        $selectedMethodName = isset($methods[request('payment_method')]) ? $methods[request('payment_method')] : 'All Methods';
+        $normalizedReqMethod = \App\Services\AdmissionCollectionService::normalizePaymentMethod(request('payment_method'));
+        $selectedMethodName = isset($methods[$normalizedReqMethod]) ? $methods[$normalizedReqMethod] : 'All Methods';
         $statuses = [
             'Active' => 'Active',
             'Reversed' => 'Reversed',
@@ -470,7 +467,7 @@
                                             </td>
                                             <td class="py-0 px-0 whitespace-nowrap">
                                                 <div class="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                                                    <a href="{{ !empty($pay->prepared_is_reversed) ? route('fees.receipt.pos_print', $pay->receipt_no) : route('fees.invoice.pos_print', $pay->fee_invoice_id) }}" target="_blank" class="action-btn text-themeBlue hover:text-themeBlue hover:border-themeBlue flex items-center justify-center h-8 w-8 border border-gray-200 dark:border-white/[0.08] rounded-lg transition-all" title="{{ !empty($pay->prepared_is_reversed) ? 'Print Void Receipt' : 'Print Receipt' }}">
+                                                    <a href="{{ route('fees.receipt.pos_print', $pay->receipt_no) }}" target="_blank" class="action-btn text-themeBlue hover:text-themeBlue hover:border-themeBlue flex items-center justify-center h-8 w-8 border border-gray-200 dark:border-white/[0.08] rounded-lg transition-all" title="{{ !empty($pay->prepared_is_reversed) ? 'Print Void Receipt' : 'Print Receipt' }}">
                                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
                                                     </a>
                                                     @if(!empty($canReversePayments) && !$pay->prepared_is_reversed)

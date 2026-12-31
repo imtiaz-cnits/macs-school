@@ -26,6 +26,12 @@ class FeePayment extends Model
         'branch_id',
         'paid_amount',
         'fine_amount',
+        'invoice_gross_snapshot',
+        'invoice_discount_snapshot',
+        'invoice_fine_snapshot',
+        'invoice_net_snapshot',
+        'prev_paid_snapshot',
+        'remaining_due_snapshot',
         'payment_date',
         'payment_method',
         'transaction_id',
@@ -40,6 +46,12 @@ class FeePayment extends Model
         'collected_by' => 'integer',
         'reversed_by' => 'integer',
         'reversed_at' => 'datetime',
+        'invoice_gross_snapshot' => 'decimal:2',
+        'invoice_discount_snapshot' => 'decimal:2',
+        'invoice_fine_snapshot' => 'decimal:2',
+        'invoice_net_snapshot' => 'decimal:2',
+        'prev_paid_snapshot' => 'decimal:2',
+        'remaining_due_snapshot' => 'decimal:2',
     ];
 
     protected static function booted(): void
@@ -100,6 +112,16 @@ class FeePayment extends Model
     public function scopeReversed($query)
     {
         return $query->where('status', 'Reversed');
+    }
+
+    public function hasBalanceSnapshot(): bool
+    {
+        return array_key_exists('remaining_due_snapshot', $this->attributes)
+            && $this->attributes['remaining_due_snapshot'] !== null
+            && array_key_exists('prev_paid_snapshot', $this->attributes)
+            && $this->attributes['prev_paid_snapshot'] !== null
+            && array_key_exists('invoice_net_snapshot', $this->attributes)
+            && $this->attributes['invoice_net_snapshot'] !== null;
     }
 
     public function isReversed(): bool

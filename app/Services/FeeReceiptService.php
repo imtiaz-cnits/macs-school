@@ -392,6 +392,552 @@ class FeeReceiptService
     }
 
     /**
+     * Build the single canonical A5 receipt dataset across Single, Multi-Invoice (`PAY SELECTED`),
+     * Multi-Student (`REC-BULK-*`), Selected Batch, and Zero-Payment Invoice views.
+     *
+     * Multi-student payment collections are split automatically into 1 canonical A5 card per student.
+     *
+     * @param  Collection<int, FeePayment>  $payments
+     * @return array{
+     *     title: string,
+     *     receipt_no: string,
+     *     is_multiple_students: bool,
+     *     cards: array<int, array<string, mixed>>
+     * }
+     */
+    public function buildCanonicalReceiptData(
+        Collection $payments,
+        string $receiptNo,
+        ?FeeInvoice $fallbackInvoice = null,
+        bool $isInvoiceMode = false
+    ): array {
+        $sortedAll = $this->sortPaymentsForReceipt($payments);
+
+        if ($sortedAll->isEmpty() && $fallbackInvoice !== null) {
+            return [
+                'title' => 'Fee Receipt - ' . $fallbackInvoice->invoice_no,
+                'receipt_no' => $fallbackInvoice->invoice_no,
+                'is_multiple_students' => false,
+                'cards' => [$this->buildCanonicalInvoiceOnlyCard($fallbackInvoice)],
+            ];
+        }
+
+        // Preserve first-appearance ordering of students after deterministic receipt sorting
+        $groupedByStudent = [];
+        foreach ($sortedAll as $payment) {
+            $sid = (int) ($payment->student_id ?? $payment->invoice?->student_id ?? 0);
+            $groupedByStudent[$sid][] = $payment;
+        }
+
+        $isMultiStudent = count($groupedByStudent) > 1;
+        $cards = [];
+
+        foreach ($groupedByStudent as $studentPaymentRows) {
+            $groupCollection = collect($studentPaymentRows)->values();
+            $cards[] = $this->buildCanonicalCardForStudent(
+                $groupCollection,
+                $receiptNo,
+                $isInvoiceMode ? $fallbackInvoice : null,
+                $isInvoiceMode
+            );
+        }
+
+        $titleRef = $isInvoiceMode && $fallbackInvoice ? $fallbackInvoice->invoice_no : $receiptNo;
+
+        return [
+            'title' => 'Fee Receipt - ' . $titleRef,
+            'receipt_no' => $receiptNo,
+            'is_multiple_students' => $isMultiStudent,
+            'cards' => $cards,
+        ];
+    }
+
+    /**
+     * Build one student's canonical A5 receipt card from a collection of payments.
+     *
+     * @param  Collection<int, FeePayment>  $payments
+     * @return array<string, mixed>
+     */
+    private function buildCanonicalCardForStudent(
+        Collection $payments,
+        string $receiptNo,
+        ?FeeInvoice $invoiceContext,
+        bool $isInvoiceMode
+    ): array {
+        $activePayments = $payments->filter(fn (FeePayment $p): bool => !$p->isReversed())->values();
+        $reversedPayments = $payments->filter(fn (FeePayment $p): bool => $p->isReversed())->values();
+
+        $activeItems = $activePayments
+            ->map(fn (FeePayment $p): array => $this->formatCanonicalPaymentItem($p))
+            ->values();
+        $reversedItems = $reversedPayments
+            ->map(fn (FeePayment $p): array => $this->formatCanonicalPaymentItem($p))
+            ->values();
+
+        $isFullyReversed = $activePayments->isEmpty() && $reversedPayments->isNotEmpty();
+        $hasPartialReversals = $activePayments->isNotEmpty() && $reversedPayments->isNotEmpty();
+
+        $primaryPayment = $activePayments->first() ?? $payments->first();
+        $primaryInvoice = $invoiceContext ?? $primaryPayment?->invoice;
+        $student = $primaryPayment?->student ?? $primaryInvoice?->student;
+        $collector = $primaryPayment?->collector;
+
+        // Fix backdated receipts: prioritize explicit payment_date over created_at
+        $dateRaw = $primaryPayment?->payment_date ?: $primaryPayment?->created_at ?: $primaryInvoice?->created_at;
+        $dateDisplay = $dateRaw ? date('d-M-Y', strtotime((string) $dateRaw)) : 'N/A';
+
+        $branchName = $this->resolveBranchName($primaryInvoice, $primaryPayment, $student);
+        $branchAddressLine = $this->resolveBranchAddressLine($branchName);
+
+        // Deduplicate invoice-level totals by fee_invoice_id so multi-installment invoices
+        // printed together never double-count Gross/Discount/Fine/Net/Prev/Due.
+        $grossTotal = '0.00';
+        $discountTotal = '0.00';
+        $fineTotal = '0.00';
+        $netTotal = '0.00';
+        $payableTotal = '0.00';
+        $prevPaidTotal = '0.00';
+        $paidNowTotal = '0.00';
+        $dueAfterTotal = '0.00';
+        $currentDueTotal = '0.00';
+        $hasAnyLiveFallback = false;
+        $hasAnyAdmission = false;
+
+        $activeByInvoice = $activeItems->groupBy(fn (array $it): int => (int) ($it['invoice']?->id ?? 0));
+        foreach ($activeByInvoice as $group) {
+            $first = $group->first();
+            $last = $group->last();
+
+            $grossTotal = bcadd($grossTotal, $first['gross'], 2);
+            $discountTotal = bcadd($discountTotal, $first['discount'], 2);
+            $fineTotal = bcadd($fineTotal, $first['fine'], 2);
+            $netTotal = bcadd($netTotal, $first['net'], 2);
+            $payableTotal = bcadd($payableTotal, $first['payable'], 2);
+            $prevPaidTotal = bcadd($prevPaidTotal, $first['prev_paid'], 2);
+            $dueAfterTotal = bcadd($dueAfterTotal, $last['due_after'], 2);
+            $currentDueTotal = bcadd($currentDueTotal, $last['current_due'], 2);
+
+            if ($first['is_admission']) {
+                $hasAnyAdmission = true;
+            }
+
+            foreach ($group as $itemRow) {
+                $paidNowTotal = bcadd($paidNowTotal, $itemRow['paid_amount'], 2);
+                if (!$itemRow['is_snapshot']) {
+                    $hasAnyLiveFallback = true;
+                }
+            }
+        }
+
+        $reversedGrandTotal = '0.00';
+        foreach ($reversedItems as $rItem) {
+            $reversedGrandTotal = bcadd($reversedGrandTotal, $rItem['reversed_amount'], 2);
+            if ($rItem['is_admission']) {
+                $hasAnyAdmission = true;
+            }
+        }
+
+        $isCancelled = $primaryInvoice ? $primaryInvoice->isCancelled() : false;
+        $isWaived = $primaryInvoice ? ($primaryInvoice->isZeroPayableWaived() && $activePayments->isEmpty()) : false;
+
+        if ($isFullyReversed) {
+            $statusLabel = 'REVERSED';
+        } elseif ($isCancelled) {
+            $statusLabel = 'CANCELLED';
+        } elseif ($isWaived) {
+            $statusLabel = 'WAIVED';
+        } elseif (bccomp($dueAfterTotal, '0.00', 2) <= 0 && bccomp($currentDueTotal, '0.00', 2) <= 0) {
+            $statusLabel = 'PAID';
+        } elseif (bccomp($paidNowTotal, '0.00', 2) > 0 || bccomp($prevPaidTotal, '0.00', 2) > 0) {
+            $statusLabel = 'PARTIAL';
+        } else {
+            $statusLabel = strtoupper((string) ($primaryInvoice?->display_status ?? 'UNPAID'));
+        }
+
+        $latestReversed = $reversedPayments
+            ->sort(fn (FeePayment $a, FeePayment $b): int => [(string) ($b->reversed_at ?? ''), $b->id ?? 0] <=> [(string) ($a->reversed_at ?? ''), $a->id ?? 0])
+            ->first();
+
+        $reversalRefs = $reversedPayments->pluck('reversal_reference')->filter()->unique()->values();
+        $activeReceiptNos = $activePayments->pluck('receipt_no')->filter()->unique()->values()->all();
+
+        $primaryNote = $activePayments
+            ->pluck('note')
+            ->map(static fn ($n): string => trim((string) ($n ?? '')))
+            ->filter()
+            ->unique()
+            ->values()
+            ->join(' | ');
+
+        $primaryTrxId = $activePayments
+            ->pluck('transaction_id')
+            ->map(static fn ($t): string => trim((string) ($t ?? '')))
+            ->filter()
+            ->unique()
+            ->values()
+            ->join(', ');
+
+        $methodsList = $activePayments
+            ->pluck('payment_method')
+            ->map(static fn ($m): string => strtoupper(trim((string) ($m ?: 'Cash'))))
+            ->filter()
+            ->unique()
+            ->values()
+            ->join(', ');
+
+        $displayReceiptNo = $isInvoiceMode && $activePayments->count() === 1
+            ? (string) $activePayments->first()->receipt_no
+            : ($isInvoiceMode ? null : $receiptNo);
+
+        // If a multi-invoice card uses child receipt numbers on invoice mode, keep the invoice number prominent
+        $hasDueDiff = !$isFullyReversed && bccomp($currentDueTotal, $dueAfterTotal, 2) !== 0;
+
+        return [
+            'is_invoice_mode' => $isInvoiceMode,
+            'receipt_no' => $displayReceiptNo,
+            'invoice_no' => $primaryInvoice?->invoice_no,
+            'single_invoice_mode' => $activeItems->count() === 1 || ($isInvoiceMode && $primaryInvoice !== null),
+            'student' => $student,
+            'collector' => $collector,
+            'branch_name' => $branchName,
+            'branch_address_line' => $branchAddressLine,
+            'date_display' => $dateDisplay,
+            'print_date_display' => Carbon::now('Asia/Dhaka')->format('d-M-Y'),
+            'status_label' => $statusLabel,
+            'is_fully_reversed' => $isFullyReversed,
+            'has_partial_reversals' => $hasPartialReversals,
+            'is_cancelled' => $isCancelled,
+            'is_waived' => $isWaived,
+            'has_any_admission' => $hasAnyAdmission,
+            'has_discount' => bccomp($discountTotal, '0.00', 2) > 0,
+            'has_fine' => bccomp($fineTotal, '0.00', 2) > 0,
+            'has_any_live_fallback' => $hasAnyLiveFallback,
+            'has_due_diff' => $hasDueDiff,
+            'active_items' => $activeItems,
+            'reversed_items' => $reversedItems,
+            'gross_total' => $grossTotal,
+            'gross_total_formatted' => $this->formatAmount($grossTotal),
+            'discount_total' => $discountTotal,
+            'discount_total_formatted' => $this->formatAmount($discountTotal),
+            'fine_total' => $fineTotal,
+            'fine_total_formatted' => $this->formatAmount($fineTotal),
+            'net_total' => $netTotal,
+            'net_total_formatted' => $this->formatAmount($netTotal),
+            'payable_total' => $payableTotal,
+            'payable_total_formatted' => $this->formatAmount($payableTotal),
+            'prev_paid_total' => $prevPaidTotal,
+            'prev_paid_total_formatted' => $this->formatAmount($prevPaidTotal),
+            'paid_now_total' => $paidNowTotal,
+            'paid_now_total_formatted' => $this->formatAmount($paidNowTotal),
+            'paid_in_words' => NumberToWords::convert($paidNowTotal),
+            'due_after_total' => $dueAfterTotal,
+            'due_after_total_formatted' => $this->formatAmount($dueAfterTotal),
+            'current_due_total' => $currentDueTotal,
+            'current_due_total_formatted' => $this->formatAmount($currentDueTotal),
+            'reversed_grand_total' => $reversedGrandTotal,
+            'reversed_grand_total_formatted' => $this->formatAmount($reversedGrandTotal),
+            'payment_meta' => [
+                'mode' => $isFullyReversed ? 'scoped_reversed' : ($isWaived ? 'waived' : ($activePayments->isNotEmpty() ? 'active' : 'no_active_payment')),
+                'method' => $activePayments->isNotEmpty() ? ($methodsList ?: 'CASH') : null,
+                'trx_id' => $activePayments->isNotEmpty() && $primaryTrxId !== '' ? $primaryTrxId : null,
+                'note' => $activePayments->isNotEmpty() && $primaryNote !== '' ? $primaryNote : null,
+                'receipt_no' => $isFullyReversed ? ($primaryPayment?->receipt_no ?? $receiptNo) : $displayReceiptNo,
+                'active_receipt_nos' => $activeReceiptNos,
+                'collector_name' => $collector?->name,
+                'reversal_references' => $reversalRefs,
+                'reversal_reference' => $reversalRefs->join(', ') ?: null,
+                'reversed_at_formatted' => $latestReversed?->reversed_at
+                    ? Carbon::parse($latestReversed->reversed_at)->timezone('Asia/Dhaka')->format('d-M-Y h:i A')
+                    : ($latestReversed?->payment_date ? date('d-M-Y', strtotime((string) $latestReversed->payment_date)) : 'N/A'),
+                'reversed_by_name' => $latestReversed?->reversedBy?->name ?? ($latestReversed?->reversed_by ? 'Admin #' . $latestReversed->reversed_by : 'Authorized Admin'),
+                'reversal_reason' => trim((string) ($latestReversed?->reversal_reason ?? '')) ?: 'No reason recorded',
+                'reversed_excluded_summary' => $reversedPayments
+                    ->map(fn (FeePayment $rp): string => $rp->receipt_no . ($rp->reversal_reference ? ' (' . $rp->reversal_reference . ')' : ''))
+                    ->join(', '),
+            ],
+        ];
+    }
+
+    /**
+     * Build one student's canonical A5 receipt card when an invoice has ZERO payment rows
+     * (e.g., Unpaid, 100%-Waived, or Cancelled invoice preview).
+     *
+     * @return array<string, mixed>
+     */
+    private function buildCanonicalInvoiceOnlyCard(FeeInvoice $invoice): array
+    {
+        $single = $this->buildSingleInvoiceReceiptData($invoice);
+        $branchName = (string) ($single['branch_name'] ?? 'Jalalpur Branch');
+        $isAdmission = (bool) $single['is_admission'];
+        $isWaived = (bool) $single['is_waived'];
+        $isCancelled = (bool) $single['is_cancelled'];
+
+        $headLines = [];
+        if ($isAdmission && !empty($single['head_rows'])) {
+            foreach ($single['head_rows'] as $hr) {
+                $headLines[] = [
+                    'head_name' => $hr['head_name'],
+                    'category_name' => $hr['category_name'],
+                    'is_tuition_head' => (bool) $hr['is_tuition_head'],
+                    'gross_formatted' => $hr['gross_formatted'],
+                    'discount_formatted' => $hr['discount_formatted'],
+                    'net_formatted' => $hr['net_formatted'],
+                    'allocated_paid' => '0.00',
+                    'allocated_paid_formatted' => '0.00',
+                    'due_formatted' => $hr['due_formatted'],
+                    'is_reversed' => false,
+                    'is_unsynced_original' => false,
+                ];
+            }
+        }
+
+        $syntheticItem = [
+            'payment' => null,
+            'invoice' => $invoice,
+            'student' => $invoice->student,
+            'is_admission' => $isAdmission,
+            'is_reversed' => false,
+            'receipt_no' => null,
+            'invoice_no' => $invoice->invoice_no,
+            'label' => $isAdmission
+                ? (($single['package_label'] ?? 'Admission Fee Package') . ' — ' . ($single['structure_name'] ?? 'Admission Fee Package'))
+                : ($single['legacy_category_name'] ?? 'Fee Payment'),
+            'tuition_month_label' => $single['tuition_month_label'] ?? null,
+            'month_label' => $single['month_label'] ?? 'One Time',
+            'gross' => $single['gross_total'],
+            'gross_formatted' => $single['gross_total_formatted'],
+            'discount' => $single['discount_total'],
+            'discount_formatted' => $single['discount_total_formatted'],
+            'fine' => $single['fine_total'],
+            'fine_formatted' => $single['fine_total_formatted'],
+            'has_fine' => (bool) $single['has_fine'],
+            'fine_source' => $single['fine_source'] ?? null,
+            'net' => $single['net_total'],
+            'net_formatted' => $single['net_total_formatted'],
+            'payable' => $single['total_payable'],
+            'payable_formatted' => $single['total_payable_formatted'],
+            'prev_paid' => '0.00',
+            'prev_paid_formatted' => '0.00',
+            'paid_amount' => '0.00',
+            'paid_amount_formatted' => '0.00',
+            'tuition_paid' => '0.00',
+            'tuition_paid_formatted' => '0.00',
+            'fine_paid' => '0.00',
+            'fine_paid_formatted' => '0.00',
+            'due_after' => $single['invoice_due_total'],
+            'due_after_formatted' => $single['invoice_due_total_formatted'],
+            'current_due' => $single['invoice_due_total'],
+            'current_due_formatted' => $single['invoice_due_total_formatted'],
+            'has_due_diff' => false,
+            'is_snapshot' => true,
+            'reversed_amount' => '0.00',
+            'reversed_amount_formatted' => '0.00',
+            'reversal_reference' => null,
+            'reversal_reason' => null,
+            'head_lines' => $headLines,
+            'has_alloc_status_mismatch' => false,
+            'missing_expected_allocations' => false,
+            'used_alloc_provenance_fallback' => false,
+        ];
+
+        $metaMode = $isWaived ? 'waived' : ($single['payment_meta']['mode'] ?? 'no_active_payment');
+
+        return [
+            'is_invoice_mode' => true,
+            'receipt_no' => null,
+            'invoice_no' => $invoice->invoice_no,
+            'single_invoice_mode' => true,
+            'student' => $invoice->student,
+            'collector' => null,
+            'branch_name' => $branchName,
+            'branch_address_line' => $this->resolveBranchAddressLine($branchName),
+            'date_display' => $single['date_display'],
+            'print_date_display' => Carbon::now('Asia/Dhaka')->format('d-M-Y'),
+            'status_label' => $single['status_label'],
+            'is_fully_reversed' => false,
+            'has_partial_reversals' => false,
+            'is_cancelled' => $isCancelled,
+            'is_waived' => $isWaived,
+            'has_any_admission' => $isAdmission,
+            'has_discount' => (bool) $single['has_discount'],
+            'has_fine' => (bool) $single['has_fine'],
+            'has_any_live_fallback' => false,
+            'has_due_diff' => false,
+            'active_items' => collect([$syntheticItem]),
+            'reversed_items' => collect(),
+            'gross_total' => $single['gross_total'],
+            'gross_total_formatted' => $single['gross_total_formatted'],
+            'discount_total' => $single['discount_total'],
+            'discount_total_formatted' => $single['discount_total_formatted'],
+            'fine_total' => $single['fine_total'],
+            'fine_total_formatted' => $single['fine_total_formatted'],
+            'net_total' => $single['net_total'],
+            'net_total_formatted' => $single['net_total_formatted'],
+            'payable_total' => $single['total_payable'],
+            'payable_total_formatted' => $single['total_payable_formatted'],
+            'prev_paid_total' => '0.00',
+            'prev_paid_total_formatted' => '0.00',
+            'paid_now_total' => '0.00',
+            'paid_now_total_formatted' => '0.00',
+            'paid_in_words' => NumberToWords::convert('0.00'),
+            'due_after_total' => $single['invoice_due_total'],
+            'due_after_total_formatted' => $single['invoice_due_total_formatted'],
+            'current_due_total' => $single['invoice_due_total'],
+            'current_due_total_formatted' => $single['invoice_due_total_formatted'],
+            'reversed_grand_total' => '0.00',
+            'reversed_grand_total_formatted' => '0.00',
+            'payment_meta' => [
+                'mode' => $metaMode,
+                'method' => $single['payment_meta']['method'] ?? null,
+                'trx_id' => null,
+                'note' => null,
+                'settlement_text' => $single['payment_meta']['settlement_text'] ?? null,
+                'receipt_no' => null,
+                'active_receipt_nos' => [],
+                'collector_name' => null,
+                'reversal_references' => collect(),
+                'reversal_reference' => null,
+                'reversed_at_formatted' => null,
+                'reversed_by_name' => null,
+                'reversal_reason' => null,
+                'reversed_excluded_summary' => '',
+            ],
+        ];
+    }
+
+    /**
+     * Format one canonical payment item with snapshot-first balance math
+     * (`Gross`, `Discount`, `Fine`, `Net Payable`, `Prev. Paid`, `Paid Now`, `Due After`, `Current Due`).
+     *
+     * @return array<string, mixed>
+     */
+    private function formatCanonicalPaymentItem(FeePayment $payment): array
+    {
+        $base = $this->formatMasterReceiptItem($payment);
+        $invoice = $payment->invoice;
+        $isAdmission = (bool) $base['is_admission'];
+        $isReversed = (bool) $base['is_reversed'];
+
+        $allInvPayments = $invoice
+            ? ($invoice->relationLoaded('payments')
+                ? $invoice->payments
+                : $invoice->payments()->get(['id', 'fee_invoice_id', 'paid_amount', 'payment_date', 'status']))
+            : collect();
+
+        $activeInvPayments = $allInvPayments->filter(fn (FeePayment $p): bool => !$p->isReversed());
+        $currentActivePaid = '0.00';
+        foreach ($activeInvPayments as $ap) {
+            $currentActivePaid = bcadd($currentActivePaid, $this->toDecimal($ap->paid_amount), 2);
+        }
+
+        $liveGross = $invoice ? $this->toDecimal($invoice->amount) : $base['paid_amount'];
+        $liveDiscount = $invoice ? $this->toDecimal($invoice->discount) : '0.00';
+        $liveFine = ($invoice && !$isAdmission) ? $invoice->fineAmountDecimal() : '0.00';
+        $liveNet = $invoice ? $this->toDecimal($invoice->net_amount) : $liveGross;
+        $livePayable = bcadd($liveNet, $liveFine, 2);
+        $currentDueRaw = bcsub($livePayable, $currentActivePaid, 2);
+        $currentDue = bccomp($currentDueRaw, '0.00', 2) > 0 ? $currentDueRaw : '0.00';
+
+        $isSnapshot = method_exists($payment, 'hasBalanceSnapshot') && $payment->hasBalanceSnapshot();
+        if ($isSnapshot) {
+            $gross = $this->toDecimal($payment->invoice_gross_snapshot ?? $liveGross);
+            $discount = $this->toDecimal($payment->invoice_discount_snapshot ?? $liveDiscount);
+            $fine = $isAdmission ? '0.00' : $this->toDecimal($payment->invoice_fine_snapshot ?? $liveFine);
+            $net = $this->toDecimal($payment->invoice_net_snapshot ?? $liveNet);
+            $payable = bcadd($net, $fine, 2);
+            $prevPaid = $this->toDecimal($payment->prev_paid_snapshot);
+            $dueAfter = $this->toDecimal($payment->remaining_due_snapshot);
+        } else {
+            $gross = $liveGross;
+            $discount = $liveDiscount;
+            $fine = $liveFine;
+            $net = $liveNet;
+            $payable = $livePayable;
+
+            $payDateStr = (string) ($payment->payment_date ?? '');
+            $payId = (int) ($payment->id ?? 0);
+            $prevPaid = '0.00';
+            foreach ($activeInvPayments as $ap) {
+                if ((int) ($ap->id ?? 0) === $payId) {
+                    continue;
+                }
+                $apDate = (string) ($ap->payment_date ?? '');
+                $apId = (int) ($ap->id ?? 0);
+                if ($apDate < $payDateStr || ($apDate === $payDateStr && $apId < $payId)) {
+                    $prevPaid = bcadd($prevPaid, $this->toDecimal($ap->paid_amount), 2);
+                }
+            }
+
+            $paidEffective = $isReversed ? '0.00' : $base['paid_amount'];
+            $dueAfterRaw = bcsub($payable, bcadd($prevPaid, $paidEffective, 2), 2);
+            $dueAfter = bccomp($dueAfterRaw, '0.00', 2) > 0 ? $dueAfterRaw : '0.00';
+        }
+
+        $hasDueDiff = !$isReversed && bccomp($currentDue, $dueAfter, 2) !== 0;
+
+        // Also enrich admission head_lines with head-level gross/discount/net/due snapshot when available
+        $headLines = $base['head_lines'];
+        if ($isAdmission && !empty($headLines) && $invoice) {
+            $invHeads = $invoice->relationLoaded('admissionHeadAllocations')
+                ? $invoice->admissionHeadAllocations
+                : $invoice->admissionHeadAllocations()->get();
+            $invHeadByName = [];
+            foreach ($invHeads as $ih) {
+                $invHeadByName[strtolower(trim((string) $ih->head_name_snapshot))] = $ih;
+            }
+            $headLines = array_map(function (array $hl) use ($invHeadByName): array {
+                $match = $invHeadByName[strtolower(trim((string) $hl['head_name']))] ?? null;
+                $hl['gross_formatted'] = $match ? $this->formatAmount($match->amount) : null;
+                $hl['discount_formatted'] = $match ? $this->formatAmount($match->discount) : null;
+                $hl['net_formatted'] = $match ? $this->formatAmount($match->net_amount) : null;
+                $hl['due_formatted'] = $match ? $this->formatAmount($match->due_amount) : null;
+                return $hl;
+            }, $headLines);
+        }
+
+        return array_merge($base, [
+            'head_lines' => $headLines,
+            'gross' => $gross,
+            'gross_formatted' => $this->formatAmount($gross),
+            'discount' => $discount,
+            'discount_formatted' => $this->formatAmount($discount),
+            'fine' => $fine,
+            'fine_formatted' => $this->formatAmount($fine),
+            'net' => $net,
+            'net_formatted' => $this->formatAmount($net),
+            'payable' => $payable,
+            'payable_formatted' => $this->formatAmount($payable),
+            'prev_paid' => $prevPaid,
+            'prev_paid_formatted' => $this->formatAmount($prevPaid),
+            'due_after' => $dueAfter,
+            'due_after_formatted' => $this->formatAmount($dueAfter),
+            'current_due' => $currentDue,
+            'current_due_formatted' => $this->formatAmount($currentDue),
+            'has_due_diff' => $hasDueDiff,
+            'is_snapshot' => $isSnapshot,
+        ]);
+    }
+
+    public function resolveBranchName(?FeeInvoice $invoice, ?FeePayment $payment, $student): string
+    {
+        $branchName = trim((string) ($invoice?->branch_name_snapshot ?? ''));
+        if ($branchName === '') {
+            $branchName = trim((string) ($invoice?->branch?->branch_name ?? $payment?->branch?->branch_name ?? $student?->branch?->branch_name ?? ''));
+        }
+
+        return $branchName !== '' ? $branchName : 'Jalalpur Branch';
+    }
+
+    public function resolveBranchAddressLine(string $branchName): string
+    {
+        $clean = trim($branchName) ?: 'Jalalpur Branch';
+
+        return stripos($clean, 'jalalpur') !== false
+            ? "Jalalpur, Pabna Sadar, Pabna ({$clean})"
+            : "{$clean}, Pabna";
+    }
+
+    /**
      * Build presentation data for an A5 Master Receipt supporting Legacy, Admission,
      * Mixed Admission + Legacy, Partial Reversals, and Full VOID / Reversed Audit Receipts.
      *
