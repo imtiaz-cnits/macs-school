@@ -10,6 +10,8 @@ use App\Models\SessionYear;
 use App\Models\Classes;
 use App\Models\Section;
 use App\Models\Shift;
+use App\Models\StudentAcademicHistory;
+use Barryvdh\DomPDF\Facade\Pdf;
 use HasinHayder\Tyro\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -103,9 +105,9 @@ class StudentExportTest extends TestCase
     }
 
     /**
-     * Helper to extract xl/sharedStrings.xml from an in-memory XLSX ZIP binary
+     * Helper to extract any XML entry from an in-memory XLSX ZIP binary
      */
-    protected function extractXlsxSharedStrings(string $binary): string
+    protected function extractXlsxZipEntry(string $binary, string $entryNeedle): string
     {
         $offset = 0;
         while (($pos = strpos($binary, "\x50\x4b\x03\x04", $offset)) !== false) {
@@ -116,12 +118,20 @@ class StudentExportTest extends TestCase
             $fn = substr($binary, $pos + 30, $fnLen);
             $cData = substr($binary, $pos + 30 + $fnLen + $extraLen, $comSize);
             $uData = ($cMethod === 8) ? gzinflate($cData) : $cData;
-            if (strpos($fn, 'sharedStrings') !== false) {
+            if (strpos($fn, $entryNeedle) !== false) {
                 return $uData;
             }
             $offset = $pos + 4;
         }
         return '';
+    }
+
+    /**
+     * Helper to extract xl/sharedStrings.xml from an in-memory XLSX ZIP binary
+     */
+    protected function extractXlsxSharedStrings(string $binary): string
+    {
+        return $this->extractXlsxZipEntry($binary, 'sharedStrings');
     }
 
     /**
@@ -469,5 +479,213 @@ class StudentExportTest extends TestCase
                 ]
             ]
         ]);
+    }
+
+    /**
+     * 13. Historical session cohort parity across UI, XLSX, CSV, and PDF exports
+     *     (handles NULL branch_id/shift_id history rows, projects 2026 Class/Roll,
+     *      uses DomPDF-safe ASCII Promoted status, status Active/Inactive filtering,
+     *      guardian_mobile & historical roll search, and All Sessions compatibility).
+     */
+    public function test_historical_session_exports_match_ui_with_null_branch_history_projection_and_filters(): void
+    {
+        $session2026 = SessionYear::create(['session_name' => '2026', 'user_id' => $this->adminUser->id]);
+        $session2027 = SessionYear::create(['session_name' => '2027', 'user_id' => $this->adminUser->id]);
+        $classOne = Classes::create(['class_name' => 'One', 'user_id' => $this->adminUser->id]);
+        $classTwo = Classes::create(['class_name' => 'Two', 'user_id' => $this->adminUser->id]);
+
+        // 2 promoted students: live rows sit in 2027 / Class Two with CHANGED rolls (91, 92)
+        $promotedA = $this->createStudent([
+            'student_name'    => 'Promoted Alpha',
+            'student_identity'=> 'HIST-26-001',
+            'session_year_id' => $session2027->id,
+            'class_id'        => $classTwo->id,
+            'section_id'      => $this->sectionB->id,
+            'roll_number'     => '91',
+            'father_mobile'   => '01911112221',
+            'guardian_mobile' => '01811112222',
+            'status'          => 'Active',
+        ]);
+        $promotedB = $this->createStudent([
+            'student_name'    => 'Promoted Beta',
+            'student_identity'=> 'HIST-26-002',
+            'session_year_id' => $session2027->id,
+            'class_id'        => $classTwo->id,
+            'section_id'      => $this->sectionB->id,
+            'roll_number'     => '92',
+            'father_mobile'   => '01933334441',
+            'guardian_mobile' => '01833334444',
+            'status'          => 'Active',
+        ]);
+
+        // Real DB mirror: ALL student_academic_histories rows have branch_id = NULL & shift_id = NULL
+        StudentAcademicHistory::create([
+            'student_id'      => $promotedA->id,
+            'session_year_id' => $session2026->id,
+            'class_id'        => $classOne->id,
+            'section_id'      => $this->sectionA->id,
+            'branch_id'       => null,
+            'shift_id'        => null,
+            'roll_number'     => '2',
+            'status'          => 'Promoted',
+        ]);
+        StudentAcademicHistory::create([
+            'student_id'      => $promotedB->id,
+            'session_year_id' => $session2026->id,
+            'class_id'        => $classOne->id,
+            'section_id'      => $this->sectionA->id,
+            'branch_id'       => null,
+            'shift_id'        => null,
+            'roll_number'     => '10',
+            'status'          => 'Promoted',
+        ]);
+
+        // 1 retained Inactive student still sitting in live 2026 / Class One with roll 19
+        $retained = $this->createStudent([
+            'student_name'    => 'Retained Gamma',
+            'student_identity'=> 'HIST-26-003',
+            'session_year_id' => $session2026->id,
+            'class_id'        => $classOne->id,
+            'section_id'      => $this->sectionA->id,
+            'roll_number'     => '19',
+            'father_mobile'   => '01955556661',
+            'guardian_mobile' => '01855556666',
+            'status'          => 'Inactive',
+        ]);
+
+        $baseQuery = [
+            'branch_id'       => $this->branch->id,
+            'session_year_id' => $session2026->id,
+            'class_id'        => $classOne->id,
+        ];
+
+        // 1. UI AJAX endpoint returns all 3 in natural historical roll order (2, 10, 19)
+        $uiRes = $this->getJson('/ajax/students?' . http_build_query($baseQuery))->assertOk();
+        $uiRows = $uiRes->json('studentData.data');
+        $this->assertCount(3, $uiRows);
+        $this->assertSame(['2', '10', '19'], array_column($uiRows, 'roll_number'));
+        $this->assertSame(['One', 'One', 'One'], array_map(fn ($r) => $r['school_class']['class_name'], $uiRows));
+
+        // 2. XLSX export returns all 3 with projected 2026 Class One, historical rolls, and ASCII Promoted status
+        $xlsxQuery = array_merge($baseQuery, [
+            'columns' => ['student_name', 'student_id', 'class', 'roll', 'section', 'session', 'status'],
+        ]);
+        $xlsxRes = $this->get('/ajax/students/export-excel?' . http_build_query($xlsxQuery))->assertOk();
+        $xlsxBinary = $xlsxRes->getContent();
+        $xlsxStrings = $this->extractXlsxSharedStrings($xlsxBinary);
+        $xlsxSheet = $this->extractXlsxZipEntry($xlsxBinary, 'worksheets/sheet1.xml');
+        $this->assertStringContainsString('<t>Promoted Alpha</t>', $xlsxStrings);
+        $this->assertStringContainsString('<t>Promoted Beta</t>', $xlsxStrings);
+        $this->assertStringContainsString('<t>Retained Gamma</t>', $xlsxStrings);
+        $this->assertStringContainsString('<t>Promoted: Two (2027)</t>', $xlsxStrings);
+        $this->assertStringContainsString('<t>Inactive</t>', $xlsxStrings);
+        // SimpleXLSXGen writes pure-digit cells like '2026', '2', '10', '19' into sheet1.xml as <v>...</v>
+        $this->assertStringContainsString('<v>2026</v>', $xlsxSheet);
+        $this->assertStringContainsString('<v>2</v>', $xlsxSheet);
+        $this->assertStringContainsString('<v>10</v>', $xlsxSheet);
+        $this->assertStringContainsString('<v>19</v>', $xlsxSheet);
+        $this->assertStringNotContainsString('<t>Two</t>', $xlsxStrings);
+        $this->assertStringNotContainsString('<v>91</v>', $xlsxSheet);
+        $this->assertStringNotContainsString('<v>92</v>', $xlsxSheet);
+        $this->assertStringNotContainsString('→', $xlsxStrings);
+
+        // 3. CSV export matches row count, natural roll order (2, 10, 19), historical projection, and ASCII status
+        $csvRes = $this->get('/ajax/students/export-excel?' . http_build_query(array_merge($xlsxQuery, ['format' => 'csv'])))->assertOk();
+        $csvRaw = ltrim($csvRes->streamedContent(), "\xEF\xBB\xBF");
+        $csvLines = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($csvRaw))));
+        $this->assertCount(4, $csvLines); // header + 3 rows
+        $this->assertSame(['2', '10', '19'], [$csvLines[1][3], $csvLines[2][3], $csvLines[3][3]]);
+        $this->assertSame(['One', 'One', 'One'], [$csvLines[1][2], $csvLines[2][2], $csvLines[3][2]]);
+        $this->assertSame(['Promoted: Two (2027)', 'Promoted: Two (2027)', 'Inactive'], [$csvLines[1][6], $csvLines[2][6], $csvLines[3][6]]);
+
+        // 4. Real PDF endpoint returns valid PDF binary stream
+        $realPdfRes = $this->get('/ajax/students/export-pdf?' . http_build_query($baseQuery))->assertOk();
+        $this->assertStringStartsWith('%PDF-', $realPdfRes->getContent());
+
+        // 5. Capture exact data passed to pdf.blade.php and render HTML to verify projection + DomPDF-safe ASCII badge
+        $capturedViewData = null;
+        $capturedMobile = null;
+        $fakePdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $fakePdf->shouldReceive('setPaper')->twice()->with('a4', 'portrait')->andReturnSelf();
+        $fakePdf->shouldReceive('stream')->twice()->with('Student_List_Report.pdf')->andReturn(response('ok', 200));
+
+        $callCount = 0;
+        Pdf::shouldReceive('loadView')->twice()->withArgs(function (string $view, array $data) use (&$capturedViewData, &$capturedMobile, &$callCount): bool {
+            if ($view !== 'pages.students.pdf') {
+                return false;
+            }
+            $callCount++;
+            if ($callCount === 1) {
+                $capturedViewData = $data;
+            } else {
+                $capturedMobile = $data['students'];
+            }
+
+            return true;
+        })->andReturn($fakePdf);
+
+        $this->get('/ajax/students/export-pdf?' . http_build_query($baseQuery))->assertOk();
+        $this->assertNotNull($capturedViewData);
+        $pdfStudents = $capturedViewData['students'];
+        $this->assertCount(3, $pdfStudents);
+        $this->assertSame(['2', '10', '19'], $pdfStudents->pluck('roll_number')->all());
+        $this->assertSame(['One', 'One', 'One'], $pdfStudents->map(fn ($s) => $s->schoolClass?->class_name)->all());
+
+        $pdfHtml = view('pages.students.pdf', $capturedViewData)->render();
+        $this->assertStringContainsString('Promoted Alpha', $pdfHtml);
+        $this->assertStringContainsString('Promoted Beta', $pdfHtml);
+        $this->assertStringContainsString('Retained Gamma', $pdfHtml);
+        $this->assertStringContainsString('Promoted: Two (2027)', $pdfHtml);
+        $this->assertStringNotContainsString('Class: Two', $pdfHtml);
+        $this->assertStringNotContainsString('Roll: 91', $pdfHtml);
+        $this->assertStringNotContainsString('→', $pdfHtml);
+        $this->assertStringNotContainsString('wght@300;400;500;750;900', $pdfHtml);
+
+        // 6. status=Active returns ONLY the 2 promoted students; status=Inactive returns ONLY the retained student
+        $activeCsv = ltrim($this->get('/ajax/students/export-excel?' . http_build_query(array_merge($xlsxQuery, ['format' => 'csv', 'status' => 'Active'])))->streamedContent(), "\xEF\xBB\xBF");
+        $activeRows = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($activeCsv))));
+        $this->assertCount(3, $activeRows); // header + 2 promoted
+        $this->assertSame(['Promoted Alpha', 'Promoted Beta'], [$activeRows[1][0], $activeRows[2][0]]);
+
+        $inactiveCsv = ltrim($this->get('/ajax/students/export-excel?' . http_build_query(array_merge($xlsxQuery, ['format' => 'csv', 'status' => 'Inactive'])))->streamedContent(), "\xEF\xBB\xBF");
+        $inactiveRows = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($inactiveCsv))));
+        $this->assertCount(2, $inactiveRows); // header + 1 retained inactive
+        $this->assertSame('Retained Gamma', $inactiveRows[1][0]);
+
+        // 7. search by guardian_mobile and historical roll works identically across UI, CSV, and PDF
+        $mobileQuery = array_merge($baseQuery, ['search' => '01811112222']);
+        $this->assertCount(1, $this->getJson('/ajax/students?' . http_build_query($mobileQuery))->json('studentData.data'));
+        $mobileCsv = ltrim($this->get('/ajax/students/export-excel?' . http_build_query(array_merge($xlsxQuery, ['format' => 'csv', 'search' => '01811112222'])))->streamedContent(), "\xEF\xBB\xBF");
+        $mobileRows = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($mobileCsv))));
+        $this->assertCount(2, $mobileRows);
+        $this->assertSame('Promoted Alpha', $mobileRows[1][0]);
+
+        $this->get('/ajax/students/export-pdf?' . http_build_query($mobileQuery))->assertOk();
+        $this->assertNotNull($capturedMobile);
+        $this->assertSame(['Promoted Alpha'], $capturedMobile->pluck('student_name')->all());
+
+        // Historical roll search ('10') matches Promoted Beta (NOT live roll 92)
+        $histRollCsv = ltrim($this->get('/ajax/students/export-excel?' . http_build_query(array_merge($xlsxQuery, ['format' => 'csv', 'search' => '10'])))->streamedContent(), "\xEF\xBB\xBF");
+        $histRollRows = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($histRollCsv))));
+        $this->assertCount(2, $histRollRows);
+        $this->assertSame('Promoted Beta', $histRollRows[1][0]);
+
+        // 8. All Sessions (session_year_id blank) continues streaming cleanly with live placement
+        $allCsv = ltrim($this->get('/ajax/students/export-excel?' . http_build_query([
+            'branch_id' => $this->branch->id,
+            'format'    => 'csv',
+            'columns'   => ['student_name', 'class', 'roll', 'status'],
+        ]))->streamedContent(), "\xEF\xBB\xBF");
+        $allRows = array_map('str_getcsv', array_filter(preg_split('/\r?\n/', trim($allCsv))));
+        $this->assertCount(4, $allRows); // header + 3 live rows
+        $namesAll = array_column(array_slice($allRows, 1), 0);
+        $this->assertContains('Promoted Alpha', $namesAll);
+        $this->assertContains('Promoted Beta', $namesAll);
+        $this->assertContains('Retained Gamma', $namesAll);
+        // Live status preserved (no Promoted prefix in All Sessions live view)
+        $alphaLive = collect(array_slice($allRows, 1))->firstWhere(0, 'Promoted Alpha');
+        $this->assertSame('Two', $alphaLive[1]);
+        $this->assertSame('91', $alphaLive[2]);
+        $this->assertSame('Active', $alphaLive[3]);
     }
 }

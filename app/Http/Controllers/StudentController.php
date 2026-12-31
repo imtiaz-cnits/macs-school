@@ -329,88 +329,126 @@ class StudentController extends Controller
     }
 
     /**
+     * Resolve, filter, and naturally sort students for a specific session (live + historical promoted/graduated).
+     * Shared Single Source of Truth for index(), exportExcel(), and exportPDF().
+     */
+    private function resolveCohortStudentsForRequest(Request $request): \Illuminate\Support\Collection
+    {
+        $statusFilter = $request->filled('status') && $request->status !== 'All'
+            ? (string) $request->status
+            : null;
+
+        $cohort = app(StudentCohortResolver::class)->forCohort(
+            (int) $request->session_year_id,
+            $request->filled('branch_id') ? (int) $request->branch_id : null,
+            $request->filled('class_id') ? (int) $request->class_id : null,
+            $request->filled('section_id') ? (int) $request->section_id : null,
+            $request->filled('shift_id') ? (int) $request->shift_id : null,
+            $statusFilter !== 'Active',
+            ['branch', 'schoolClass', 'section', 'shift', 'sessionYear']
+        );
+
+        // Apply remaining filters strictly against the resolved cohort snapshot
+        if ($request->filled('search')) {
+            $needle = mb_strtolower(trim((string) $request->search), 'UTF-8');
+            $cohort = $cohort->filter(static function (Student $s) use ($needle): bool {
+                foreach (['student_name', 'student_identity', 'roll_number', 'father_mobile', 'guardian_mobile', 'id'] as $field) {
+                    if (str_contains(mb_strtolower((string) ($s->{$field} ?? ''), 'UTF-8'), $needle)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        if ($request->filled('gender')) {
+            $gender = (string) $request->gender;
+            $cohort = $cohort->filter(static fn (Student $s): bool => (string) $s->gender === $gender);
+        }
+
+        if ($statusFilter !== null) {
+            $cohort = $cohort->filter(static function (Student $s) use ($statusFilter): bool {
+                if ($statusFilter === 'Active') {
+                    return (string) $s->status === 'Active' || (bool) $s->getAttribute('is_historical');
+                }
+                if ($statusFilter === 'Inactive') {
+                    return !(bool) $s->getAttribute('is_historical') && (string) $s->status === 'Inactive';
+                }
+
+                return (string) $s->status === $statusFilter;
+            });
+        }
+
+        if ($request->filled('rfid_status')) {
+            if ($request->rfid_status === 'synced') {
+                $cohort = $cohort->filter(static function (Student $s): bool {
+                    $card = trim((string) ($s->card_number ?? ''));
+
+                    return $card !== '' && $card !== '0' && $card !== 'N/A';
+                });
+            } elseif ($request->rfid_status === 'not_synced') {
+                $cohort = $cohort->filter(static function (Student $s): bool {
+                    $card = trim((string) ($s->card_number ?? ''));
+
+                    return $card === '' || $card === '0' || $card === 'N/A';
+                });
+            }
+        }
+
+        if ($request->filled('area')) {
+            $area = mb_strtolower(trim((string) $request->area), 'UTF-8');
+            $cohort = $cohort->filter(static function (Student $s) use ($area): bool {
+                foreach (['present_village', 'permanent_village', 'present_post_office'] as $col) {
+                    if (str_contains(mb_strtolower((string) ($s->{$col} ?? ''), 'UTF-8'), $area)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        return $cohort->values();
+    }
+
+    /**
+     * Format historical promotion status using DomPDF/CSV-safe pure ASCII text (no Unicode arrows or dots).
+     */
+    public static function formatHistoricalStatusAscii(Student $student): string
+    {
+        $histStatus = (string) ($student->getAttribute('historical_status') ?: 'Promoted');
+        if ($histStatus === 'Graduated') {
+            return 'Graduated';
+        }
+
+        $currClass = trim((string) ($student->getAttribute('current_class_name') ?? ''));
+        $currSession = trim((string) ($student->getAttribute('current_session_name') ?? ''));
+        if ($currClass !== '' && $currSession !== '') {
+            return "Promoted: {$currClass} ({$currSession})";
+        }
+        if ($currClass !== '') {
+            return "Promoted: {$currClass}";
+        }
+
+        $rawLabel = trim((string) ($student->getAttribute('promoted_to_label') ?? ''));
+        if ($rawLabel !== '') {
+            $safeLabel = trim(str_replace([' · ', '·', '→'], [', ', ' ', 'to'], $rawLabel));
+
+            return $safeLabel !== '' ? "Promoted: {$safeLabel}" : 'Promoted';
+        }
+
+        return 'Promoted';
+    }
+
+    /**
      * স্টুডেন্ট লিস্ট এবং সার্চ ফিল্টার
      */
     public function index(Request $request): \Illuminate\Http\JsonResponse
     {
         try {
             if ($request->filled('session_year_id')) {
-                $statusFilter = $request->filled('status') && $request->status !== 'All'
-                    ? (string) $request->status
-                    : null;
-
-                $cohort = app(StudentCohortResolver::class)->forCohort(
-                    (int) $request->session_year_id,
-                    $request->filled('branch_id') ? (int) $request->branch_id : null,
-                    $request->filled('class_id') ? (int) $request->class_id : null,
-                    $request->filled('section_id') ? (int) $request->section_id : null,
-                    $request->filled('shift_id') ? (int) $request->shift_id : null,
-                    $statusFilter !== 'Active',
-                    ['branch', 'schoolClass', 'section', 'shift', 'sessionYear']
-                );
-
-                // Apply remaining filters strictly against the resolved cohort snapshot
-                if ($request->filled('search')) {
-                    $needle = mb_strtolower(trim((string) $request->search), 'UTF-8');
-                    $cohort = $cohort->filter(static function (Student $s) use ($needle): bool {
-                        foreach (['student_name', 'student_identity', 'roll_number', 'father_mobile', 'guardian_mobile', 'id'] as $field) {
-                            if (str_contains(mb_strtolower((string) ($s->{$field} ?? ''), 'UTF-8'), $needle)) {
-                                return true;
-                            }
-                        }
-
-                        return false;
-                    });
-                }
-
-                if ($request->filled('gender')) {
-                    $gender = (string) $request->gender;
-                    $cohort = $cohort->filter(static fn (Student $s): bool => (string) $s->gender === $gender);
-                }
-
-                if ($statusFilter !== null) {
-                    $cohort = $cohort->filter(static function (Student $s) use ($statusFilter): bool {
-                        if ($statusFilter === 'Active') {
-                            return (string) $s->status === 'Active' || (bool) $s->getAttribute('is_historical');
-                        }
-                        if ($statusFilter === 'Inactive') {
-                            return !(bool) $s->getAttribute('is_historical') && (string) $s->status === 'Inactive';
-                        }
-
-                        return (string) $s->status === $statusFilter;
-                    });
-                }
-
-                if ($request->filled('rfid_status')) {
-                    if ($request->rfid_status === 'synced') {
-                        $cohort = $cohort->filter(static function (Student $s): bool {
-                            $card = trim((string) ($s->card_number ?? ''));
-
-                            return $card !== '' && $card !== '0' && $card !== 'N/A';
-                        });
-                    } elseif ($request->rfid_status === 'not_synced') {
-                        $cohort = $cohort->filter(static function (Student $s): bool {
-                            $card = trim((string) ($s->card_number ?? ''));
-
-                            return $card === '' || $card === '0' || $card === 'N/A';
-                        });
-                    }
-                }
-
-                if ($request->filled('area')) {
-                    $area = mb_strtolower(trim((string) $request->area), 'UTF-8');
-                    $cohort = $cohort->filter(static function (Student $s) use ($area): bool {
-                        foreach (['present_village', 'permanent_village', 'present_post_office'] as $col) {
-                            if (str_contains(mb_strtolower((string) ($s->{$col} ?? ''), 'UTF-8'), $area)) {
-                                return true;
-                            }
-                        }
-
-                        return false;
-                    });
-                }
-
-                $sorted = $cohort->values();
+                $sorted = $this->resolveCohortStudentsForRequest($request);
                 $perPage = 15;
                 $page = max(1, (int) $request->input('page', 1));
                 $students = new \Illuminate\Pagination\LengthAwarePaginator(
@@ -2382,8 +2420,12 @@ public function detectStudentInfo(Request $request)
                 return self::EXPORT_COLUMNS[$colKey]['label'];
             }, $requestedColumns);
 
-            // 3. Query using unified filter logic
-            $query = $this->buildFilteredStudentQuery($request)->orderByRaw('CAST(roll_number AS UNSIGNED) ASC');
+            // 3. Resolve dataset: historical-aware cohort when session selected, low-memory cursor() for All Sessions
+            $useHistoricalCohort = $request->filled('session_year_id');
+            $cohortStudents = $useHistoricalCohort ? $this->resolveCohortStudentsForRequest($request) : null;
+            $query = $useHistoricalCohort
+                ? null
+                : $this->buildFilteredStudentQuery($request)->orderByRaw('CAST(roll_number AS UNSIGNED) ASC');
 
             $format = strtolower((string) $request->input('format', 'xlsx'));
 
@@ -2399,13 +2441,14 @@ public function detectStudentInfo(Request $request)
                     "Expires"             => "0"
                 ];
 
-                $callback = function () use ($query, $requestedColumns, $headings) {
+                $callback = function () use ($cohortStudents, $query, $requestedColumns, $headings) {
                     $file = fopen('php://output', 'w');
                     // UTF-8 BOM for Excel to recognize Bangla characters
                     fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
                     fputcsv($file, $headings);
 
-                    foreach ($query->cursor() as $student) {
+                    $iterable = $cohortStudents ?? $query->cursor();
+                    foreach ($iterable as $student) {
                         $row = [];
                         foreach ($requestedColumns as $colKey) {
                             $val = $this->resolveStudentColumnValue($student, $colKey);
@@ -2423,7 +2466,8 @@ public function detectStudentInfo(Request $request)
             // 5. Genuine XLSX Excel Export Format (stores mobile, IDs, and rolls as Text cells)
             $rows = [$headings];
 
-            foreach ($query->cursor() as $student) {
+            $iterable = $cohortStudents ?? $query->cursor();
+            foreach ($iterable as $student) {
                 $row = [];
                 foreach ($requestedColumns as $colKey) {
                     $val = $this->resolveStudentColumnValue($student, $colKey);
@@ -2477,7 +2521,9 @@ public function detectStudentInfo(Request $request)
             'session' => (string) ($student->sessionYear->session_name ?? 'N/A'),
             'shift' => (string) ($student->shift->shift_name ?? 'N/A'),
             'card_number' => (string) ($student->card_number ?? ''),
-            'status' => (string) ($student->status ?? ''),
+            'status' => !empty($student->is_historical)
+                ? self::formatHistoricalStatusAscii($student)
+                : (string) ($student->status ?? ''),
             'sms_status' => (string) ($student->sms_status ?? ''),
             'device_id' => (string) ($student->id ?? ''),
 
@@ -2538,71 +2584,9 @@ public function detectStudentInfo(Request $request)
             ini_set('memory_limit', '512M');
             ini_set('max_execution_time', '300');
 
-            $query = Student::with(['branch', 'schoolClass', 'section', 'shift', 'sessionYear'])->latest();
-
-            // apply filters
-            if ($request->filled('search')) {
-                $search = $request->search;
-                $query->where(function ($q) use ($search) {
-                    $q->where('student_name', 'LIKE', "%{$search}%")
-                      ->orWhere('student_identity', 'LIKE', "%{$search}%")
-                      ->orWhere('roll_number', 'LIKE', "%{$search}%")
-                      ->orWhere('father_mobile', 'LIKE', "%{$search}%")
-                      ->orWhere('id', 'LIKE', "%{$search}%"); // 👈 Device ID Search Added
-                      if (is_numeric($search)) {
-            $q->orWhere('id', $search);
-        }
-                });
-            }
-            if ($request->filled('branch_id')) {
-                $query->where('branch_id', $request->branch_id);
-            }
-            if ($request->filled('class_id')) {
-                $query->where('class_id', $request->class_id);
-            }
-            if ($request->filled('section_id')) {
-                $query->where('section_id', $request->section_id);
-            }
-            if ($request->filled('session_year_id')) {
-                $query->where('session_year_id', $request->session_year_id);
-            }
-            if ($request->filled('shift_id')) {
-                $query->where('shift_id', $request->shift_id);
-            }
-            if ($request->filled('gender')) {
-                $query->where('gender', $request->gender);
-            }
-            if ($request->filled('status') && $request->status !== 'All') {
-                $query->where('status', $request->status);
-            }
-            if ($request->filled('rfid_status')) {
-                if ($request->rfid_status === 'synced') {
-                    $query->whereNotNull('card_number')
-                          ->where('card_number', '!=', '')
-                          ->where('card_number', '!=', '0')
-                          ->where('card_number', '!=', 'N/A');
-                } elseif ($request->rfid_status === 'not_synced') {
-                    $query->where(function ($q) {
-                        $q->whereNull('card_number')
-                          ->orWhere('card_number', '')
-                          ->orWhere('card_number', '0')
-                          ->orWhere('card_number', 'N/A');
-                    });
-                }
-            }
-
-            if ($request->filled('area')) {
-                $area = $request->area;
-                $query->where(function ($q) use ($area) {
-                    $q->where('present_village', 'LIKE', "%{$area}%")
-                      ->orWhere('permanent_village', 'LIKE', "%{$area}%")
-                      ->orWhere('present_post_office', 'LIKE', "%{$area}%");
-                });
-            }
-
-            $students = $query->get()->sortBy(function ($student) {
-                return (int) $student->roll_number;
-            })->values();
+            $students = $request->filled('session_year_id')
+                ? $this->resolveCohortStudentsForRequest($request)
+                : app(StudentCohortResolver::class)->sortByRoll($this->buildFilteredStudentQuery($request)->get());
 
             // Dynamic Branch Name
             $branchName = 'Pabna International School';
