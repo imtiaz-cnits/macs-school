@@ -616,17 +616,39 @@ class AccountsDailySummaryAndAdmissionReportTest extends TestCase
         $screen->assertSee('Gross: ৳', false);
         $screen->assertSee('Disc: ৳', false);
 
-        // 3. Print view includes SL & Collected By
+        // 3. Print view includes SL, Collected By, non-repeating Grand Total (no <tfoot>), compact table & @bottom-right page numbering
         $printStudent = $this->actingAs($this->superAdmin)->get(route('fees.admission.reports.print', ['mode' => 'student']));
         $printStudent->assertOk();
         $printStudent->assertSee('>SL<', false);
         $printStudent->assertSee('Collected By');
         $printStudent->assertSee('Mahmudul Hasan, Fahim Sir');
         $printStudent->assertSee('—');
+        $printStudent->assertSee('student-report-table', false);
+        $printStudent->assertSee('grand-total-row', false);
+        $printStudent->assertSee('@bottom-right', false);
+        $printStudent->assertDontSee('<tfoot', false);
 
         $printBranch = $this->actingAs($this->superAdmin)->get(route('fees.admission.reports.print', ['mode' => 'branch']));
         $printBranch->assertOk();
         $printBranch->assertSee('>SL<', false);
+        $printBranch->assertSee('Date Basis:');
+        $printBranch->assertDontSee('Option A');
+        $printBranch->assertDontSee('Cancelled Admission Invoices Audit');
+        $printBranch->assertDontSee('CANCELLED ADMISSION INVOICES AUDIT');
+        $printBranch->assertDontSee('<tfoot', false);
+        $printBranch->assertSee('thead {');
+        $printBranch->assertSee('sig-footer');
+
+        $printClassMatrix = $this->actingAs($this->superAdmin)->get(route('fees.admission.reports.print', ['mode' => 'class', 'class_view' => 'matrix']));
+        $printClassMatrix->assertOk();
+        $printClassMatrix->assertSee('class="w-full matrix-table', false);
+        $printClassMatrix->assertSee('summary-divider', false);
+        $printClassMatrix->assertSee('matrix-scroll-wrap', false);
+        $printClassMatrix->assertSee('matrix-tuition-col', false);
+        $printClassMatrix->assertDontSee('<tfoot', false);
+        $printClassMatrix->assertDontSee('min-w-[70px]', false);
+        $printClassMatrix->assertDontSee('Option A');
+        $printClassMatrix->assertDontSee('Cancelled Admission Invoices Audit');
 
         // 4. Excel row builders include SL No. as column 1 in ALL modes + Collected By & formula sanitization in student mode
         foreach (['branch', 'head'] as $m) {

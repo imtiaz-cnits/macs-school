@@ -260,8 +260,9 @@ class AdmissionFeeUiAndRbacTest extends TestCase
             $res->assertSee('Admission Fee Financial Audit');
             $res->assertSee('size: A4 landscape');
             $res->assertSee('Grand Total');
-            $res->assertSee('Cancelled Admission Invoices Audit (Excluded From Active Totals)');
-            $res->assertSee($cancelledInv->invoice_no);
+            $res->assertSee('Date Basis:');
+            $res->assertDontSee('Cancelled Admission Invoices Audit');
+            $res->assertDontSee($cancelledInv->invoice_no);
             $res->assertSee('Prepared By');
             $res->assertSee('Accountant / Cashier');
             $res->assertSee('Internal Auditor');
